@@ -115,6 +115,7 @@ export async function dryRunTourImport(
   parsed: ParsedTour,
   target: SeriesTarget,
   catalog: TourCatalog,
+  opts?: { onlyLines?: Set<number>; skipVenueCheck?: boolean },
 ): Promise<DryRunResult> {
   const counts = emptyCounts();
   const rows: DryRunRow[] = [];
@@ -143,11 +144,19 @@ export async function dryRunTourImport(
     }
   };
 
+  const venueCache = new Map<string, string | null>();
   const venueMatch = async (typed: string): Promise<string | null> => {
-    const alias = await catalog.store.findVenueByAlias(normalizeName(typed));
-    if (alias) return alias.id;
-    const exact = catalog.venues.find((v) => normalizeName(v.name) === normalizeName(typed));
-    return exact ? exact.id : null;
+    const key = normalizeName(typed);
+    if (venueCache.has(key)) return venueCache.get(key)!;
+    const alias = await catalog.store.findVenueByAlias(key);
+    if (alias) {
+      venueCache.set(key, alias.id);
+      return alias.id;
+    }
+    const exact = catalog.venues.find((v) => normalizeName(v.name) === key);
+    const id = exact ? exact.id : null;
+    venueCache.set(key, id);
+    return id;
   };
 
   const venueCheck = async (typed: string, line: number) => {
@@ -171,10 +180,13 @@ export async function dryRunTourImport(
   const placeholderFirst = new Map<string, number>();
 
   for (const row of parsed.rows) {
+    const inScope = !opts?.onlyLines || opts.onlyLines.has(row.line);
     const headlinerKey = artistKeyOf(row.headlinerSets.flat()[0] ?? '', catalog) ?? normalizeName(row.headlinerSets.flat()[0] ?? '');
-    for (const act of row.headlinerSets.flat()) artistCheck(act, row.line);
-    for (const act of row.lineupActs) artistCheck(act, row.line);
-    if (row.venue) await venueCheck(row.venue, row.line);
+    if (inScope) {
+      for (const act of row.headlinerSets.flat()) artistCheck(act, row.line);
+      for (const act of row.lineupActs) artistCheck(act, row.line);
+      if (row.venue && !opts?.skipVenueCheck) await venueCheck(row.venue, row.line);
+    }
 
     if (row.stopType === 'festival_slot') {
       const eventName = row.eventName ?? '';
@@ -227,6 +239,8 @@ export async function dryRunTourImport(
       }
       continue;
     }
+
+    if (!inScope) continue;
 
     // headline_stop, residency, support_slot: one occurrence, matched by date, venue and subject.
     const match = await matchEdition(catalog.store, {

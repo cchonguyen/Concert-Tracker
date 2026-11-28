@@ -11,7 +11,7 @@ import type { DryRunResult } from '../server/tours/dryRun';
 type Role = 'headliner' | 'co_headliner' | 'leg_partner';
 type Dry = DryRunResult & { seriesSlug: string; rowCount: number };
 
-const CHUNK = 10;
+const CHUNK = 3;
 const OUTCOME_LABEL: Record<string, string> = {
   create_edition_and_link: 'New nights to add',
   enrich_existing_edition: 'Nights already in the archive',
