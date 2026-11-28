@@ -1,3 +1,4 @@
+import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
 import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -80,6 +81,10 @@ import {
 type DocumentMeta = Omit<SourceDocument, 'body'>;
 
 interface FileState {
+  tourBatches?: TourBatchRow[];
+  tourLinks?: TourLinkRow[];
+  seriesArtists?: SeriesArtistRow[];
+  tourChanges?: TourChangeRow[];
   jobs: Record<string, LookupJob>;
   documents: Record<string, DocumentMeta>;
   claims: PerformerClaim[];
@@ -2137,6 +2142,56 @@ export class FileLineupStore implements LineupStore {
     if (ids.size !== 1) return null;
     const venue = state.venues?.[[...ids][0]];
     return venue ? clone(venue) : null;
+  }
+
+  // Tour tables. Mirrors tour_commit: a row whose key already exists is skipped; tour_changes only grows.
+  async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
+    const state = await this.load();
+    state.tourBatches ??= [];
+    state.tourLinks ??= [];
+    state.seriesArtists ??= [];
+    state.tourChanges ??= [];
+    let links = 0;
+    let artists = 0;
+    if (batch.batch && !state.tourBatches.some((b) => b.id === batch.batch!.id)) {
+      state.tourBatches.push(clone(batch.batch));
+    }
+    for (const row of batch.links ?? []) {
+      const clash = state.tourLinks.some(
+        (l) =>
+          l.id === row.id ||
+          (row.edition_id
+            ? l.series_slug === row.series_slug && l.edition_id === row.edition_id
+            : l.series_slug === row.series_slug && l.placeholder_key === row.placeholder_key && l.edition_id === null),
+      );
+      if (!clash) {
+        state.tourLinks.push(clone(row));
+        links++;
+      }
+    }
+    for (const row of batch.artists ?? []) {
+      const clash = state.seriesArtists.some(
+        (a) => a.series_slug === row.series_slug && a.artist_key === row.artist_key && a.leg_name === row.leg_name,
+      );
+      if (!clash) {
+        state.seriesArtists.push(clone(row));
+        artists++;
+      }
+    }
+    const changes = batch.changes ?? [];
+    for (const c of changes) state.tourChanges.push(clone(c));
+    await this.save();
+    return { links, artists, changes: changes.length };
+  }
+
+  async listTourLinks(seriesSlug: string): Promise<TourLinkRow[]> {
+    const state = await this.load();
+    return clone((state.tourLinks ?? []).filter((l) => l.series_slug === seriesSlug));
+  }
+
+  async listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]> {
+    const state = await this.load();
+    return clone((state.seriesArtists ?? []).filter((a) => a.series_slug === seriesSlug));
   }
 
   async listVenuesByAlias(aliasNormalized: string) {

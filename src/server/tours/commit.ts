@@ -1,0 +1,369 @@
+// Tour import commit (docs/specs/tour-ingestion-v1.md, "Commit"). The owner only. Every edition write goes through
+// writeEdition (logged in edition_changes, undoable). Link, credit and batch rows go through one tour_commit call.
+// Rows are committed in chunks: each chunk is its own call to the same batch, so re-running a chunk adds nothing.
+import { randomUUID } from 'node:crypto';
+import type { EditionPerformance, Edition } from '../lineup/types';
+import type { LineupStore } from '../lineup/store/types';
+import { normalizeName } from '../lineup/normalizeName';
+import { seriesSlugFor } from '../lineup/text';
+import { writeEdition } from '../canon/editions';
+import type { ParsedTour, TourRow } from './csv';
+import { artistKeyOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
+import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
+
+export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
+
+export type CommitDecisions = {
+  // D4: for an enrich row whose edition belongs to another series. Keyed by the file line.
+  moves?: Record<number, 'move' | 'link'>;
+  // The owner's pick when more than one edition fits, keyed by the file line.
+  picks?: Record<number, string>;
+  // Name check list: "same" maps the typed name to an existing artist key; "new" keeps it as typed.
+  names?: Record<string, { mode: 'same'; key: string; saveAlias?: boolean } | { mode: 'new' }>;
+};
+
+export type CommitInput = {
+  store: LineupStore;
+  catalog: TourCatalog;
+  actor: string;
+  batchId: string;
+  filename: string | null;
+  now: string;
+  target: SeriesTarget;
+  parsed: ParsedTour;
+  dry: DryRunResult;
+  // The rows of this chunk (file line numbers). Null commits every row.
+  lines: number[] | null;
+  primaryArtists: PrimaryArtistInput[];
+  decisions: CommitDecisions;
+};
+
+export type CommitSkip = { line: number; reason: string };
+
+export type CommitSummary = {
+  batchId: string;
+  seriesSlug: string;
+  committedLines: number[];
+  skipped: CommitSkip[];
+  counts: { links: number; artists: number; changes: number; editionsCreated: number; editionsEnriched: number };
+};
+
+// Typed name to artist key: the owner's check-list answer first, then exact or alias, else a new key.
+function resolveArtist(typed: string, input: CommitInput, created: Map<string, string>): string {
+  const answer = input.decisions.names?.[`artist|${normalizeName(typed)}`];
+  if (answer?.mode === 'same') return answer.key;
+  const known = artistKeyOf(typed, input.catalog);
+  if (known) return known;
+  const key = normalizeName(typed);
+  created.set(key, typed);
+  return key;
+}
+
+function actFor(name: string, artistKey: string, sourceUrl: string, status: 'billed'): EditionPerformance {
+  return {
+    artistKey,
+    name,
+    days: [],
+    stages: [],
+    status,
+    confidence: 1,
+    sources: [
+      {
+        sourceType: 'user',
+        sourceUrl,
+        quotedSpan: '',
+        evidence: 'billed',
+        extractor: 'admin_curation',
+      },
+    ],
+  } as EditionPerformance;
+}
+
+// Acts of one row: headliner sets first, then the lineup. The owner's curation source and the row's URL go on each.
+function actsOf(row: TourRow, input: CommitInput, created: Map<string, string>): EditionPerformance[] {
+  const url = row.sourceUrl.startsWith('http') ? row.sourceUrl : '';
+  const out: EditionPerformance[] = [];
+  const seen = new Set<string>();
+  for (const name of [...row.headlinerSets.flat(), ...row.lineupActs]) {
+    const key = resolveArtist(name, input, created);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(actFor(name, key, url, 'billed'));
+  }
+  return out;
+}
+
+export async function commitTourChunk(input: CommitInput): Promise<CommitSummary> {
+  const { store, actor, batchId, now, target, parsed, dry } = input;
+  const seriesSlug = target.slug ?? seriesSlugFor(target.name);
+  const skipped: CommitSkip[] = [];
+  const committedLines: number[] = [];
+  const created = new Map<string, string>();
+  const links: TourLinkRow[] = [];
+  const changes: TourChangeRow[] = [];
+  let editionsCreated = 0;
+  let editionsEnriched = 0;
+
+  // The tour series exists before any row points at it.
+  if (!(await store.getSeries(seriesSlug))) {
+    await store.upsertSeries({ slug: seriesSlug, name: target.name, kind: 'tour' });
+  }
+
+  // Owner-confirmed name answers: save aliases when asked, so the next import maps on its own.
+  const aliasesToSave: Record<string, string> = {};
+  for (const [k, answer] of Object.entries(input.decisions.names ?? {})) {
+    if (k.startsWith('artist|') && answer.mode === 'same' && answer.saveAlias) {
+      aliasesToSave[k.slice('artist|'.length)] = answer.key;
+    }
+  }
+  if (Object.keys(aliasesToSave).length > 0) await store.putAliases(aliasesToSave);
+
+  const wanted = input.lines ? new Set(input.lines) : null;
+  const rowsByLine = new Map<number, TourRow>(parsed.rows.map((r) => [r.line, r] as const));
+  const linkByLine = new Map<number, TourLinkRow>();
+
+  // Pre-pass: every artist this chunk names gets its key and its row before any edition points at it.
+  for (const d of dry.rows) {
+    if (wanted && !wanted.has(d.line)) continue;
+    const row = rowsByLine.get(d.line);
+    if (!row || d.outcome === 'invalid_row') continue;
+    for (const name of [...row.headlinerSets.flat(), ...row.lineupActs]) resolveArtist(name, input, created);
+  }
+  for (const a of input.primaryArtists) resolveArtist(a.name, input, created);
+  if (created.size > 0) {
+    await store.ensureArtists([...created].map(([key, name]) => ({ key, name })));
+  }
+
+  for (const d of dry.rows) {
+    if (wanted && !wanted.has(d.line)) continue;
+    if (d.outcome === 'invalid_row') {
+      skipped.push({ line: d.line, reason: d.reason ?? 'invalid row' });
+      continue;
+    }
+    const row = rowsByLine.get(d.line);
+    if (!row) {
+      skipped.push({ line: d.line, reason: 'row not found in the file' });
+      continue;
+    }
+
+    // Resolve which edition this row means, when the owner must choose.
+    let editionId = d.editionId;
+    if (!editionId && d.candidateEditionIds && d.candidateEditionIds.length > 0) {
+      const pick = input.decisions.picks?.[d.line];
+      if (!pick || !d.candidateEditionIds.includes(pick)) {
+        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+        continue;
+      }
+      editionId = pick;
+    }
+
+    const base = {
+      id: randomUUID(),
+      series_slug: seriesSlug,
+      edition_id: null as string | null,
+      stop_type: row.stopType,
+      leg_name: row.legName || null,
+      weekends: d.weekend !== undefined ? [d.weekend] : [],
+      placeholder_date: null as string | null,
+      placeholder_end_date: null as string | null,
+      placeholder_event_name: null as string | null,
+      placeholder_city: null as string | null,
+      placeholder_region: null as string | null,
+      placeholder_country: null as string | null,
+      placeholder_key: null as string | null,
+      status: row.status,
+      source_url: row.sourceUrl || null,
+      notes: row.notes || null,
+      needs_location_review: row.needsLocationReview,
+      import_batch_id: batchId,
+      created_at: now,
+    };
+
+    if (d.outcome === 'create_festival_placeholder') {
+      links.push({
+        ...base,
+        placeholder_date: row.date,
+        placeholder_end_date: row.endDate,
+        placeholder_event_name: row.eventName,
+        placeholder_city: row.city || null,
+        placeholder_region: row.region || null,
+        placeholder_country: row.country || null,
+        placeholder_key: d.placeholderKey ?? null,
+      });
+      linkByLine.set(d.line, links[links.length - 1]);
+      committedLines.push(d.line);
+      continue;
+    }
+
+    if (d.outcome === 'collapse_festival_duplicate') {
+      // Same night as an earlier row in this file: its weekend joins that link. No second link.
+      const first = linkByLine.get(d.collapsedIntoLine ?? -1);
+      if (first && d.weekend !== undefined && !first.weekends.includes(d.weekend)) {
+        first.weekends = [...first.weekends, d.weekend].sort((a, b) => a - b);
+      }
+      committedLines.push(d.line);
+      continue;
+    }
+
+    if (d.outcome === 'link_existing_festival') {
+      if (!editionId) {
+        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+        continue;
+      }
+      const link = { ...base, edition_id: editionId };
+      links.push(link);
+      linkByLine.set(d.line, link);
+      committedLines.push(d.line);
+      continue;
+    }
+
+    if (d.outcome === 'enrich_existing_edition') {
+      if (!editionId) {
+        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+        continue;
+      }
+      const current = await store.getEdition(editionId);
+      if (!current) {
+        skipped.push({ line: d.line, reason: 'The matching edition is gone.' });
+        continue;
+      }
+      let next: Edition = { ...current, updatedAt: now };
+      if (d.seriesChoice) {
+        const move = input.decisions.moves?.[d.line];
+        if (!move) {
+          skipped.push({ line: d.line, reason: 'Choose whether to move this night into the tour or link only.' });
+          continue;
+        }
+        if (move === 'move') next = { ...next, seriesSlug, seriesName: target.name };
+      }
+      // Blank fields only. Owner values are never overwritten.
+      if (!next.venue && row.venue) next.venue = row.venue;
+      if (!next.city && row.city) next.city = row.city;
+      if (!next.region && row.region) next.region = row.region;
+      if (!next.country && row.country) next.country = row.country;
+      // Acts the edition does not have yet are added, marked with the owner's curation source.
+      const have = new Set((next.performances ?? []).map((p) => p.artistKey));
+      const added = actsOf(row, input, created).filter((a) => !have.has(a.artistKey));
+      next = { ...next, performances: [...(next.performances ?? []), ...added] };
+      const w = await writeEdition(store, {
+        edition: next,
+        actor,
+        reason: `Tour import ${batchId}`,
+      });
+      if (w.changed) editionsEnriched++;
+      const link = { ...base, edition_id: editionId };
+      links.push(link);
+      linkByLine.set(d.line, link);
+      committedLines.push(d.line);
+      continue;
+    }
+
+    if (d.outcome === 'create_edition_and_link') {
+      const acts = actsOf(row, input, created);
+      const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
+      const name = row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
+      const venueRow = row.venue
+        ? await store.upsertVenue({
+            name: row.venue,
+            city: row.city || undefined,
+            region: row.region || undefined,
+            country: row.country || undefined,
+          })
+        : null;
+      const subjectKey = acts[0]?.artistKey;
+      const id = randomUUID();
+      let key = `${seriesSlug}/${row.date}/${subjectKey ?? 'none'}/${normalizeName(row.venue || 'venue')}`;
+      if (await store.getEditionByKey(key)) key = `${key}-${id.slice(0, 8)}`;
+      const edition: Edition = {
+        id,
+        key,
+        seriesSlug,
+        seriesName: target.name,
+        year: Number(row.date.slice(0, 4)),
+        name,
+        startDate: row.date,
+        ...(row.endDate ? { endDate: row.endDate } : {}),
+        ...(row.venue ? { venue: row.venue } : {}),
+        ...(row.city ? { city: row.city } : {}),
+        ...(row.region ? { region: row.region } : {}),
+        ...(row.country ? { country: row.country } : {}),
+        status: 'provisional', // D1: new editions start provisional
+        ...(venueRow ? { venueId: venueRow.id } : {}),
+        ...(subjectKey ? { subjectKey } : {}),
+        performances: acts,
+        updatedAt: now,
+      };
+      await writeEdition(store, { edition, actor, reason: `Tour import ${batchId}` });
+      editionsCreated++;
+      const link = { ...base, edition_id: id };
+      links.push(link);
+      linkByLine.set(d.line, link);
+      committedLines.push(d.line);
+      continue;
+    }
+
+    skipped.push({ line: d.line, reason: `Unknown outcome ${d.outcome}` });
+  }
+
+  // Credits: the owner's primary artists, with the role they chose. Never read from list order.
+  const artists: SeriesArtistRow[] = input.primaryArtists.map((a) => ({
+    series_slug: seriesSlug,
+    artist_key: resolveArtist(a.name, input, created),
+    role: a.role,
+    leg_name: '',
+  }));
+  const batch: TourBatchRow = {
+    id: batchId,
+    series_slug: seriesSlug,
+    actor,
+    filename: input.filename,
+    row_count: parsed.rows.length,
+    summary: {
+      links: links.length,
+      artists: artists.length,
+      editions_created: editionsCreated,
+      editions_enriched: editionsEnriched,
+      skipped: skipped.length,
+    },
+    created_at: now,
+  };
+
+  for (const l of links) {
+    changes.push({
+      id: randomUUID(),
+      table_name: 'tour_edition_links',
+      row_key: { id: l.id },
+      old_value: null,
+      new_value: l as unknown as Record<string, unknown>,
+      actor,
+      reason: `Tour import ${batchId}`,
+      import_batch_id: batchId,
+      undone_at: null,
+      created_at: now,
+    });
+  }
+  for (const a of artists) {
+    changes.push({
+      id: randomUUID(),
+      table_name: 'series_artists',
+      row_key: { series_slug: a.series_slug, artist_key: a.artist_key, leg_name: a.leg_name },
+      old_value: null,
+      new_value: a as unknown as Record<string, unknown>,
+      actor,
+      reason: `Tour import ${batchId}`,
+      import_batch_id: batchId,
+      undone_at: null,
+      created_at: now,
+    });
+  }
+
+  const counts = await store.commitTourBatch({ batch, links, artists, changes });
+  return {
+    batchId,
+    seriesSlug,
+    committedLines,
+    skipped,
+    counts: { ...counts, editionsCreated, editionsEnriched },
+  };
+}
+

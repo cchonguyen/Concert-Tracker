@@ -28,6 +28,7 @@ import {
 } from '../types';
 import { LoggedEvent } from '../../events/types';
 import { normalizeName } from '../normalizeName';
+import type { SeriesArtistRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
 import type { ActivityEntry } from '../../events/activityLog';
 import type { LineupFacts } from '../../events/scale';
 import { EmailImport } from '../../events/email/types';
@@ -565,6 +566,10 @@ export interface LineupStore {
   upsertVenue(v: { name: string; city?: string; region?: string; country?: string }): Promise<CanonicalVenue>;
   // The one venue holding this normalized alias; null when none, or when more than one venue holds it (never guessed).
   findVenueByAlias(aliasNormalized: string): Promise<CanonicalVenue | null>;
+  // Tour import (migration 0065, docs/specs/tour-ingestion-v1.md). Writes go through tour_commit in one transaction.
+  commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts>;
+  listTourLinks(seriesSlug: string): Promise<TourLinkRow[]>;
+  listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]>;
   // Every venue holding this normalized alias (empty when none). For the venue location rule, which reads all of them.
   listVenuesByAlias(aliasNormalized: string): Promise<CanonicalVenue[]>;
   // Idempotent on (alias, venue). A source's external ID already held by another venue throws ExternalIdConflictError.

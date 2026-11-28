@@ -1,0 +1,179 @@
+// Owner routes for tour import (docs/specs/tour-ingestion-v1.md, "Dry run" and "Commit"). Owner only.
+// The dry run changes nothing. The commit writes one chunk of rows: the server re-reads the file and re-runs the
+// dry run, so a client cannot commit a row the classifier would not have allowed.
+import { Router } from 'express';
+import { randomUUID } from 'node:crypto';
+import type { LineupStore } from '../lineup/store/types';
+import { currentMember } from '../auth/requestScope';
+import { isOwner } from '../entities/canonicalManage';
+import { parseTourCsv } from './csv';
+import { dryRunTourImport, type SeriesTarget, type TourCatalog } from './dryRun';
+import { commitTourChunk, type CommitDecisions, type PrimaryArtistInput } from './commit';
+import { seriesSlugFor } from '../lineup/text';
+
+const MAX_CSV_CHARS = 2_000_000;
+const MAX_CHUNK_ROWS = 10; // keeps each Worker request under its subrequest limit (docs/architecture/16-hosting.md)
+const ROLES = ['headliner', 'co_headliner', 'leg_partner'] as const;
+
+type Body = {
+  csv?: unknown;
+  filename?: unknown;
+  seriesSlug?: unknown;
+  seriesName?: unknown;
+  primaryArtists?: unknown;
+  batchId?: unknown;
+  lines?: unknown;
+  decisions?: unknown;
+};
+
+function readTarget(body: Body): SeriesTarget {
+  const name = typeof body.seriesName === 'string' ? body.seriesName.trim() : '';
+  if (!name) throw new RouteError('Give the tour a name.');
+  const slug = typeof body.seriesSlug === 'string' && body.seriesSlug.trim() ? body.seriesSlug.trim() : null;
+  return { slug, name };
+}
+
+function readCsv(body: Body): string {
+  if (typeof body.csv !== 'string' || body.csv.trim() === '') throw new RouteError('Choose a CSV file.');
+  if (body.csv.length > MAX_CSV_CHARS) throw new RouteError('That file is too large.');
+  return body.csv;
+}
+
+function readArtists(body: Body): PrimaryArtistInput[] {
+  if (body.primaryArtists === undefined) return [];
+  if (!Array.isArray(body.primaryArtists)) throw new RouteError('Primary artists must be a list.');
+  return body.primaryArtists.map((raw) => {
+    const a = raw as Record<string, unknown>;
+    const name = typeof a.name === 'string' ? a.name.trim() : '';
+    const role = a.role as PrimaryArtistInput['role'];
+    if (!name) throw new RouteError('Each primary artist needs a name.');
+    if (!ROLES.includes(role)) throw new RouteError(`Role "${String(role)}" is not one of ${ROLES.join(', ')}.`);
+    return { name, role };
+  });
+}
+
+function readDecisions(raw: unknown): CommitDecisions {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== 'object') throw new RouteError('Decisions must be an object.');
+  const d = raw as Record<string, unknown>;
+  const numKeys = (obj: unknown) => {
+    const out: Record<number, string> = {};
+    if (obj && typeof obj === 'object') {
+      for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+        if (typeof v === 'string') out[Number(k)] = v;
+      }
+    }
+    return out;
+  };
+  const moves: Record<number, 'move' | 'link'> = {};
+  if (d.moves && typeof d.moves === 'object') {
+    for (const [k, v] of Object.entries(d.moves as Record<string, unknown>)) {
+      if (v === 'move' || v === 'link') moves[Number(k)] = v;
+    }
+  }
+  return {
+    moves,
+    picks: numKeys(d.picks),
+    names: (d.names && typeof d.names === 'object' ? d.names : {}) as CommitDecisions['names'],
+  };
+}
+
+class RouteError extends Error {}
+
+// A file the parser rejects (missing column, bad header) is the owner's input error, not a server fault.
+function parseFile(csv: string, tourName: string) {
+  try {
+    return parseTourCsv(csv, tourName);
+  } catch (err) {
+    throw new RouteError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function catalogFor(store: LineupStore): Promise<TourCatalog> {
+  const [editions, artists, aliases] = await Promise.all([
+    store.listEditionHeaders({ limit: 5000 }),
+    store.listArtists(),
+    store.getAliases(),
+  ]);
+  // Venue names are not listed yet, so the venue check list is empty. Venues map by alias only (findVenueByAlias).
+  return {
+    store,
+    editions,
+    venues: [],
+    artists: artists.map((a) => ({ key: a.key, name: a.name })),
+    artistAliases: new Map(Object.entries(aliases)),
+  };
+}
+
+export function tourRouter(store: LineupStore): Router {
+  const router = Router();
+  const fail = (res: any, err: unknown) => {
+    const status = err instanceof RouteError ? 400 : 500;
+    res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+  };
+  const ownerOnly = (res: any): boolean => {
+    if (isOwner(currentMember())) return true;
+    res.status(403).json({ error: 'Only the owner can do this.' });
+    return false;
+  };
+
+  // Dry run: classifies every row. Changes nothing.
+  router.post('/manage/canonical/tours/import/dry-run', async (req, res) => {
+    if (!ownerOnly(res)) return;
+    try {
+      const body = (req.body ?? {}) as Body;
+      const target = readTarget(body);
+      const parsed = parseFile(readCsv(body), target.name);
+      const dry = await dryRunTourImport(parsed, target, await catalogFor(store));
+      res.json({
+        seriesSlug: target.slug ?? seriesSlugFor(target.name),
+        rowCount: parsed.rows.length,
+        columns: parsed.columns,
+        ...dry,
+      });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Commit: one chunk of rows, re-classified on the server. Send the same batchId for every chunk of a file.
+  router.post('/manage/canonical/tours/import/commit', async (req, res) => {
+    if (!ownerOnly(res)) return;
+    try {
+      const body = (req.body ?? {}) as Body;
+      const target = readTarget(body);
+      const csv = readCsv(body);
+      const parsed = parseFile(csv, target.name);
+      const primaryArtists = readArtists(body);
+      const decisions = readDecisions(body.decisions);
+      const lines = Array.isArray(body.lines)
+        ? body.lines.filter((n): n is number => Number.isInteger(n))
+        : null;
+      if (lines && lines.length > MAX_CHUNK_ROWS) throw new RouteError(`Commit at most ${MAX_CHUNK_ROWS} rows per request.`);
+      const batchId = typeof body.batchId === 'string' && /^[0-9a-f-]{36}$/i.test(body.batchId) ? body.batchId : randomUUID();
+      const member = currentMember() as { id?: string } | null;
+      const actor = `owner:${member?.id ?? 'owner'}`;
+      const catalog = await catalogFor(store);
+      const dry = await dryRunTourImport(parsed, target, catalog);
+      const summary = await commitTourChunk({
+        store,
+        catalog,
+        actor,
+        batchId,
+        filename: typeof body.filename === 'string' ? body.filename.slice(0, 200) : null,
+        now: new Date().toISOString(),
+        target,
+        parsed,
+        dry,
+        lines,
+        primaryArtists,
+        decisions,
+      });
+      res.json(summary);
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  return router;
+}

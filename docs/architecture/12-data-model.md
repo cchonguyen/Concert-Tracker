@@ -80,3 +80,16 @@ The browser keeps nothing of yours: every view reads the server (the Map view ke
 ## Writing an edition (`writeEdition`)
 
 Every edition save goes through `writeEdition` in `src/server/canon/editions.ts`; nothing else may call `store.upsertEdition` (a test greps `src` for it). `upsertEdition` syncs `has_lineup = true` whenever `performances.length > 0`. It reads the current row, saves the new one, then records one `edition_changes` row holding only the fields that changed (name, dates, venue, city, country, status, venue id, subject key, has-lineup, and a performance count as a summary), with who (`owner:<id>`, `system:ingest`, `system:learning`) and why. A write that changes nothing records nothing. There is no single Supabase call for row plus change and no migration adds one, so the row is written first and the change second; a failed change write is retried once and logged, and the row is never rolled back silently. `undoEditionChange` puts the old values back through `writeEdition` and marks the change undone. It refuses (`stale`) when the edition no longer holds what that change wrote, so a newer edit is never overwritten.
+
+## Tour ingestion (migration 0065)
+
+Additive and idempotent (`supabase/migrations/0065_tour_ingestion.sql`, spec `docs/specs/tour-ingestion-v1.md`). Tour stops are ordinary `event_editions` rows: `series_slug` is the tour, `subject_key` the artist, `venue_id` the shared venue. The new tables are service-key only, with RLS on and no policies.
+
+- `tour_import_batches`: one row per upload, with counts per outcome and no row text.
+- `tour_edition_links`: a tour stop linked to an edition, or a placeholder (`edition_id` null) for a festival slot not yet in the archive. Unique per series on edition, or on placeholder key.
+- `series_artists`: primary tour artists chosen by the owner, with a role. Never read from list order.
+- `tour_changes`: append-only log of link and artist changes. A trigger refuses delete and allows only `undone_at` to be set, once.
+- Added columns: `event_series.coverage_status`, `venue_aliases.alias`, `logged_events.excluded_edition_ids`. `review_queue` gains kind `tour_stop` (payload: series slug, date, venue text; no member id).
+- Functions (service role only): `tour_suggest` (capture-bar candidates by artist and word similarity of place, drafts never offered) and `tour_commit` (batch, links, artists and change rows in one transaction, duplicates skipped).
+- `merge_canonical_series` also re-points tour links and artists to the kept series.
+- Extensions `pg_trgm` and `unaccent` live in the `extensions` schema. Match keys are computed in TypeScript (`normalizeName`), not in Postgres.
