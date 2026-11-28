@@ -115,6 +115,9 @@ export async function dryRunTourImport(
   parsed: ParsedTour,
   target: SeriesTarget,
   catalog: TourCatalog,
+  // The commit classifies only its chunk: rows outside it skip the store lookups (venue alias, edition match), so
+  // one request stays inside its call budget. Festival rows still classify in memory, so a collapse sees its first row.
+  only?: ReadonlySet<number>,
 ): Promise<DryRunResult> {
   const counts = emptyCounts();
   const rows: DryRunRow[] = [];
@@ -143,8 +146,11 @@ export async function dryRunTourImport(
     }
   };
 
+  const aliasCache = new Map<string, Promise<{ id: string } | null>>();
   const venueMatch = async (typed: string): Promise<string | null> => {
-    const alias = await catalog.store.findVenueByAlias(normalizeName(typed));
+    const norm = normalizeName(typed);
+    if (!aliasCache.has(norm)) aliasCache.set(norm, catalog.store.findVenueByAlias(norm));
+    const alias = await aliasCache.get(norm)!;
     if (alias) return alias.id;
     const exact = catalog.venues.find((v) => normalizeName(v.name) === normalizeName(typed));
     return exact ? exact.id : null;
@@ -174,7 +180,8 @@ export async function dryRunTourImport(
     const headlinerKey = artistKeyOf(row.headlinerSets.flat()[0] ?? '', catalog) ?? normalizeName(row.headlinerSets.flat()[0] ?? '');
     for (const act of row.headlinerSets.flat()) artistCheck(act, row.line);
     for (const act of row.lineupActs) artistCheck(act, row.line);
-    if (row.venue) await venueCheck(row.venue, row.line);
+    const inChunk = !only || only.has(row.line);
+    if (row.venue && inChunk) await venueCheck(row.venue, row.line);
 
     if (row.stopType === 'festival_slot') {
       const eventName = row.eventName ?? '';
@@ -229,6 +236,7 @@ export async function dryRunTourImport(
     }
 
     // headline_stop, residency, support_slot: one occurrence, matched by date, venue and subject.
+    if (!inChunk) continue;
     const match = await matchEdition(catalog.store, {
       startDate: row.date,
       venue: row.venue,

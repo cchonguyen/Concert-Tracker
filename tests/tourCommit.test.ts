@@ -9,7 +9,8 @@ import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 import { parseTourCsv } from '../src/server/tours/csv.ts';
 import { dryRunTourImport, type TourCatalog } from '../src/server/tours/dryRun.ts';
-import { commitTourChunk, type CommitDecisions } from '../src/server/tours/commit.ts';
+import { commitTourChunk, isBudgetError, type CommitDecisions } from '../src/server/tours/commit.ts';
+import { currentBudget, makeBudget, runWithBudget } from '../src/server/lineup/budget.ts';
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/tours/${name}`, 'utf8');
 
@@ -197,4 +198,103 @@ test('every committed row has a change record in the batch', async () => {
     seriesSlug: 'odyssey-at-sphere',
   });
   assert.equal(result.counts.changes, result.counts.links + result.counts.artists);
+});
+
+// Each store call takes from the request budget, as a Supabase call does in production (src/server/lineup/budget.ts).
+function counted(store: FileLineupStore, weight: number): FileLineupStore {
+  return new Proxy(store, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target);
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) => {
+        currentBudget()?.take(weight);
+        return (v as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+}
+
+// The import screen's loop: one request per round, pending rows first in the next round.
+async function importInRounds(store: FileLineupStore, csv: string, tourName: string, seriesSlug: string, weight: number) {
+  const parsed = parseTourCsv(csv, tourName);
+  const firstDry = await dryRunTourImport(parsed, { slug: seriesSlug, name: tourName }, await catalogOf(store));
+  const queue = firstDry.rows.filter((r) => r.outcome !== 'invalid_row').map((r) => r.line);
+  const used: number[] = [];
+  let rounds = 0;
+  while (queue.length > 0) {
+    assert.ok(++rounds < 200, 'the import keeps making progress');
+    const chunk = queue.splice(0, 3);
+    const budget = makeBudget();
+    const res = await runWithBudget(budget, async () => {
+      const c = counted(store, weight);
+      const catalog = await catalogOf(c);
+      const dry = await dryRunTourImport(parsed, { slug: seriesSlug, name: tourName }, catalog, new Set(chunk));
+      return commitTourChunk({
+        store: c as unknown as LineupStore,
+        catalog,
+        actor: 'owner:test',
+        batchId: '00000000-0000-4000-8000-000000000084',
+        filename: 'max.csv',
+        now: '2026-11-28T12:00:00.000Z',
+        target: { slug: seriesSlug, name: tourName },
+        parsed,
+        dry,
+        lines: chunk,
+        primaryArtists: [],
+        decisions: {},
+      });
+    });
+    used.push(budget.used);
+    assert.ok(res.pendingLines.length < chunk.length, 'every round saves at least one row');
+    queue.unshift(...res.pendingLines);
+  }
+  return { rounds, used, rows: queue.length + firstDry.rows.length };
+}
+
+test('Max Styler, 84 rows: every round stays inside the 50-call budget and every new night gets its tour link', async () => {
+  const store = await freshStore();
+  const run = await importInRounds(store, fixture("max-styler-2026-world-tour.csv"), "Max Styler 2026 World Tour", "max-styler-2026-world-tour", 2);
+  assert.ok(run.rounds > 1, 'a file this size takes several rounds');
+  for (const n of run.used) assert.ok(n <= 50, `a round used ${n} calls`);
+  const links = await store.listTourLinks('max-styler-2026-world-tour');
+  const linked = new Set(links.map((l) => l.edition_id).filter(Boolean));
+  const editions = (await store.listEditionHeaders({ limit: 5000 })).filter((e) => e.seriesSlug === 'max-styler-2026-world-tour');
+  assert.ok(editions.length > 0);
+  for (const e of editions) assert.ok(linked.has(e.id), `${e.name} ${e.startDate} has its tour link`);
+});
+
+test('a row that runs out of budget part way goes back to pending, and the links saved before it are kept', async () => {
+  const store = await freshStore();
+  const csv = fixture('illenium-odyssey-at-sphere.csv');
+  const parsed = parseTourCsv(csv, 'Odyssey at Sphere');
+  const target = { slug: 'odyssey-at-sphere', name: 'Odyssey at Sphere' };
+  const catalog = await catalogOf(store);
+  const dry = await dryRunTourImport(parsed, target, catalog);
+  const budget = makeBudget();
+  budget.limit = 34; // room for the first row's guess, then one call short partway through a later row
+  const res = await runWithBudget(budget, () =>
+    commitTourChunk({
+      store: counted(store, 3) as unknown as LineupStore,
+      catalog,
+      actor: 'owner:test',
+      batchId: '00000000-0000-4000-8000-000000000002',
+      filename: 't.csv',
+      now: '2026-11-28T12:00:00.000Z',
+      target,
+      parsed,
+      dry,
+      lines: null,
+      primaryArtists: [],
+      decisions: {},
+    }),
+  );
+  assert.ok(res.committedLines.length >= 1);
+  assert.ok(res.pendingLines.length >= 1);
+  assert.equal(res.committedLines.length + res.pendingLines.length + res.skipped.length, dry.rows.length);
+  assert.equal((await store.listTourLinks('odyssey-at-sphere')).length, res.counts.links);
+});
+
+test('a budget refusal reported as an error message still counts as a budget error', () => {
+  assert.ok(isBudgetError(new Error('Supabase upsertEdition failed: BudgetExhausted: Subrequest budget exhausted: 46 of 50 used.')));
+  assert.ok(!isBudgetError(new Error('duplicate key value')));
 });
