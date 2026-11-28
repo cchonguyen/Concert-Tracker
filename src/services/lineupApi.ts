@@ -1055,3 +1055,21 @@ export const memberLineupApi = {
   propose: (editionId: string, artistKey: string) =>
     request<{ ok: boolean; duplicate: boolean; id: string }>('/api/canon/lineup-proposals', post({ editionId, artistKey })),
 };
+
+// Tour import (docs/specs/tour-ingestion-v1.md). Owner only. The dry run changes nothing; commit writes one chunk.
+export type TourImportBody = {
+  csv: string;
+  filename?: string;
+  seriesSlug: string | null;
+  seriesName: string;
+  primaryArtists: { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' }[];
+};
+export const tourImportApi = {
+  dryRun: (body: TourImportBody) =>
+    request<import('../server/tours/dryRun').DryRunResult & { seriesSlug: string; rowCount: number }>(
+      '/api/manage/canonical/tours/import/dry-run',
+      post(body),
+    ),
+  commit: (body: TourImportBody & { batchId: string; lines: number[]; decisions: import('../server/tours/commit').CommitDecisions }) =>
+    request<import('../server/tours/commit').CommitSummary>('/api/manage/canonical/tours/import/commit', post(body)),
+};
