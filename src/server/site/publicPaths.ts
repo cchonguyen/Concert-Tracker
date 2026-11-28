@@ -22,6 +22,7 @@ export const PUBLIC_EXACT_PATHS: readonly string[] = [
   '/favicon-32.png',
   '/apple-touch-icon.png',
   '/stubsets-mark-animated.svg',
+  '/stubsets-lockup-dark-animated.svg',
   '/manifest.webmanifest',
 ];
 
