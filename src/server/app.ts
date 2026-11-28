@@ -3,6 +3,7 @@ import { PipelineDeps } from './lineup/pipeline';
 import { makeBudget, runWithBudget } from './lineup/budget';
 import { JobRunner } from './lineup/service';
 import { lineupRouter } from './lineup/routes';
+import { tourRouter } from './tours/routes';
 import { eventsRouter } from './events/routes';
 import { importsRouter } from './events/importRoutes';
 import { gmailFromEnv } from './events/email/gmail';
@@ -57,6 +58,7 @@ export function createApiApp(
   app.use('/api/artist-genres/vocabulary', express.json({ limit: '5mb' }));
   app.use('/api/artist-genres/relations', express.json({ limit: '5mb' }));
   app.use('/api/manage/canonical/artist-cleanup', express.json({ limit: '5mb' }));
+  app.use('/api/manage/canonical/tours', express.json({ limit: '5mb' }));
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
@@ -148,6 +150,8 @@ export function createApiApp(
   app.use('/api', shareRouter(lineupDeps));
   // Lineup lookup jobs and review (see ARCHITECTURE.md)
   app.use('/api', lineupRouter(lineupDeps, runner));
+  // Tour import (docs/specs/tour-ingestion-v1.md): owner-only dry run and commit
+  app.use('/api', tourRouter(lineupDeps.store));
 
   return app;
 }

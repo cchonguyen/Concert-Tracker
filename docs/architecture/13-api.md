@@ -81,3 +81,10 @@ Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 | `POST /api/manage/canonical/editions/:id/find-lineup` | Owner only. Start a Clashfinder lookup for a festival edition with no acts (`{ job }`, 201). Uses the series' stored Clashfinder slug for the year when there is one, unless `{ lineupUrl }` gives a page. The result waits in Lookups for review |
 | `POST /api/manage/canonical/editions/:id/paste-sets` | Owner only. Set times pasted with their page link (`{ url, text }`, docs/specs/pasted-set-times.md) for any edition with a full date. Runs only the `pasted` source, keeps the edition's acts, and the result waits in Lookups for review |
 | `GET /api/editions` | Confirmed and draft editions |
+
+## Tour import (owner only)
+
+- `POST /api/manage/canonical/tours/import/dry-run`: body `{ csv, seriesSlug | null, seriesName, primaryArtists }`. Parses and classifies every row. Changes nothing. Returns the row outcomes, name check list, new artists and venues, and warnings.
+- `POST /api/manage/canonical/tours/import/commit`: body as above plus `batchId`, `filename`, `lines` (up to 10 file line numbers per request), and `decisions` (`moves` for D4 choices, `picks` for candidate editions, `names` for artist check-list answers). The server re-reads the file and re-runs the dry run, then commits the chosen rows through `writeEdition` and one `tour_commit` call. Send the same `batchId` for every chunk of one file. A re-upload adds nothing.
+
+Both routes return 400 for an input problem (bad file, missing column, bad role) and 403 for a non-owner.
