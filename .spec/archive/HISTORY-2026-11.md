@@ -263,3 +263,8 @@ Finished slices moved out of `.spec/PROGRESS.md` on 2026-11-25. Earlier history 
 - [x] **Slice 47.2: Park Lineup DNA and lane pills** | Issue: #1176
 - [x] **Slice 47.3: Genres tab in place of Changes** | Issue: #1177
 - [x] **Slice 48.1179: Genres tab B2B stage, steady colours, lane lists** | Issue: #1179
+
+## Event fetch Stage 5: candidate quality (spec: docs/specs/event-fetch-upgrade-prd.md, Stage 5; Charlie asked 2026-11-28)
+- [x] **Slice 53.1: Suggestions at your typed venue rank first** [CORE / DATA] Shared rankCandidates (venue match, then sources, then date) in event and edition research. Target files: src/server/events/details.ts, tests/candidateQuality.test.ts | Issue: #1229 | Verify: npm run lint --silent && npm test --silent
+- [x] **Slice 53.2: Same-artist guardrail on auto-fill** [CORE / DATA] Two or more in-window candidates in your metro: no auto-fill unless exactly one matches your typed venue and covers your date. Target files: src/server/events/details.ts, tests/candidateQuality.test.ts | Issue: #1230 | Verify: npm run lint --silent && npm test --silent
+- [x] **Slice 53.3: "Did you mean?" for close matches** [CORE / DATA] candidateScore, details.nearMatches on auto-fill, pick and "Keep mine" in pickCandidate and the pick route, small button in Check details. Target files: src/server/events/details.ts, src/server/events/types.ts, src/server/events/routes.ts, src/components/CheckDetails.tsx, src/components/EventDetail.tsx, src/services/lineupApi.ts, tests/candidateQuality.test.ts, docs/architecture/02-stage-1-capture-and-details.md | Issue: #1231 | Verify: npm run lint --silent && npm test --silent
