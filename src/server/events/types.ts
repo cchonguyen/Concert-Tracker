@@ -85,6 +85,8 @@ export interface EventDetails {
   // Set when the auto-link pass tried a draft edition and could not link one (several matches, or declined before).
   // The pass skips it from then on; saving Who I Saw acts on the event still tries again, and a verified match still links.
   draftTriedAt?: string;
+  // Close matches kept when research filled the event on its own (Stage 5.3, "Did you mean?"); a tap takes one, "Keep mine" removes them.
+  nearMatches?: DetailCandidate[];
 }
 
 // How an act played, as you mark it or as billed on a lineup (e.g. "DJ Set", "Live", "Sunrise Set").

@@ -1,8 +1,8 @@
 # Session Handoff
 
 - **Last Active Platform:** Claude Code
-- **Active Branch / State:** `claude/project-thread-3aprmu`: docs-only status cleanup (what is built vs still to do). Neon cleanup (51.x) and Who I Saw lineup (52.x) are both built and merged.
+- **Active Branch / State:** `claude/project-thread-39mwof`: event fetch Stage 5 (candidate quality). Slices 53.1 (venue-first ranking, PR #1232) and 53.2 (same-artist guardrail, PR #1233) merged; 53.3 ("Did you mean?" near matches) in its own PR.
 - **Active Slice:** none
-- **Verification Status:** Verified via finish-slice.mjs (Slice 53.2)
-- **Immediate Next Step:** No build work queued. Watch the Who I Saw catch-up (auto-link gives unlinked events draft editions over a day or two). Open items are listed under "Not started" and "Parked" in `.spec/OVERVIEW.md`.
-- **Open gaps:** none.
+- **Verification Status:** Verified via finish-slice.mjs (Slice 53.3)
+- **Immediate Next Step:** Stage 5 is done. Stage 4b (deep search) is the only event-fetch stage not started (docs/specs/event-fetch-upgrade-prd.md). Watch the Who I Saw catch-up.
+- **Open gaps:** near matches appear only on new research runs; older matched events get them when researched again (Look again or the batch).

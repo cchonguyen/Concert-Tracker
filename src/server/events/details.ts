@@ -675,6 +675,49 @@ export function autoPick(cands: DetailCandidate[], date: string, typedVenue?: st
   return undefined;
 }
 
+// Stage 5.3 of docs/specs/event-fetch-upgrade-prd.md ("Did you mean?"): a score computed in code from a candidate's
+// date coverage, venue match, city match and sources. Higher is closer to what you typed.
+export interface CandidateQuery {
+  startDate?: string;
+  month?: number;
+  year?: number;
+  venue?: string;
+  city?: string;
+}
+
+const bareCityNorm = (city?: string) => normalizeName(city?.split(',')[0].trim() ?? '');
+
+export function candidateScore(c: DetailCandidate, q: CandidateQuery): number {
+  const qYear = q.startDate ? Number(q.startDate.slice(0, 4)) : q.year;
+  const qMonth = q.startDate ? Number(q.startDate.slice(5, 7)) : q.month;
+  let date = 0;
+  if (q.startDate && covers(c, q.startDate)) date = 3;
+  else if (c.startDate && qYear && qMonth && c.startDate.startsWith(`${qYear}-${String(qMonth).padStart(2, '0')}`)) date = 2;
+  else if (c.startDate && qYear && c.startDate.startsWith(String(qYear))) date = 1;
+  const venue = venueMatches(q.venue, c.venue) ? 3 : 0;
+  const cityBare = bareCityNorm(q.city);
+  const city = q.city && c.city && cityBare && cityBare === bareCityNorm(c.city) ? 2 : 0;
+  return date + venue + city + Math.min(3, c.sources.length);
+}
+
+// Stage 5.3 "Did you mean?": other candidates that score at least half of the best one's and differ from it in date,
+// venue or city (a value the candidate has and the best lacks or does not share). At most 2, best score first.
+export function nearMatches(best: DetailCandidate, cands: DetailCandidate[], q: CandidateQuery): DetailCandidate[] {
+  const bestScore = candidateScore(best, q);
+  const norm = (s?: string) => (s ? normalizeName(s) : '');
+  const differs = (c: DetailCandidate) =>
+    Boolean(c.startDate && c.startDate !== best.startDate) ||
+    Boolean(c.venue && norm(c.venue) !== norm(best.venue)) ||
+    Boolean(c.city && bareCityNorm(c.city) !== bareCityNorm(best.city));
+  return cands
+    .filter((c) => c.id !== best.id)
+    .map((c) => ({ c, score: candidateScore(c, q) }))
+    .filter(({ c, score }) => score >= 0.5 * bestScore && differs(c))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .map(({ c }) => c);
+}
+
 // Applies a candidate's fields to an event. Only empty fields are filled
 // unless you picked the candidate yourself. The name is always yours.
 export function applyCandidate(event: LoggedEvent, c: DetailCandidate, picked: boolean, only?: EventField[]): LoggedEvent {
@@ -968,7 +1011,11 @@ export async function researchEvent(
     const pick = autoPick(merged, event.startDate, event.venue, q.city);
     if (pick) {
       await addPlaces([pick], event.name, fetcher);
-      return done({ status: 'matched', candidates: [pick], notes }, applyCandidate(event, pick, false));
+      const near = nearMatches(pick, merged, { startDate: event.startDate, month: event.month, year, venue: event.venue, city: q.city });
+      return done(
+        { status: 'matched', candidates: [pick], notes, ...(near.length ? { nearMatches: near } : {}) },
+        applyCandidate(event, pick, false),
+      );
     }
     const hitsExist = merged.some((c) => covers(c, event.startDate!));
     if (hitsExist && crowdedMetro(merged, q.city).length) {
@@ -1020,19 +1067,52 @@ export async function runQueuedResearch(
   }
 }
 
+// Stage 5.3: "Keep mine" removes the near matches and changes nothing else.
+export function dismissNearMatches(event: LoggedEvent, now: Date): LoggedEvent {
+  const details: EventDetails = { ...event.details };
+  delete details.nearMatches;
+  return { ...event, details, updatedAt: now.toISOString() };
+}
+
 export function pickCandidate(event: LoggedEvent, candidateId: string | undefined, now: Date, fields?: EventField[]): LoggedEvent {
   const c = candidateId ? event.details.candidates.find((x) => x.id === candidateId) : undefined;
-  if (candidateId && !c) throw new InputError('That suggestion is no longer available.');
+  // A near match is taken only as a whole (no fields), so it is looked up only then.
+  const near = candidateId && !c && !fields?.length ? event.details.nearMatches?.find((x) => x.id === candidateId) : undefined;
+  if (candidateId && !c && !near) throw new InputError('That suggestion is no longer available.');
   // One field you chose to take from a confirmed suggestion ("Use this"):
-  // the suggestion stays as it was.
+  // the suggestion stays as it was, and the other near matches are dropped.
   if (c && fields?.length) {
     if (fields.some((f) => !EVENT_FIELDS.includes(f))) throw new InputError('Unknown field.');
-    return { ...applyCandidate(event, c, true, fields), updatedAt: now.toISOString() };
+    const details: EventDetails = { ...event.details };
+    delete details.nearMatches;
+    return { ...applyCandidate(event, c, true, fields), details, updatedAt: now.toISOString() };
+  }
+  if (near) {
+    // Stage 5.3: a near match replaces what the automatic fill gave. A field the fill gave that the near match
+    // lacks is cleared first, then the near match is applied like your own pick.
+    const filled = event.details.candidates[0];
+    const cleared: LoggedEvent = { ...event, sources: { ...event.sources } };
+    if (filled) {
+      for (const f of EVENT_FIELDS) {
+        const src = event.sources[f];
+        if (!src || src.sourceType === 'user') continue;
+        const fromFilled = filled.sources.some((s) => s.sourceUrl === src.sourceUrl && s.fields.includes(f));
+        if (!fromFilled || near[f]) continue;
+        cleared[f] = undefined;
+        delete cleared.sources[f];
+      }
+    }
+    const applied = applyCandidate(cleared, near, true);
+    const details: EventDetails = { ...event.details, status: 'resolved', candidates: [near] };
+    delete details.nearMatches;
+    return { ...applied, details, updatedAt: now.toISOString() };
   }
   const base = c ? applyCandidate(event, c, true) : event;
+  const details: EventDetails = { ...event.details, status: 'resolved', candidates: c ? [c] : [] };
+  delete details.nearMatches;
   return {
     ...base,
-    details: { ...event.details, status: 'resolved', candidates: c ? [c] : [] },
+    details,
     updatedAt: now.toISOString(),
   };
 }

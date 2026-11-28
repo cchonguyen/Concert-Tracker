@@ -243,6 +243,8 @@ export const eventsApi = {
   unlink: (id: string) => request<{ event: LoggedEvent }>(`/api/events/${encodeURIComponent(id)}/unlink`, post()).then((r) => r.event),
   pick: (id: string, candidateId?: string, fields?: EventField[]) =>
     request<{ event: LoggedEvent }>(`/api/events/${id}/details/pick`, post({ candidateId, fields })).then((r) => r.event),
+  // "Keep mine" (Stage 5.3): removes the "Did you mean?" near matches and changes nothing else.
+  keepMine: (id: string) => request<{ event: LoggedEvent }>(`/api/events/${id}/details/pick`, post({ keepMine: true })).then((r) => r.event),
   nameArtists: (id: string) =>
     request<{ suggestions: ArtistSuggestion[] }>(`/api/events/${id}/name-artists`).then((r) => r.suggestions),
   titleArtists: (ids: string[]) =>
