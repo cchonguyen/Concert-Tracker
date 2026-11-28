@@ -641,6 +641,40 @@ export async function addPlaces(candidates: DetailCandidate[], eventName: string
 
 const covers = (c: DetailCandidate, date: string) => c.startDate === date || Boolean(c.startDate && c.endDate && c.startDate <= date && date <= c.endDate);
 
+// Stage 5.2 "Your metro": a candidate is outside it only when you typed a city, the candidate names a different
+// bare city, and it did not come from setlist.fm (which already keeps only shows in the metro). Unknown places count as inside.
+export function inYourMetro(c: DetailCandidate, typedCity?: string): boolean {
+  const typedBare = typedCity?.split(',')[0].trim() ?? '';
+  if (!typedBare) return true;
+  const candBare = c.city?.split(',')[0].trim() ?? '';
+  if (!candBare) return true;
+  if (normalizeName(candBare) === normalizeName(typedBare)) return true;
+  return c.sources.some((s) => s.sourceType === 'setlistfm');
+}
+
+// Stage 5.2 of docs/specs/event-fetch-upgrade-prd.md (same-artist guardrail): when the candidates in your window in
+// your metro area name two or more different venues, none is applied on its own unless exactly one matches your typed
+// venue. Shows that agree on the venue (two nights at one theatre) cannot fill a wrong place, so they keep the usual rule.
+export function crowdedMetro(cands: DetailCandidate[], typedCity?: string): DetailCandidate[] {
+  const local = cands.filter((c) => inYourMetro(c, typedCity));
+  const venues: string[] = [];
+  for (const c of local) if (c.venue && normalizeName(c.venue) && !venues.some((v) => venueMatches(v, c.venue))) venues.push(c.venue);
+  return venues.length >= 2 ? local : [];
+}
+
+// cands are already ranked.
+export function autoPick(cands: DetailCandidate[], date: string, typedVenue?: string, typedCity?: string): DetailCandidate | undefined {
+  const hits = cands.filter((c) => covers(c, date));
+  const local = crowdedMetro(cands, typedCity);
+  if (local.length) {
+    const atVenue = local.filter((c) => venueMatches(typedVenue, c.venue));
+    return atVenue.length === 1 && covers(atVenue[0], date) ? atVenue[0] : undefined;
+  }
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1 && hits[0].sources.length > hits[1].sources.length) return hits[0];
+  return undefined;
+}
+
 // Applies a candidate's fields to an event. Only empty fields are filled
 // unless you picked the candidate yourself. The name is always yours.
 export function applyCandidate(event: LoggedEvent, c: DetailCandidate, picked: boolean, only?: EventField[]): LoggedEvent {
@@ -931,10 +965,14 @@ export async function researchEvent(
   // Your date is verified when a source covers it; that source (the best
   // supported, if several) fills empty fields on its own.
   if (event.startDate) {
-    const hits = merged.filter((c) => covers(c, event.startDate!));
-    if (hits.length === 1 || (hits.length > 1 && hits[0].sources.length > hits[1].sources.length)) {
-      await addPlaces([hits[0]], event.name, fetcher);
-      return done({ status: 'matched', candidates: [hits[0]], notes }, applyCandidate(event, hits[0], false));
+    const pick = autoPick(merged, event.startDate, event.venue, q.city);
+    if (pick) {
+      await addPlaces([pick], event.name, fetcher);
+      return done({ status: 'matched', candidates: [pick], notes }, applyCandidate(event, pick, false));
+    }
+    const hitsExist = merged.some((c) => covers(c, event.startDate!));
+    if (hitsExist && crowdedMetro(merged, q.city).length) {
+      notes.push('guardrail: the same act has more than one show in your area in this window; pick one.');
     }
   }
   const shown = merged.slice(0, MAX_CANDIDATES);
@@ -1104,10 +1142,10 @@ export async function researchEditionFacts(
   }
 
   if (input.startDate) {
-    const hits = grouped.filter((c) => covers(c, input.startDate!));
-    if (hits.length === 1 || (hits.length > 1 && hits[0].sources.length > hits[1].sources.length)) {
-      await addPlaces([hits[0]], name, fetcher);
-      return { status: 'matched', candidates: [hits[0]], notes, checkedAt };
+    const pick = autoPick(grouped, input.startDate, input.venue ?? undefined, input.city ?? undefined);
+    if (pick) {
+      await addPlaces([pick], name, fetcher);
+      return { status: 'matched', candidates: [pick], notes, checkedAt };
     }
   }
 
