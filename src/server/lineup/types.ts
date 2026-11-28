@@ -442,7 +442,7 @@ export interface InferenceVote {
   createdAt: string;
 }
 
-export type ReviewQueueKind = 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'lineup_proposal';
+export type ReviewQueueKind = 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'lineup_proposal' | 'tour_stop';
 
 // Payloads hold edition facts and field names only, never personal fields.
 export interface ReviewQueueItem {

@@ -128,3 +128,10 @@ export function splitArtistAndPlace(text: string): { artist: string; place: stri
   const place = m[2].trim();
   return artist && place ? { artist, place } : null;
 }
+
+// What Enter does with the tour stops a typed line matched (docs/specs/tour-ingestion-v1.md, "What happens on Enter").
+// none: save as today. link: one stop, linked at once. choose: several stops, the person picks (no link).
+export function enterTourOutcome(stops: TourStopCandidate[]): 'none' | 'link' | 'choose' {
+  if (stops.length === 0) return 'none';
+  return stops.length === 1 ? 'link' : 'choose';
+}

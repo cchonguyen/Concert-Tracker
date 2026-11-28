@@ -6,7 +6,9 @@ import { DetailFinder, defaultFinders, dismissNearMatches, pickCandidate, resear
 import { geminiReader, type ReaderInference } from './detailsGemini';
 import { cityPoint, citySuggestions, placeGuess } from './place';
 import { applyLinkedPatch, editionPlaceValue, ensureCaptured, recordOverrides, resolveEvent, resolveEvents, unlinkEvent } from './inherit';
-import { clashfinderChoices, EventPatch, lineupSummary, newEvent, newEventFromEdition, sortEvents, startBulkLookups, startLineupLookup } from './service';
+import { applyPatch, clashfinderChoices, EventPatch, lineupSummary, newEvent, newEventFromEdition, sortEvents, startBulkLookups, startLineupLookup } from './service';
+import { enterTourOutcome, placeKey } from '../tours/match';
+import { tourStopChoices } from '../lineup/routes';
 import { DetailCandidate, EVENT_FIELDS, EventField, LineupSummary, LoggedEvent } from './types';
 import { isVerifiedStatus } from '../lineup/store/types';
 import { recordWhoISawTicks } from '../canon/memberTick';
@@ -89,6 +91,16 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       sources: [{ sourceType: 'promoter', sourceUrl: '', fields }],
     };
   };
+  // The tour nights as pick-list candidates (no link is made here).
+  const tourCandidates = async (editionIds: string[]): Promise<DetailCandidate[]> => {
+    const out: DetailCandidate[] = [];
+    for (const id of editionIds) {
+      const edition = await deps.store.getEdition(id);
+      if (edition) out.push(canonicalCandidate(edition));
+    }
+    return out;
+  };
+
   const completeEditionLink = async (
     event: LoggedEvent,
     edition: Edition,
@@ -147,6 +159,30 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       if (typeof req.body?.editionId !== 'string') {
         const draft = ensureCaptured(newEvent(text, deps.now()));
         const parsed = parseEventInput(draft.input);
+        // Tour stops first (docs/specs/tour-ingestion-v1.md): one stop links at once, several are choices, none falls through.
+        const tourStops = (await tourStopChoices(deps.store, draft.input, [])).tourStops;
+        const tourOutcome = enterTourOutcome(tourStops);
+        if (tourOutcome === 'link') {
+          const edition = await deps.store.getEdition(tourStops[0].editionId);
+          if (edition) {
+            const inferredWeekend = parsed.weekend ?? (parsed.startDate ? editionCoversDate(edition, parsed.startDate).weekend : undefined);
+            const linked = await saveEvent(newEventFromEdition(text, edition, deps.now(), inferredWeekend));
+            const { event: shown, job } = await completeEditionLink(linked, edition);
+            return res.status(201).json(job ? { event: shown, job } : { event: shown });
+          }
+        }
+        if (tourOutcome === 'choose') {
+          const candidates = await tourCandidates(tourStops.map((s) => s.editionId));
+          const event = await saveEvent({
+            ...draft,
+            details: {
+              status: 'candidates',
+              candidates,
+              notes: [`${tourStops.length} nights match; pick yours, or enter your own date.`],
+            },
+          });
+          return res.status(201).json({ event });
+        }
         const rawMatches = await findSeriesEditionMatches(deps.store, parsed);
         const matches = parsed.month && !parsed.startDate
           ? rawMatches.filter((m) => {
@@ -428,6 +464,78 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       if (!event.editionId) return res.status(400).json({ error: 'That event is not linked to an edition.' });
       const updated = unlinkEvent(event, deps.now());
       res.json({ event: await saveEvent(updated) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Change date (docs/specs/tour-ingestion-v1.md, Feature 2): unlink, never link the same night again on its own,
+  // then link to the other night you pick, or save the date you were there. A date that is not on the tour adds one
+  // owner review row (kind tour_stop) with no member id. An identical open row is not added twice.
+  router.post('/events/:id/change-date', async (req, res) => {
+    try {
+      const event = await load(req.params.id, res);
+      if (!event) return;
+      if (!event.editionId) return res.status(400).json({ error: 'Only a linked event has a night to change.' });
+      const rejectedId = event.editionId;
+      const rejected = await deps.store.getEdition(rejectedId);
+      const date = typeof req.body?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.body.date) ? req.body.date : undefined;
+      const otherId = typeof req.body?.editionId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(req.body.editionId) ? req.body.editionId : undefined;
+      if (!date && !otherId) return res.status(400).json({ error: 'Give the new date, or the other night.' });
+      const now = deps.now();
+      const unlinked = unlinkEvent(event, now);
+      const declined = [...new Set([...(unlinked.details?.autoLinkDeclined ?? []), rejectedId])];
+      const base: LoggedEvent = { ...unlinked, details: { ...unlinked.details, autoLinkDeclined: declined } };
+      const onTour = Boolean(rejected && rejected.seriesKind === 'tour' && rejected.seriesSlug);
+
+      let targetId = otherId;
+      if (!targetId && date && onTour && rejected) {
+        const stops = await deps.store.tourSuggest({
+          artistKeys: rejected.subjectKey ? [rejected.subjectKey] : [],
+          place: placeKey(rejected.venue ?? ''),
+          startDate: date,
+          exclude: declined,
+          limit: 5,
+        });
+        if (stops.length === 1) targetId = stops[0].editionId;
+        if (stops.length > 1) {
+          const candidates = await tourCandidates(stops.map((s) => s.editionId));
+          const saved = await saveEvent({ ...base, startDate: date, details: { ...base.details, status: 'candidates', candidates, notes: [`${stops.length} nights match; pick yours.`] } });
+          return res.json({ event: saved });
+        }
+        if (stops.length === 0) {
+          // Not on the tour: owner review row, once per open tour and date.
+          const open = await deps.store.listReviewItems({ status: 'open', kind: 'tour_stop' });
+          const seriesSlug = rejected.seriesSlug as string;
+          const already = open.some((r) => (r.payload as Record<string, unknown>)?.seriesSlug === seriesSlug && (r.payload as Record<string, unknown>)?.date === date);
+          if (!already) {
+            await deps.store.addReviewItem({
+              kind: 'tour_stop',
+              eventId: event.id,
+              payload: { seriesSlug, date, venueText: rejected.venue ?? '' },
+            });
+          }
+        }
+      }
+
+      if (targetId) {
+        const other = await deps.store.getEdition(targetId);
+        if (!other || other.status === 'draft' || (onTour && other.seriesSlug !== rejected?.seriesSlug)) {
+          return res.status(404).json({ error: 'That night is not on this tour.' });
+        }
+        const linkedDraft: LoggedEvent = {
+          ...base,
+          editionId: other.id,
+          overrides: {},
+          details: { ...base.details, status: 'matched', candidates: [] },
+          updatedAt: now.toISOString(),
+        };
+        const saved = await saveEvent(linkedDraft);
+        const { event: shown, job } = await completeEditionLink(saved, other);
+        return res.json(job ? { event: shown, job } : { event: shown });
+      }
+
+      res.json({ event: await saveEvent(applyPatch(base, { startDate: date ?? null }, now)) });
     } catch (err) {
       fail(res, err);
     }
