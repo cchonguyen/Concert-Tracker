@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, MapPin, Plus } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { parseEventInput } from '../server/events/parse';
-import { eventsApi, EditionSuggestion, LoggedEvent, suggestEditions } from '../services/lineupApi';
+import { eventsApi, EditionSuggestion, EditionSuggestions, LoggedEvent, suggestEditions, TourStopSuggestion } from '../services/lineupApi';
 import { suggestionPlaceLabel, suggestionWhenLabel, whenLabel } from '../services/format';
 import { isAhead } from '../server/events/attendance';
 import { isSampleMode } from '../services/sampleMode';
@@ -28,6 +28,30 @@ function editionFacts(s: EditionSuggestion, matchedWeekend?: number): string[] {
   return [when, place, acts].filter((x): x is string => Boolean(x));
 }
 
+// Tour nights become rows in the same list (a pick saves the edition, as for any other row). Duplicates by id are dropped.
+function mergeTourChoices(found: EditionSuggestions): EditionSuggestion[] {
+  const fromTour = (t: TourStopSuggestion): EditionSuggestion => ({
+    id: t.editionId,
+    name: t.name,
+    ...(t.startDate ? { startDate: t.startDate, year: Number(t.startDate.slice(0, 4)) } : {}),
+    ...(t.endDate ? { endDate: t.endDate } : {}),
+    ...(t.venue ? { venue: t.venue } : {}),
+    ...(t.city ? { city: t.city } : {}),
+    ...(t.region ? { region: t.region } : {}),
+    ...(t.country ? { country: t.country } : {}),
+    ...(t.seriesSlug ? { seriesSlug: t.seriesSlug } : {}),
+    actCount: 0,
+  });
+  const seen = new Set<string>();
+  const out: EditionSuggestion[] = [];
+  for (const row of [...found.tourStops.map(fromTour), ...found.nearbyTourStops.map(fromTour), ...found.editions]) {
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    out.push(row);
+  }
+  return out;
+}
+
 // Stage 1: one line in, saved at once. The preview shows how the line will be
 // split, so nothing surprising is stored.
 export const CaptureBar: React.FC<CaptureBarProps> = ({ onCaptured, compact, label }) => {
@@ -35,6 +59,7 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({ onCaptured, compact, lab
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editions, setEditions] = useState<EditionSuggestion[]>([]);
+  // Tour nights only offered as choices: the exact-date stops first, then the one-day-either-side stops (labelled by date).
   const [listOpen, setListOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -56,9 +81,9 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({ onCaptured, compact, lab
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       suggestEditions(name, controller.signal).then(
-        (rows) => {
+        (found) => {
           if (controller.signal.aborted) return;
-          setEditions(rows);
+          setEditions(mergeTourChoices(found));
         },
         (err) => {
           if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return;

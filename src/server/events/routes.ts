@@ -239,7 +239,9 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
         }
       }
       const edition = await deps.store.getEdition(req.body.editionId);
-      if (!edition || !isVerifiedStatus(edition.status)) return res.status(404).json({ error: 'Edition not found.' });
+      // A tour night is provisional until verified; a picked one links like Enter does (docs/specs/tour-ingestion-v1.md).
+      const pickable = edition && (isVerifiedStatus(edition.status) || (edition.seriesKind === 'tour' && edition.status !== 'draft'));
+      if (!edition || !pickable) return res.status(404).json({ error: 'Edition not found.' });
       const weekendOpt = typeof req.body?.weekend === 'number' ? req.body.weekend : undefined;
       const event = await saveEvent(newEventFromEdition(text, edition, deps.now(), weekendOpt));
       const { event: shown, job } = await completeEditionLink(event, edition);

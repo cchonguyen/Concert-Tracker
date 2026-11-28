@@ -241,6 +241,9 @@ export const eventsApi = {
   weather: (id: string) => request<{ event: LoggedEvent; note?: string }>(`/api/events/${id}/weather`, post()),
   // Detach from the shared edition (undoes an automatic link: docs/specs/series-sync.md).
   unlink: (id: string) => request<{ event: LoggedEvent }>(`/api/events/${encodeURIComponent(id)}/unlink`, post()).then((r) => r.event),
+  // Change date: a date (saved on your event, and reviewed by the owner if it is not on the tour) or the other night.
+  changeDate: (id: string, body: { date?: string; editionId?: string }) =>
+    request<{ event: LoggedEvent }>(`/api/events/${encodeURIComponent(id)}/change-date`, post(body)).then((r) => r.event),
   pick: (id: string, candidateId?: string, fields?: EventField[]) =>
     request<{ event: LoggedEvent }>(`/api/events/${id}/details/pick`, post({ candidateId, fields })).then((r) => r.event),
   // "Keep mine" (Stage 5.3): removes the "Did you mean?" near matches and changes nothing else.
@@ -272,10 +275,31 @@ export const eventsApi = {
 };
 
 // Canonical editions matching the capture line's name. Read-only; the caller handles errors.
-export const suggestEditions = (q: string, signal?: AbortSignal) =>
-  request<{ editions: EditionSuggestion[] }>(`/api/editions/suggest?q=${encodeURIComponent(q)}`, signal ? { signal } : undefined).then(
-    (r) => r.editions,
-  );
+// A tour night offered on the capture bar (docs/specs/tour-ingestion-v1.md). A choice only: nothing links until picked.
+export interface TourStopSuggestion {
+  editionId: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  venue?: string;
+  city?: string;
+  region?: string;
+  country?: string;
+  seriesSlug?: string;
+  placeScore: number;
+}
+
+export interface EditionSuggestions {
+  editions: EditionSuggestion[];
+  tourStops: TourStopSuggestion[];
+  nearbyTourStops: TourStopSuggestion[];
+}
+
+export const suggestEditions = (q: string, signal?: AbortSignal): Promise<EditionSuggestions> =>
+  request<{ editions: EditionSuggestion[]; tourStops?: TourStopSuggestion[]; nearbyTourStops?: TourStopSuggestion[] }>(
+    `/api/editions/suggest?q=${encodeURIComponent(q)}`,
+    signal ? { signal } : undefined,
+  ).then((r) => ({ editions: r.editions, tourStops: r.tourStops ?? [], nearbyTourStops: r.nearbyTourStops ?? [] }));
 
 // "Check email": whether Gmail is connected and how far your mail was read.
 export interface EmailScanStatus {
