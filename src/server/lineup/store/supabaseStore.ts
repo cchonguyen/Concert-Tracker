@@ -65,6 +65,7 @@ import { checkLinks } from '../../entities/integrity';
 import type { PreflightReply } from '../../reader/guard';
 import { SHARE_EVENT_COLUMNS, type ShareLink } from '../../share/types';
 import type { CachedResponse } from '../responseCache';
+import type { SeriesArtistRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
 
 // Postgres-backed store. Tables are defined in
 // supabase/migrations/0002_source_first_lineups.sql, 0003_event_log.sql and
@@ -2173,6 +2174,28 @@ export class SupabaseLineupStore implements LineupStore {
     if (!ids.length) return [];
     const rows = this.check(await this.db.from('canonical_venues').select('*').in('id', ids), 'listVenuesByAlias') as any[] | null;
     return (rows ?? []).map(rowToVenue);
+  }
+
+  // One transaction: tour_commit (migration 0065) writes the batch, links, artists and change rows together.
+  async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
+    const { data, error } = await this.db.rpc('tour_commit', { p_batch: batch });
+    if (error) throw new Error(`commitTourBatch (apply 0065_tour_ingestion.sql): ${error.message}`);
+    const r = (data ?? {}) as { links?: number; artists?: number; changes?: number };
+    return { links: r.links ?? 0, artists: r.artists ?? 0, changes: r.changes ?? 0 };
+  }
+
+  async listTourLinks(seriesSlug: string): Promise<TourLinkRow[]> {
+    return this.check(
+      await this.db.from('tour_edition_links').select('*').eq('series_slug', seriesSlug),
+      'listTourLinks (apply 0065_tour_ingestion.sql)',
+    ) as TourLinkRow[];
+  }
+
+  async listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]> {
+    return this.check(
+      await this.db.from('series_artists').select('*').eq('series_slug', seriesSlug),
+      'listSeriesArtists (apply 0065_tour_ingestion.sql)',
+    ) as SeriesArtistRow[];
   }
 
   async findVenueByAlias(aliasNormalized: string): Promise<CanonicalVenue | null> {
