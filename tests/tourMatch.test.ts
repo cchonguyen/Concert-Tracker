@@ -8,6 +8,7 @@ import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 import {
   adjacentDates,
+  enterTourOutcome,
   placeKey,
   splitArtistAndPlace,
   tourStopCandidates,
@@ -108,4 +109,11 @@ test('the file store answers tourSuggest from the same rules, with the venue ali
   const hits = await store.tourSuggest({ ...base, startDate: '2026-10-03' });
   assert.equal(hits.length, 1);
   assert.equal(hits[0].editionId, 'ed-shrine-store');
+});
+
+test('Enter links one tour stop at once, offers several as choices, and falls through on none', () => {
+  const stop = { editionId: 'ed-1', name: 'Max Styler at Shrine', placeScore: 1 };
+  assert.equal(enterTourOutcome([]), 'none', 'no stop: save as today');
+  assert.equal(enterTourOutcome([stop]), 'link', 'one stop links at once');
+  assert.equal(enterTourOutcome([stop, { ...stop, editionId: 'ed-2' }]), 'choose', 'several stops are choices, never a link');
 });
