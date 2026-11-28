@@ -36,6 +36,8 @@ test('a dismissed gap is not offered again; others stay', async () => {
     assert.deepEqual(before.json().matches.map((m: any) => m.editionId).sort(), ['e1', 'e2']);
     const d = await dispatch(app, { url: '/api/manage/canonical/name-matches/dismiss', method: 'POST', headers: json, body: { editionId: 'e1', artistKey: 'john summit' } });
     assert.equal(d.status, 200);
+    const saved = await store.getSetting<string[]>('nameGapsDismissed');
+    assert.ok(!JSON.stringify(saved).includes('\\u0000'), 'dismissed keys must be Postgres jsonb-safe (no NUL byte)');
     const after = await dispatch(app, { url: '/api/manage/canonical/name-matches' });
     assert.deepEqual(after.json().matches.map((m: any) => m.editionId), ['e2']);
     // Nothing on the shared edition changed.
