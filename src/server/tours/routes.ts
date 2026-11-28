@@ -11,6 +11,8 @@ import { parseTourCsv } from './csv';
 import { dryRunTourImport, type SeriesTarget, type TourCatalog } from './dryRun';
 import { commitTourChunk, type CommitDecisions, type PrimaryArtistInput } from './commit';
 import { seriesSlugFor } from '../lineup/text';
+import { writeEdition } from '../canon/editions';
+import { isMissingNightPayload, missingNightEdition } from './missingNight';
 
 const MAX_CSV_CHARS = 2_000_000;
 const MAX_CHUNK_ROWS = 10; // keeps each Worker request under its subrequest limit (docs/architecture/16-hosting.md)
@@ -202,6 +204,34 @@ export function tourRouter(store: LineupStore): Router {
       res.json({ link });
     } catch (err) {
       if (err instanceof EditionOccurrenceConflictError) return res.status(400).json({ error: err.message });
+      fail(res, err);
+    }
+  });
+
+  // Missing-night report (review kind tour_stop): add the night to the tour, or as its own show. Owner only.
+  // The new edition is provisional and written through writeEdition (logged, undoable). The report closes as added.
+  router.post('/manage/canonical/tours/review/:id/add-night', async (req, res) => {
+    if (!ownerOnly(res)) return;
+    try {
+      const id = req.params.id;
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) return res.status(400).json({ error: 'That is not a valid item id.' });
+      const mode = req.body?.mode === 'tour' || req.body?.mode === 'own' ? (req.body.mode as 'tour' | 'own') : undefined;
+      if (!mode) return res.status(400).json({ error: 'Choose to add it to the tour, or as its own show.' });
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      if (!name || name.length > 120) return res.status(400).json({ error: 'Give the night a name (up to 120 characters).' });
+      const item = (await store.listReviewItems({ status: 'open', kind: 'tour_stop' })).find((r) => r.id === id);
+      if (!item) return res.status(404).json({ error: 'No open missing-night report with that id.' });
+      if (!isMissingNightPayload(item.payload)) return res.status(400).json({ error: 'This report is missing its date or series.' });
+      const member = currentMember();
+      const edition = missingNightEdition({ payload: item.payload, mode, name, id: randomUUID(), now: new Date() });
+      await writeEdition(store, {
+        edition,
+        actor: `owner:${member?.userId ?? 'owner'}`,
+        reason: mode === 'tour' ? 'Missing-night report added to the tour' : 'Missing-night report added as its own show',
+      });
+      await store.resolveReviewItem(item.id, 'owner', 'added');
+      res.json({ edition });
+    } catch (err) {
       fail(res, err);
     }
   });

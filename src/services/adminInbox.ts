@@ -2,13 +2,14 @@
 import type { InboxEdition, InboxItem, InboxTrace } from './lineupApi';
 
 export type InboxKind = InboxItem['kind'];
-export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup'];
+export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'tour_stop'];
 export const KIND_LABELS: Record<InboxKind, string> = {
   override: 'Changes people made',
   merge_suggestion: 'Possible duplicates',
   provisional: 'New editions to check',
   formatting: 'Name and venue tidy-ups',
   failed_lookup: 'Lookups that did not work',
+  tour_stop: 'Nights not on a tour',
 };
 
 export interface InboxGroup { kind: InboxKind; label: string; items: InboxItem[] }
@@ -70,4 +71,11 @@ export function traceSummary(t: InboxTrace): { title: string; target: string; st
     steps: names.length ? `${names.length} step${names.length === 1 ? '' : 's'}: ${names.join(', ')}` : 'No steps recorded',
     requests: t.subrequests == null ? 'Requests not counted' : `${t.subrequests} request${t.subrequests === 1 ? '' : 's'}`,
   };
+}
+
+// A missing-night report's text: the series, the date and the venue as typed. No member id or personal field.
+export function missingNightLine(item: InboxItem): string {
+  const p = (item.payload ?? {}) as { seriesSlug?: unknown; date?: unknown; venueText?: unknown };
+  const parts = [typeof p.seriesSlug === 'string' ? p.seriesSlug.replace(/-/g, ' ') : null, typeof p.date === 'string' ? p.date : null, typeof p.venueText === 'string' && p.venueText ? p.venueText : null];
+  return parts.filter((x): x is string => Boolean(x)).join(' · ') || 'Night not on the tour';
 }

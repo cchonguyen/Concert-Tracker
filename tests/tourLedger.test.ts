@@ -6,6 +6,8 @@ import path from 'node:path';
 import { ledgerBadges, tourLedgerYears } from '../src/components/tourLedgerRows.ts';
 import type { CanonicalEditionSummary } from '../src/server/entities/canonicalManage.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
+import { isMissingNightPayload, missingNightEdition } from '../src/server/tours/missingNight.ts';
+import { missingNightLine } from '../src/services/adminInbox.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 
 function night(over: Partial<CanonicalEditionSummary>): CanonicalEditionSummary {
@@ -80,4 +82,26 @@ test('an open placeholder links once to a festival edition outside the tour', as
   const linked = await store.linkTourPlaceholder('link-zedd', 'ed-zedd-2024');
   assert.equal(linked.edition_id, 'ed-zedd-2024');
   await assert.rejects(store.linkTourPlaceholder('link-zedd', 'ed-zedd-2024'), /already linked|not an open placeholder/);
+});
+
+// A missing-night report (docs/specs/tour-ingestion-v1.md, Feature 3): the owner adds the night to the tour, or as its own show.
+test('a missing-night report becomes a provisional edition, on the tour or as its own show', () => {
+  const payload = { seriesSlug: 'max-styler-2026-world-tour', date: '2026-10-04', venueText: 'Shrine Expo Hall' };
+  assert.equal(isMissingNightPayload(payload), true);
+  assert.equal(isMissingNightPayload({ ...payload, date: 'Oct 4' }), false, 'a report needs an exact date');
+  const now = new Date('2026-11-28T22:00:00Z');
+  const tour = missingNightEdition({ payload, mode: 'tour', name: 'Max Styler at Shrine', id: 'ed-n1', now });
+  assert.equal(tour.status, 'provisional');
+  assert.equal(tour.seriesSlug, 'max-styler-2026-world-tour');
+  assert.equal(tour.seriesKind, 'tour');
+  assert.equal(tour.startDate, '2026-10-04');
+  assert.equal(tour.venue, 'Shrine Expo Hall');
+  const own = missingNightEdition({ payload, mode: 'own', name: 'Max Styler at Shrine', id: 'ed-n2', now });
+  assert.equal(own.seriesSlug, undefined, 'its own show is outside the tour');
+  assert.equal(own.seriesKind, undefined);
+});
+
+test('the inbox line names the series, date and venue, and nothing personal', () => {
+  const line = missingNightLine({ id: 'r1', kind: 'tour_stop', status: 'open', payload: { seriesSlug: 'max-styler-2026-world-tour', date: '2026-10-04', venueText: 'Shrine' }, createdAt: '2026-11-28' } as never);
+  assert.equal(line, 'max styler 2026 world tour · 2026-10-04 · Shrine');
 });
