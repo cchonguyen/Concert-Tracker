@@ -50,15 +50,16 @@ test('AppBackdrop pairs the rotating/drifting contour with the sliding dot grid'
   assert.match(backdropTsx, /app-backdrop-dots/);
 });
 
-test('the heartbeat logo is public, animated, and uses primary accent tokens', () => {
-  const svg = read('public/logo-heartbeat.svg');
+test('the StubSets mark is public, animated, and still under reduced motion', () => {
+  const svg = read('public/stubsets-mark-animated.svg');
   assert.match(svg, /<animate /);
+  assert.match(svg, /prefers-reduced-motion: reduce/);
   assert.ok(!svg.includes('<metadata>'), 'no embedded metadata');
-  assert.ok(isPublicPath('/logo-heartbeat.svg'));
+  assert.ok(isPublicPath('/stubsets-mark-animated.svg'));
   const logoTsx = read('src/components/ui/Logo.tsx');
-  assert.match(logoTsx, /var\(--la-accent\)/);
-  assert.match(logoTsx, /logo-animated/);
-  assert.match(logoTsx, /logo-still/);
+  assert.match(logoTsx, /stubsets-mark-animated\.svg/);
+  assert.match(read('public/logo-heartbeat.svg'), /<svg/, 'old heartbeat logo kept for a look back');
+  assert.match(read('public/logo.svg'), /<svg/, 'old still logo kept for a look back');
 });
 
 test('index.css loads the modules and tokens.css exposes its tokens', () => {
