@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { startTrace } from '../telemetry/trace';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
 import { JobRunner } from '../lineup/service';
-import { DetailFinder, defaultFinders, pickCandidate, researchCatalogFor, researchEvent } from './details';
+import { DetailFinder, defaultFinders, dismissNearMatches, pickCandidate, researchCatalogFor, researchEvent } from './details';
 import { geminiReader, type ReaderInference } from './detailsGemini';
 import { cityPoint, citySuggestions, placeGuess } from './place';
 import { applyLinkedPatch, editionPlaceValue, ensureCaptured, recordOverrides, resolveEvent, resolveEvents, unlinkEvent } from './inherit';
@@ -481,6 +481,8 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
     try {
       const event = await load(req.params.id, res);
       if (!event) return;
+      // "Keep mine" (Stage 5.3): removes the near matches and changes nothing else.
+      if (req.body?.keepMine === true) return res.json({ event: await saveEvent(dismissNearMatches(event, deps.now())) });
       const fields = Array.isArray(req.body?.fields) ? req.body.fields : undefined;
       const candidateId = typeof req.body?.candidateId === 'string' ? req.body.candidateId : undefined;
       const cand = candidateId ? event.details.candidates.find((x) => x.id === candidateId) : undefined;

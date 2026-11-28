@@ -2678,6 +2678,9 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
             onNone={() => void run("pick", () => eventsApi.pick(event.id))}
             onDismissCanon={() => void run("dismiss-canon", () => eventsApi.dismissCanon(event.id))}
             dismissBusy={busy === "dismiss-canon"}
+            nearMatches={details.nearMatches}
+            yours={{ startDate: event.startDate, venue: event.venue, city: event.city }}
+            onKeepMine={() => void run("pick", () => eventsApi.keepMine(event.id))}
           />
         </EventSources>
 

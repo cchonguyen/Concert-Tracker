@@ -3,7 +3,7 @@ import { Check, ExternalLink, RefreshCw, Search } from 'lucide-react';
 import { Equalizer } from './ui/Equalizer';
 import type { DetailCandidate, DetailsStatus } from '../server/events/types';
 import type { LineupStatus } from '../services/lineupApi';
-import { candidateRowParts, checkedLabel, checkRows, type CheckRow } from '../services/checkDetails';
+import { candidateDateLabel, candidateRowParts, checkedLabel, checkRows, type CheckRow } from '../services/checkDetails';
 import { weekendLabel } from '../services/format';
 import { buildPickerView, type PickerChip } from '../services/pickerGroups';
 import { Button } from './ui/Button';
@@ -38,6 +38,11 @@ interface Props {
   // Inside a card whose header holds the Check details button: no frame, title or button of its own, and the
   // Gemini step only once a check has run.
   inline?: boolean;
+  // Stage 5.3 "Did you mean?": close matches kept when research filled the event on its own. A tap takes one;
+  // "Keep mine" removes them. yours: the event's current values, to show what differs.
+  nearMatches?: DetailCandidate[];
+  yours?: { startDate?: string; venue?: string; city?: string };
+  onKeepMine?: () => void;
 }
 
 const ROW_TEXT: Record<CheckRow['state'], string> = {
@@ -66,8 +71,9 @@ function ChipRow({ label, chips, active, onPick }: { label: string; chips: Picke
 
 // Check details: searches the sources for this date and place. Nothing you typed changes. Suggestions are offered, never applied,
 // and Gemini is a separate, opt-in second step.
-export function CheckDetails({ busy, geminiBusy, checkedAt, status, candidates, notes, lineupStatus, suggestions, onCheck, onGemini, onPick, onNone, onDismissCanon, dismissBusy = false, inline = false }: Props) {
+export function CheckDetails({ busy, geminiBusy, checkedAt, status, candidates, notes, lineupStatus, suggestions, onCheck, onGemini, onPick, onNone, onDismissCanon, dismissBusy = false, inline = false, nearMatches, yours, onKeepMine }: Props) {
   const [used, setUsed] = useState<string[]>([]);
+  const [nearOpen, setNearOpen] = useState(false);
   useEffect(() => {
     setUsed([]);
   }, [checkedAt]);
@@ -150,7 +156,25 @@ export function CheckDetails({ busy, geminiBusy, checkedAt, status, candidates, 
   );
   const hasCanonCandidates = candidates.some((c) => Boolean(c.editionId));
   const showChoice = status === 'choose' || (status === 'candidates' && candidates.length > 0);
-  if (inline && !rows.length && !last && !showChoice && !shown.length && !gemini) return live;
+  const near = status === 'matched' ? (nearMatches ?? []) : [];
+  if (inline && !rows.length && !last && !showChoice && !shown.length && !gemini && !near.length) return live;
+  // The fields that differ from what you typed, for one near match (date, venue, city). Venue and city compare
+  // case-insensitively here; the server compares them normalized.
+  const nearDiffs = (c: DetailCandidate) => {
+    const y = yours ?? {};
+    const out: Array<{ key: string; label: string; yours: string; value: string }> = [];
+    if (c.startDate && c.startDate !== y.startDate) {
+      out.push({ key: 'date', label: 'Date', yours: y.startDate ? (candidateDateLabel(y.startDate) ?? y.startDate) : '—', value: candidateDateLabel(c.startDate) ?? c.startDate });
+    }
+    if (c.venue && c.venue.trim().toLowerCase() !== (y.venue ?? '').trim().toLowerCase()) {
+      out.push({ key: 'venue', label: 'Venue', yours: y.venue?.trim() || '—', value: c.venue.trim() });
+    }
+    const bare = (s?: string) => (s ?? '').split(',')[0].trim().toLowerCase();
+    if (c.city && bare(c.city) !== bare(y.city)) {
+      out.push({ key: 'city', label: 'City', yours: bare(y.city) ? (y.city ?? '').split(',')[0].trim() : '—', value: c.city.split(',')[0].trim() });
+    }
+    return out;
+  };
 
   return (
     <div className={inline ? 'space-y-3' : 'space-y-3 rounded-card border border-line p-3'}>
@@ -165,6 +189,39 @@ export function CheckDetails({ busy, geminiBusy, checkedAt, status, candidates, 
       </div>}
       {last && !busy && <p className="text-xs text-text-muted">{last}</p>}
       {live}
+
+      {near.length > 0 && (
+        <div className="space-y-2">
+          <Button className="px-2 py-1 text-xs" aria-expanded={nearOpen} onClick={() => setNearOpen((o) => !o)}>
+            Did you mean…?
+          </Button>
+          {nearOpen && (
+            <div className="space-y-2 rounded-control border border-line bg-accent-tint p-2.5">
+              <p className="text-sm text-text">Another listing is close to what you typed. Nothing changes unless you pick it.</p>
+              {near.map((c) => (
+                <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-page p-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="truncate text-sm text-text">{candidateRowParts(c).name}</p>
+                    {nearDiffs(c).map((d) => (
+                      <p key={d.key} className="text-xs text-text-muted">
+                        {d.label}: {d.yours} → <span className="font-semibold text-second">{d.value}</span>
+                      </p>
+                    ))}
+                  </div>
+                  <Button variant="primary" onClick={() => onPick(c.id)}>
+                    Use this
+                  </Button>
+                </div>
+              ))}
+              {onKeepMine && (
+                <button type="button" onClick={onKeepMine} className="inline-flex min-h-11 items-center sm:min-h-9 text-xs text-text-muted hover:underline">
+                  Keep mine
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {rows.length > 0 && (
         // The sources it asks sit side by side once the card is wide enough.
