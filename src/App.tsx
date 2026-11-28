@@ -561,7 +561,7 @@ export default function App({ initialMe }: { initialMe?: Me }) {
           <div className="flex items-center gap-2 pb-2">
             <Logo />
             <span className="hidden text-base font-extrabold tracking-tight sm:inline">
-              Live<span className="text-accent">Archive</span>
+              Stub<span className="text-accent">Sets</span>
             </span>
           </div>
           <Tabs
