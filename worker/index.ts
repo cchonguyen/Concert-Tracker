@@ -352,8 +352,12 @@ export default {
     // TEMPORARY ra.co probe (branch claude/ra-egress-probe, never merge): answers
     // before startup, behind a random token secret, so no Supabase setup is needed.
     if (path === '/api/ra-probe/run' && request.method === 'POST') {
-      const expected = (env as unknown as { RA_PROBE_TOKEN?: string }).RA_PROBE_TOKEN;
-      if (!expected || request.headers.get('x-ra-probe-token') !== expected) {
+      // Only the SHA-256 of the probe token is in code; the token is sent in the header.
+      const sent = request.headers.get('x-ra-probe-token') ?? '';
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sent))))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      if (digest !== '0335633963b02943e562e32fef4cb68288c27fd08d3ff907a3bc72e37dd50fb4') {
         return Response.json({ error: 'forbidden' }, { status: 403 });
       }
       const body = (await request.json().catch(() => ({}))) as { ids?: unknown };
