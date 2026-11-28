@@ -14,6 +14,43 @@ import { finderReadout } from '../telemetry/finderReadout';
 import { clashfinderCandidates } from './adapters/clashfinder';
 import { findLineupRequest, pasteLineupRequest } from './canonicalIngest';
 import { refreshEditionWeather } from '../events/editionWeather';
+import { parseEventInput } from '../events/parse';
+import type { LineupStore } from './store/types';
+import { adjacentDates, placeKey, splitArtistAndPlace, type TourStopCandidate } from '../tours/match';
+import { artistKeyOf } from '../tours/dryRun';
+
+// Tour stops for the capture bar (docs/specs/tour-ingestion-v1.md, Feature 2). Choices only: nothing links here.
+// tourStops: the typed date (or year). nearbyTourStops: one day either side, offered only when the exact date finds none.
+export async function tourStopChoices(
+  store: LineupStore,
+  typed: string,
+  excludeIds: string[],
+): Promise<{ tourStops: TourStopCandidate[]; nearbyTourStops: TourStopCandidate[] }> {
+  const none = { tourStops: [], nearbyTourStops: [] };
+  const parsed = parseEventInput(typed);
+  const split = parsed.venue ? { artist: parsed.name, place: parsed.venue } : splitArtistAndPlace(parsed.name);
+  if (!split || (!parsed.startDate && !parsed.year)) return none;
+  const [artists, aliases] = await Promise.all([store.listArtists(), store.getAliases()]);
+  const artistKey = artistKeyOf(split.artist, {
+    artists: artists.map((a) => ({ key: a.key, name: a.name })),
+    artistAliases: new Map(Object.entries(aliases)),
+  });
+  if (!artistKey) return none;
+  const base = {
+    artistKeys: [artistKey],
+    place: placeKey(split.place),
+    exclude: excludeIds,
+    limit: 5,
+  };
+  const tourStops = await store.tourSuggest({ ...base, ...(parsed.startDate ? { startDate: parsed.startDate } : { year: parsed.year }) });
+  let nearbyTourStops: TourStopCandidate[] = [];
+  if (parsed.startDate && tourStops.length === 0) {
+    const days = await Promise.all(adjacentDates(parsed.startDate).map((d) => store.tourSuggest({ ...base, startDate: d })));
+    const seen = new Set<string>();
+    nearbyTourStops = days.flat().filter((c) => (seen.has(c.editionId) ? false : (seen.add(c.editionId), true)));
+  }
+  return { tourStops, nearbyTourStops };
+}
 
 // Older log entries were written before redaction existed.
 const safeJob = (job: LookupJob): LookupJob => ({
@@ -314,7 +351,9 @@ export function lineupRouter(deps: PipelineDeps, runner: JobRunner): Router {
         if (!e.editionId) continue;
         (loggedWeekendsByEdition[e.editionId] ??= []).push(e.weekend ?? null);
       }
-      res.json({ editions: await deps.store.suggestEditions(q, { excludeIds, limit: 5, loggedWeekendsByEdition }) });
+      const editions = await deps.store.suggestEditions(q, { excludeIds, limit: 5, loggedWeekendsByEdition });
+      const tours = await tourStopChoices(deps.store, q, excludeIds);
+      res.json({ editions, ...tours });
     } catch (err) {
       fail(res, err);
     }

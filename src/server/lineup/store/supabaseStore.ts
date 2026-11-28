@@ -66,6 +66,7 @@ import type { PreflightReply } from '../../reader/guard';
 import { SHARE_EVENT_COLUMNS, type ShareLink } from '../../share/types';
 import type { CachedResponse } from '../responseCache';
 import type { SeriesArtistRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
+import type { TourStopCandidate, TourStopQuery } from '../../tours/match';
 
 // Postgres-backed store. Tables are defined in
 // supabase/migrations/0002_source_first_lineups.sql, 0003_event_log.sql and
@@ -2189,6 +2190,34 @@ export class SupabaseLineupStore implements LineupStore {
       await this.db.from('tour_edition_links').select('*').eq('series_slug', seriesSlug),
       'listTourLinks (apply 0065_tour_ingestion.sql)',
     ) as TourLinkRow[];
+  }
+
+  // tour_suggest (migration 0065): a year is the whole year; the function never offers a draft.
+  async tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]> {
+    const from = q.startDate ?? `${q.year}-01-01`;
+    const to = q.startDate ?? `${q.year}-12-31`;
+    const { data, error } = await this.db.rpc('tour_suggest', {
+      p_artist_keys: q.artistKeys,
+      p_place: q.place,
+      p_from: from,
+      p_to: to,
+      p_exclude: q.exclude,
+      p_limit: q.limit,
+    });
+    if (error) throw new Error(`tourSuggest (apply 0065_tour_ingestion.sql): ${error.message}`);
+    return ((data ?? []) as any[]).map((r) => ({
+      editionId: r.edition_id,
+      name: r.name,
+      ...(r.series_slug ? { seriesSlug: r.series_slug } : {}),
+      ...(r.start_date ? { startDate: r.start_date } : {}),
+      ...(r.end_date ? { endDate: r.end_date } : {}),
+      ...(r.venue ? { venue: r.venue } : {}),
+      ...(r.city ? { city: r.city } : {}),
+      ...(r.region ? { region: r.region } : {}),
+      ...(r.country ? { country: r.country } : {}),
+      ...(r.subject_key ? { subjectKey: r.subject_key } : {}),
+      placeScore: Number(r.place_score),
+    }));
   }
 
   async listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]> {

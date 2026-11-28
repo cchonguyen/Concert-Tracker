@@ -1,4 +1,5 @@
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
+import { tourStopCandidates, type TourEditionInput, type TourStopCandidate, type TourStopQuery } from '../../tours/match';
 import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -2187,6 +2188,30 @@ export class FileLineupStore implements LineupStore {
   async listTourLinks(seriesSlug: string): Promise<TourLinkRow[]> {
     const state = await this.load();
     return clone((state.tourLinks ?? []).filter((l) => l.series_slug === seriesSlug));
+  }
+
+  async tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]> {
+    const state = await this.load();
+    const editions: TourEditionInput[] = Object.values(state.editions).map((e) => {
+      const full = this.enrichEdition(state, e);
+      return {
+        id: full.id,
+        name: full.name,
+        ...(full.seriesSlug ? { seriesSlug: full.seriesSlug } : {}),
+        status: full.status,
+        ...(full.startDate ? { startDate: full.startDate } : {}),
+        ...(full.endDate ? { endDate: full.endDate } : {}),
+        ...(full.weekends ? { weekends: full.weekends } : {}),
+        ...(full.venue ? { venue: full.venue } : {}),
+        venueAliases: (state.venueAliases ?? []).filter((a) => full.venueId && a.venueId === full.venueId).map((a) => a.aliasNormalized),
+        ...(full.city ? { city: full.city } : {}),
+        ...(full.region ? { region: full.region } : {}),
+        ...(full.country ? { country: full.country } : {}),
+        ...(full.subjectKey ? { subjectKey: full.subjectKey } : {}),
+        artistKeys: full.performances.map((p) => p.artistKey),
+      };
+    });
+    return clone(tourStopCandidates(editions, q));
   }
 
   async listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]> {
