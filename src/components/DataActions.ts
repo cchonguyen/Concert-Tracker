@@ -11,5 +11,5 @@ export type DataPanel = 'import' | 'sheets';
 // Downloads the rows as CSV, named by the day. The Menu passes every event;
 // the Table passes the rows its filters show.
 export function exportCsv(rows: LoggedEvent[], editions: Record<string, LineupFacts>): void {
-  downloadText(`livearchive-${new Date().toISOString().slice(0, 10)}.csv`, eventsToCsv(rows, editions));
+  downloadText(`stubsets-${new Date().toISOString().slice(0, 10)}.csv`, eventsToCsv(rows, editions));
 }

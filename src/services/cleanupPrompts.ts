@@ -1,7 +1,7 @@
 // Copy-pasteable AI agent prompts for preparing the Phase 1 artist entity cleanup CSV
 // and the Phase 2 artist genres CSV.
 
-export const ARTIST_CLEANUP_AI_PROMPT = `I am exporting an artist list CSV (\`artists-and-genres-*.csv\`) from LiveArchive with columns:
+export const ARTIST_CLEANUP_AI_PROMPT = `I am exporting an artist list CSV (\`artists-and-genres-*.csv\`) from StubSets with columns:
 \`Artist,MusicBrainz ID,Source,Version (leave as it is)\` (ignore any genre columns).
 
 Analyze every row and output a concentrated CSV containing **only** the rows that need entity cleanup (omit valid standalone artists). Use UTF-8 and CRLF line endings with these exact 15 columns:
@@ -28,7 +28,7 @@ Analyze every row and output a concentrated CSV containing **only** the rows tha
    - \`rename\`: Clean up formatting (e.g. Clashfinder brackets \`[Artist]\`, \`*[Artist]*\`) or fix a typo in place. Set \`Canonical_Artist\` and \`Canonical_Key\`. Optionally also set \`Set_Qualifier\` or \`Alter_Ego_Of\` + \`Alter_Ego_Of_Key\`.
    - \`link_alter_ego\`: Solo side-projects/aliases kept as distinct artists (e.g. \`TESTPILOT\` -> \`Deadmau5\`, \`Cirez D\` -> \`Eric Prydz\`). Set \`Alter_Ego_Of\` and \`Alter_Ego_Of_Key\`.`;
 
-export const GENRES_CSV_AI_PROMPT = `I am uploading an \`artists-and-genres-*.csv\` file exported from LiveArchive with these exact 6 columns:
+export const GENRES_CSV_AI_PROMPT = `I am uploading an \`artists-and-genres-*.csv\` file exported from StubSets with these exact 6 columns:
 \`Artist,MusicBrainz ID,Current genres,Source,New genres,Version (leave as it is)\`
 
 Update the CSV with genre tags in the \`New genres\` column and return the updated CSV (UTF-8, CRLF line endings).

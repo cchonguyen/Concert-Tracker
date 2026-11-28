@@ -242,7 +242,7 @@ export const SheetSync: React.FC<SheetSyncProps> = ({ notice, onClose }) => {
             {unlinking && (
               <Confirm
                 title="Unlink this sheet"
-                message="Your sheet stays in Drive. LiveArchive stops syncing it."
+                message="Your sheet stays in Drive. StubSets stops syncing it."
                 confirmLabel="Unlink sheet"
                 onCancel={() => setUnlinking(false)}
                 onConfirm={() => {

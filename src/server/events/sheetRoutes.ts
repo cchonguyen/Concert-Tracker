@@ -165,7 +165,7 @@ export function sheetsRouter(deps: PipelineDeps, sheets: SheetsApi | null): Rout
       const s = await signedIn();
       let sheet: LinkedSheet;
       if (req.body?.create) {
-        const made = await sheets.create(s.refreshToken, 'LiveArchive events', NEW_TAB);
+        const made = await sheets.create(s.refreshToken, 'StubSets events', NEW_TAB);
         const tab = made.info.tabs[0] ?? { title: NEW_TAB, id: 0 };
         sheet = { id: made.id, title: made.info.title, tab: tab.title, tabId: tab.id, linkedAt: deps.now().toISOString() };
       } else {

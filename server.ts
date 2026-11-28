@@ -58,7 +58,7 @@ async function main() {
 
   // Local owner mode listens on this machine only.
   app.listen(PORT, localOwner ? '127.0.0.1' : '0.0.0.0', () => {
-    console.log(`LiveArchive server is running at http://0.0.0.0:${PORT}`);
+    console.log(`StubSets server is running at http://0.0.0.0:${PORT}`);
   });
 }
 

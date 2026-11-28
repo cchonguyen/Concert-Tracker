@@ -139,7 +139,7 @@ export function accountRouter(directory: MemberDirectory, store: LineupStore): R
         store.listJobs(1000),
         store.listEntities().catch(() => []),
       ]);
-      res.set('Content-Disposition', 'attachment; filename="liveArchive-export.json"');
+      res.set('Content-Disposition', 'attachment; filename="stubsets-export.json"');
       res.json({
         exportedAt: new Date().toISOString(),
         account: { email: me?.email ?? null, role: me?.role ?? null },

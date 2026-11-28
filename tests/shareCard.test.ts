@@ -159,10 +159,10 @@ test('cardEvents keeps only the events you went to, newest first', () => {
 test('cardFileName slugs the name and adds the date or year', () => {
   assert.equal(
     cardFileName({ name: 'Café Ünïcode Fest!', startDate: '2025-05-16' }),
-    'livearchive-cafe-unicode-fest-2025-05-16.png',
+    'stubsets-cafe-unicode-fest-2025-05-16.png',
   );
-  assert.equal(cardFileName({ name: 'Yearly  Show', year: 2024 }), 'livearchive-yearly-show-2024.png');
-  assert.equal(cardFileName({ name: '!!!' }), 'livearchive-event.png');
+  assert.equal(cardFileName({ name: 'Yearly  Show', year: 2024 }), 'stubsets-yearly-show-2024.png');
+  assert.equal(cardFileName({ name: '!!!' }), 'stubsets-event.png');
 });
 
 test('card search matches name, act, venue, city and year, every word, ignoring case and accents', async () => {
@@ -225,5 +225,5 @@ test('yearGenreCardContent respects options, carries no private fields, and form
   }
 
   assert.ok(yearGenreCardText(bothOn).includes('My year in genres'));
-  assert.equal(yearGenreCardFileName(2026), 'livearchive-year-in-genres-2026.png');
+  assert.equal(yearGenreCardFileName(2026), 'stubsets-year-in-genres-2026.png');
 });

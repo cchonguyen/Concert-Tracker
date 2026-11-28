@@ -142,7 +142,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             {empty ? 'Start with' : 'Every show you\u2019ve ever been to.'}
           </PosterHeading>
           <p className="text-sm text-text-muted">
-            Type one line about a show. LiveArchive finds the date, the venue and who played, and shows you where every detail came from.
+            Type one line about a show. StubSets finds the date, the venue and who played, and shows you where every detail came from.
           </p>
         </div>
         <CaptureBar
