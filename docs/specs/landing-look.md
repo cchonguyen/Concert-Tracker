@@ -11,7 +11,7 @@ Approved by Charlie 2026-11-27: "I also want to apply the new landing page desig
 | Background | `AppBackdrop`, class `app-backdrop` | The landing page's contour texture behind every app page, tinted with the accent (5% opacity, 400 s rotation, 50 s drift), overlaid with a non-rotating 10 px sliding dot grid (10% opacity, 14 s slide). Still under reduced motion. |
 | Button motion | `Button` (class `btn-pop`) | Lift 2 px and grow 3% on hover with a springy ease, press in on tap. Never tilt. Off under reduced motion. |
 | Post-its | `PostIt` | A taped paper note for callouts and highlights; small resting tilt, straightens and lifts on hover, icon hops. Tones: paper, second, accent. |
-| Heartbeat logo | `Logo`, `public/logo-heartbeat.svg` | The waveform beats and the pin pulses with it (1.45 s). The browser picks the still `/logo.svg` under reduced motion, with no script. Used in the app header and on the landing page. |
+| StubSets mark | `Logo`, `public/stubsets-mark-animated.svg` | Two tickets with a pulse line that keeps a 124 BPM groove; the tickets stay still. The file's own media query shows the still mark under reduced motion, with no script. Used in the app header and on the landing page. Replaced the heartbeat logo in the StubSets rename, stage 1 (`docs/specs/stubsets-rename.md`). |
 | Ticket stubs | `Ticket`, `src/styles/ticket-styles.css` | Already part of the system, unchanged. |
 | Soft solid, no neon | Tokens `--la-{good,warn,bad,neutral}-soft`, `Pill`, `HintPill`, `CountBubble`, `Notice`; classes `btn-layer`, `today-line`, `hatch` | Pills, chips and badges are tinted fills with ink text and no hairline. At most two outlined-neon pieces per page (the Today line and the WENT stamp). See `docs/specs/neon-cleanup.md`. |
 
