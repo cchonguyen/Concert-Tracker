@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rankCandidates, researchEvent, venueMatches, type DetailFinder } from '../src/server/events/details.ts';
+import { inYourMetro, rankCandidates, researchEvent, venueMatches, type DetailFinder } from '../src/server/events/details.ts';
 import { newEvent } from '../src/server/events/service.ts';
 import type { DetailCandidate } from '../src/server/events/types.ts';
 import { fakeFetcher } from './fakes.ts';
@@ -77,4 +77,99 @@ test('researchEvent: a year-only event lists the candidate at the typed venue fi
   assert.equal(out.details.status, 'choose');
   assert.equal(out.details.candidates[0].venue, 'Hollywood Bowl');
   assert.equal(out.details.candidates.length, 2);
+});
+
+// Stage 5.2: the same-artist guardrail on auto-fill.
+const setlistSource = (c: DetailCandidate): DetailCandidate => ({
+  ...c,
+  sources: [{ sourceType: 'setlistfm', sourceUrl: 'https://www.setlist.fm/x', fields: ['startDate', 'venue', 'city'] }],
+});
+
+test('inYourMetro: no typed city is always inside', () => {
+  assert.equal(inYourMetro(cand({ city: 'Chicago' }), undefined), true);
+  assert.equal(inYourMetro(cand({ city: 'Chicago' }), ''), true);
+});
+
+test('inYourMetro: the same bare city is inside, whatever the typed state', () => {
+  assert.equal(inYourMetro(cand({ city: 'Los Angeles' }), 'Los Angeles, CA'), true);
+  assert.equal(inYourMetro(cand({ city: 'Los Angeles, CA' }), 'Los Angeles'), true);
+});
+
+test('inYourMetro: another city from ticketmaster is outside', () => {
+  assert.equal(inYourMetro(cand({ city: 'Chicago' }), 'Los Angeles, CA'), false);
+});
+
+test('inYourMetro: another city from setlist.fm is inside (the finder already applied the radius)', () => {
+  assert.equal(inYourMetro(setlistSource(cand({ city: 'Chicago' })), 'Los Angeles, CA'), true);
+});
+
+test('inYourMetro: a candidate with no city is inside', () => {
+  assert.equal(inYourMetro(cand({ city: undefined }), 'Los Angeles, CA'), true);
+});
+
+test('researchEvent: two same-act shows in your metro on the date are not auto-filled', async () => {
+  const finderFor = (cands: DetailCandidate[]): DetailFinder => ({
+    id: 'ticketmaster',
+    enabled: () => true,
+    find: async () => cands,
+  });
+  const ev = { ...newEvent('Gryffin', NOW), startDate: '2024-10-05', year: 2024, city: 'Los Angeles' };
+  const greek = cand({ venue: 'Greek Theatre', city: 'Los Angeles', startDate: '2024-10-05', name: 'Gryffin' }, 2);
+  const bowl = cand({ venue: 'Hollywood Bowl', city: 'Los Angeles', startDate: '2024-10-06', name: 'Gryffin' }, 1);
+  const out = await researchEvent(ev, [finderFor([greek, bowl])], fetcher, NOW);
+  assert.equal(out.details.status, 'choose');
+  assert.ok(out.details.notes.some((n) => n.startsWith('guardrail:')));
+  assert.ok(!out.venue);
+});
+
+test('researchEvent: with a typed venue, the one same-act show at that venue on the date is auto-filled', async () => {
+  const finderFor = (cands: DetailCandidate[]): DetailFinder => ({
+    id: 'ticketmaster',
+    enabled: () => true,
+    find: async () => cands,
+  });
+  const ev = { ...newEvent('Gryffin', NOW), startDate: '2024-10-05', year: 2024, venue: 'Hollywood Bowl', city: 'Los Angeles' };
+  const greek = cand({ venue: 'Greek Theatre', city: 'Los Angeles', startDate: '2024-10-06', name: 'Gryffin' }, 2);
+  const bowl = cand({ venue: 'Hollywood Bowl', city: 'Los Angeles', startDate: '2024-10-05', name: 'Gryffin' }, 1);
+  const out = await researchEvent(ev, [finderFor([greek, bowl])], fetcher, NOW);
+  assert.equal(out.details.status, 'matched');
+  assert.equal(out.details.candidates[0].venue, 'Hollywood Bowl');
+});
+
+test('researchEvent: a same-act show in another city does not stop the auto-fill', async () => {
+  const finderFor = (cands: DetailCandidate[]): DetailFinder => ({
+    id: 'ticketmaster',
+    enabled: () => true,
+    find: async () => cands,
+  });
+  const ev = { ...newEvent('Gryffin', NOW), startDate: '2024-10-05', year: 2024, city: 'Los Angeles' };
+  const la = cand({ venue: 'Greek Theatre', city: 'Los Angeles', startDate: '2024-10-05', name: 'Gryffin' }, 1);
+  const chicago = cand({ venue: 'Metro', city: 'Chicago', startDate: '2024-10-06', name: 'Gryffin' }, 1);
+  const out = await researchEvent(ev, [finderFor([la, chicago])], fetcher, NOW);
+  assert.equal(out.details.status, 'matched');
+  assert.equal(out.details.candidates[0].city, 'Los Angeles');
+});
+
+test('researchEvent: a single candidate covering the date is still auto-filled', async () => {
+  const finderFor = (cands: DetailCandidate[]): DetailFinder => ({
+    id: 'ticketmaster',
+    enabled: () => true,
+    find: async () => cands,
+  });
+  const ev = { ...newEvent('Gryffin', NOW), startDate: '2024-10-05', year: 2024, city: 'Los Angeles' };
+  const greek = cand({ venue: 'Greek Theatre', city: 'Los Angeles', startDate: '2024-10-05', name: 'Gryffin' }, 1);
+  const out = await researchEvent(ev, [finderFor([greek])], fetcher, NOW);
+  assert.equal(out.details.status, 'matched');
+  assert.equal(out.venue, 'Greek Theatre');
+});
+
+test('researchEvent: two nights at the same venue keep the usual rule (nothing wrong to fill)', async () => {
+  const finderFor = (cands: DetailCandidate[]): DetailFinder => ({ id: 'ticketmaster', enabled: () => true, find: async () => cands });
+  const ev = { ...newEvent('Gryffin', NOW), startDate: '2024-10-05', year: 2024, city: 'Los Angeles' };
+  const night1 = cand({ venue: 'Greek Theatre', city: 'Los Angeles', startDate: '2024-10-05', name: 'Gryffin' }, 1);
+  const night2 = cand({ venue: 'The Greek Theatre', city: 'Los Angeles', startDate: '2024-10-06', name: 'Gryffin' }, 1);
+  const out = await researchEvent(ev, [finderFor([night1, night2])], fetcher, NOW);
+  assert.equal(out.details.status, 'matched');
+  assert.equal(out.details.candidates[0].startDate, '2024-10-05');
+  assert.ok(!out.details.notes.some((n) => n.startsWith('guardrail:')));
 });
