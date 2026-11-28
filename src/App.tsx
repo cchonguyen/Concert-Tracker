@@ -69,7 +69,7 @@ import { pastEvents, yearInReview } from './services/stats';
 import { eventYear } from './services/format';
 import { homeSummary } from './services/home';
 import { AppBackdrop } from './components/ui/AppBackdrop';
-import { Logo } from './components/ui/Logo';
+import { Logo, Wordmark } from './components/ui/Logo';
 import { Notice } from './components/ui/Notice';
 
 // The Table, the four timeline views and the Map keep their filters in the address (?view=table&...).
@@ -559,10 +559,8 @@ export default function App({ initialMe }: { initialMe?: Me }) {
         {/* The section tabs sit on the header's bottom line, and the open one joins the row below. */}
         <div className={`mx-auto flex ${headerWidth} items-stretch justify-between gap-2 px-4 pt-2`}>
           <div className="flex items-center gap-2 pb-2">
-            <Logo />
-            <span className="hidden text-base font-extrabold tracking-tight sm:inline">
-              Stub<span className="text-accent">Sets</span>
-            </span>
+            <Logo alt="" />
+            <Wordmark className="hidden h-8 w-auto text-text sm:block" />
           </div>
           <Tabs
             label="Sections"
