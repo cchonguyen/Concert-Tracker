@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react';
 import { canonicalApi, inboxApi, type InboxItem, type InboxTrace } from '../services/lineupApi';
-import { change, editionLine, failedReason, groupByKind, mergeChoices, traceSummary } from '../services/adminInbox';
+import { change, editionLine, failedReason, groupByKind, mergeChoices, missingNightLine, traceSummary } from '../services/adminInbox';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
 import { useIsOwner, useMe } from './MeContext';
 import { Button } from './ui/Button';
@@ -177,6 +177,7 @@ const InboxRow: React.FC<{
       </p>
       {c && <p className="break-words text-sm text-text-muted">{c.field}: {c.oldValue} became {c.newValue}.</p>}
       {item.kind === 'failed_lookup' && <p className="text-sm text-text-muted">{failedReason(item)}</p>}
+      {item.kind === 'tour_stop' && <p className="break-words text-sm text-text-muted">{missingNightLine(item)}</p>}
       <div className="flex flex-wrap gap-2">
         {item.kind === 'override' && (
           <>
@@ -194,6 +195,8 @@ const InboxRow: React.FC<{
         {item.kind === 'merge_suggestion' && dismiss('Dismiss', 'Dismissed.')}
         {item.kind === 'formatting' && dismiss('Got it', 'Noted.')}
         {item.kind === 'failed_lookup' && dismiss('Dismiss', 'Dismissed.')}
+        {item.kind === 'tour_stop' && <NightChoice item={item} busy={busy} onRun={onRun} />}
+        {item.kind === 'tour_stop' && dismiss('Dismiss', 'Dismissed.')}
       </div>
       {note && <p role="alert" className="break-words text-sm text-warn">{note}</p>}
     </Ledger.Row>
@@ -201,6 +204,29 @@ const InboxRow: React.FC<{
 };
 
 // Pick which edition to keep; the other is merged into it. Merging cannot be undone here.
+// A missing-night report: add the night to its tour, or as its own show. The name is typed by the owner.
+const NightChoice: React.FC<{ item: InboxItem; busy: boolean; onRun: (item: InboxItem, label: string, fn: () => Promise<unknown>) => void }> = ({ item, busy, onRun }) => {
+  const [name, setName] = useState('');
+  const ready = name.trim().length > 0 && name.trim().length <= 120;
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Name the night"
+        aria-label="Name the night"
+        className="min-w-0 flex-1 rounded border border-line px-2 py-1 text-sm"
+      />
+      <Button variant="primary" disabled={busy || !ready} onClick={() => onRun(item, 'Added to the tour.', () => inboxApi.addNight(item.id, 'tour', name.trim()))}>
+        Add to tour
+      </Button>
+      <Button disabled={busy || !ready} onClick={() => onRun(item, 'Added as its own show.', () => inboxApi.addNight(item.id, 'own', name.trim()))}>
+        Add as its own show
+      </Button>
+    </div>
+  );
+};
+
 const MergePicker: React.FC<{ item: InboxItem; busy: boolean; onRun: (item: InboxItem, label: string, fn: () => Promise<unknown>) => void }> = ({ item, busy, onRun }) => {
   const ids = mergeChoices(item);
   const [names, setNames] = useState<Record<string, string>>({});

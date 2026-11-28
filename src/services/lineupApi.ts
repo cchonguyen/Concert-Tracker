@@ -1004,7 +1004,7 @@ export const canonicalApi = {
 export interface InboxEdition { id: string; name: string; startDate: string | null; endDate: string | null; venue: string | null; city: string | null; country: string | null; status: string }
 export interface InboxItem {
   id: string;
-  kind: 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup';
+  kind: 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'tour_stop';
   status: string;
   editionId?: string | null;
   payload: Record<string, unknown>;
@@ -1027,6 +1027,9 @@ export const inboxApi = {
   verify: (id: string) => request<{ ok: boolean; changeId: string | null }>(`/api/canon/review/${encodeURIComponent(id)}/verify`, post()),
   merge: (id: string, keep: string, drop: string) => request<{ ok: boolean }>(`/api/canon/review/${encodeURIComponent(id)}/merge`, post({ keep, drop })),
   dismiss: (id: string) => request<{ ok: boolean }>(`/api/canon/review/${encodeURIComponent(id)}/dismiss`, post()),
+  // Missing-night report: add the night to its tour, or as its own show (owner only). The name is the night's name.
+  addNight: (id: string, mode: 'tour' | 'own', name: string) =>
+    request<{ edition: import('../server/lineup/types').Edition }>(`/api/manage/canonical/tours/review/${encodeURIComponent(id)}/add-night`, post({ mode, name })),
   undo: (changeId: string, editionId: string) => request<{ ok: boolean }>(`/api/canon/changes/${encodeURIComponent(changeId)}/undo`, post({ editionId })),
 };
 
