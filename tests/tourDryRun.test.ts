@@ -1,0 +1,224 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { CanonicalVenue, Edition, EditionHeader } from '../src/server/lineup/types.ts';
+import type { LineupStore } from '../src/server/lineup/store/types.ts';
+import { parseTourCsv } from '../src/server/tours/csv.ts';
+import { dryRunTourImport, type TourCatalog } from '../src/server/tours/dryRun.ts';
+import { trigramSimilarity } from '../src/server/tours/names.ts';
+
+const fixture = (name: string) => readFileSync(`tests/fixtures/tours/${name}`, 'utf8');
+
+function header(over: Partial<EditionHeader> & { id: string; name: string }): EditionHeader {
+  return {
+    key: over.id,
+    seriesSlug: undefined,
+    year: 2024,
+    status: 'verified',
+    performances: [],
+    ...over,
+  } as EditionHeader;
+}
+
+// An in-memory store: only the reads the dry run makes.
+function fakeStore(editions: EditionHeader[], venues: CanonicalVenue[], aliases: Record<string, string>): LineupStore {
+  const byId = new Map(editions.map((e) => [e.id, { ...e, performances: [] } as Edition] as const));
+  const store = {
+    listEditionHeaders: async () => editions,
+    getEdition: async (id: string) => byId.get(id) ?? null,
+    findEditionByExternalId: async () => null,
+    findVenueByAlias: async (n: string) => {
+      const id = aliases[n];
+      return id ? venues.find((v) => v.id === id) ?? null : null;
+    },
+  };
+  return store as unknown as LineupStore;
+}
+
+const VENUES: CanonicalVenue[] = [
+  { id: 'v-shrine', name: 'Shrine Expo Hall', city: 'Los Angeles', region: 'CA', country: 'US', createdAt: '2024-01-01' },
+];
+
+const ZEDD_PARK = header({
+  id: 'ed-park-2024',
+  name: 'Zedd in the Park 2024',
+  seriesSlug: 'zedd-in-the-park',
+  seriesKind: 'festival',
+  startDate: '2024-09-06',
+  endDate: '2024-09-07',
+  venue: 'Los Angeles State Historic Park',
+  city: 'Los Angeles',
+  country: 'US',
+});
+
+const MAX_SHRINE = header({
+  id: 'ed-shrine-2026',
+  name: 'Max Styler at Shrine Expo Hall',
+  seriesSlug: 'max-styler-2025',
+  seriesName: 'Max Styler',
+  seriesKind: 'festival',
+  startDate: '2026-10-03',
+  venue: 'Shrine Expo Hall',
+  venueId: 'v-shrine',
+  subjectKey: 'max-styler',
+  status: 'provisional',
+});
+
+const ARTISTS = [
+  { key: 'max-styler', name: 'Max Styler' },
+  { key: 'kx5', name: 'Kx5' },
+  { key: 'zedd', name: 'Zedd' },
+  { key: 'illenium', name: 'Illenium' },
+];
+
+function catalogFor(editions: EditionHeader[], extra?: { venues?: CanonicalVenue[]; aliases?: Record<string, string> }): TourCatalog {
+  const venues = extra?.venues ?? VENUES;
+  const aliases = extra?.aliases ?? { 'shrine expo hall': 'v-shrine' };
+  return {
+    store: fakeStore(editions, venues, aliases),
+    editions,
+    venues,
+    artists: ARTISTS,
+    artistAliases: new Map([['shrine', 'max-styler']]),
+  };
+}
+
+test('trigram similarity: short names like Kx and Kx5 stay below the 0.60 check line', () => {
+  assert.ok(trigramSimilarity('Kx', 'Kx5') < 0.6);
+  assert.equal(trigramSimilarity('Max Styler', 'max styler'), 1);
+  assert.ok(trigramSimilarity('Shrine Expo', 'Shrine Expo Hall') >= 0.6);
+});
+
+test('Zedd: both park rows link to one festival edition, the second collapses into the first', async () => {
+  const parsed = parseTourCsv(fixture('zedd-telos-tour.csv'), 'Telos Tour');
+  const result = await dryRunTourImport(parsed, { slug: 'zedd-telos', name: 'Telos Tour' }, catalogFor([ZEDD_PARK]));
+  const park = result.rows.filter((r) => r.outcome === 'link_existing_festival' || r.outcome === 'collapse_festival_duplicate');
+  assert.equal(park.length, 2);
+  const first = park.find((r) => r.outcome === 'link_existing_festival');
+  const second = park.find((r) => r.outcome === 'collapse_festival_duplicate');
+  assert.ok(first && second);
+  assert.equal(first.editionId, 'ed-park-2024');
+  assert.equal(second.collapsedIntoLine, first.line);
+});
+
+test('Zedd: a festival name match alone never links, the date must fall inside the edition', async () => {
+  const parsed = parseTourCsv(fixture('zedd-telos-tour.csv'), 'Telos Tour');
+  const late = header({ ...ZEDD_PARK, id: 'ed-park-2019', startDate: '2019-09-06', endDate: '2019-09-07' });
+  const result = await dryRunTourImport(parsed, { slug: 'zedd-telos', name: 'Telos Tour' }, catalogFor([late]));
+  assert.ok(result.rows.some((r) => r.outcome === 'create_festival_placeholder'));
+  assert.ok(!result.rows.some((r) => r.editionId === 'ed-park-2019'));
+});
+
+test('Illenium: 11 residency nights each create an edition, none links to anything', async () => {
+  const parsed = parseTourCsv(fixture('illenium-odyssey-at-sphere.csv'), 'Odyssey at Sphere');
+  const result = await dryRunTourImport(parsed, { slug: 'odyssey-at-sphere', name: 'Odyssey at Sphere' }, catalogFor([]));
+  assert.equal(result.counts.create_edition_and_link, 11);
+  assert.equal(result.rows.filter((r) => r.editionId).length, 0);
+});
+
+test('Max Styler: the 2026-10-03 Shrine night matches an edition in another series, so the owner gets the D4 choice', async () => {
+  const parsed = parseTourCsv(fixture('max-styler-2026-world-tour.csv'), 'Max Styler 2026 World Tour');
+  const result = await dryRunTourImport(
+    parsed,
+    { slug: 'max-styler-2026-world-tour', name: 'Max Styler 2026 World Tour' },
+    catalogFor([MAX_SHRINE]),
+  );
+  const shrine = result.rows.find((r) => r.outcome === 'enrich_existing_edition' && r.editionId === 'ed-shrine-2026');
+  assert.ok(shrine, 'shrine night is enriched');
+  assert.deepEqual(shrine.seriesChoice, {
+    currentSeriesSlug: 'max-styler-2025',
+    currentSeriesName: 'Max Styler',
+    targetSeriesSlug: 'max-styler-2026-world-tour',
+    targetSeriesName: 'Max Styler 2026 World Tour',
+  });
+  assert.ok(shrine.blankFieldsToFill?.includes('city'));
+});
+
+test('Max Styler: a same-date same-venue night already in the owner series gets no series choice', async () => {
+  const parsed = parseTourCsv(fixture('max-styler-2026-world-tour.csv'), 'Max Styler 2026 World Tour');
+  const sameSeries = header({ ...MAX_SHRINE, seriesSlug: 'max-styler-2026-world-tour' });
+  const result = await dryRunTourImport(
+    parsed,
+    { slug: 'max-styler-2026-world-tour', name: 'Max Styler 2026 World Tour' },
+    catalogFor([sameSeries]),
+  );
+  const shrine = result.rows.find((r) => r.editionId === 'ed-shrine-2026');
+  assert.ok(shrine);
+  assert.equal(shrine.seriesChoice, undefined);
+});
+
+test('a name at 0.60 or more goes to the check list, and is never mapped by score alone', async () => {
+  const parsed = parseTourCsv(
+    [
+      'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+      'T,L,Kx,2026-01-02,Club A,Austin,TX,USA,headline_stop,,,poster,',
+      'T,L,Max Styler Jr,2026-01-03,Club A,Austin,TX,USA,headline_stop,,,poster,',
+    ].join('\n'),
+    'T',
+  );
+  const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([]));
+  assert.ok(result.newArtists.includes('Kx'), 'Kx is a new artist, not Kx5');
+  const check = result.nameChecks.find((c) => c.kind === 'artist' && c.typed === 'Max Styler Jr');
+  assert.ok(check, 'Max Styler Jr is close to Max Styler, so the owner is asked');
+  assert.equal(check.suggestions[0].id, 'max-styler');
+});
+
+test('an alias maps a venue and an artist with no check', async () => {
+  const parsed = parseTourCsv(
+    [
+      'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+      'T,L,Max Styler,2026-10-03,Shrine Expo Hall,Los Angeles,CA,US,headline_stop,,,poster,',
+    ].join('\n'),
+    'T',
+  );
+  const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([MAX_SHRINE]));
+  assert.deepEqual(result.nameChecks, []);
+  assert.deepEqual(result.newVenues, []);
+});
+
+test('a festival that matches two editions is never guessed: the owner gets candidates', async () => {
+  const parsed = parseTourCsv(
+    [
+      'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+      'T,L,Zedd,2024-09-06,Zedd in the Park,Los Angeles,CA,US,festival_slot,,,poster,',
+    ].join('\n'),
+    'T',
+  );
+  const twin = header({ ...ZEDD_PARK, id: 'ed-park-2024-b', name: 'Zedd in the Park 2024 (copy)' });
+  const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([ZEDD_PARK, twin]));
+  const row = result.rows[0];
+  assert.equal(row.outcome, 'link_existing_festival');
+  assert.equal(row.editionId, undefined);
+  assert.deepEqual(row.candidateEditionIds?.sort(), ['ed-park-2024', 'ed-park-2024-b']);
+});
+
+test('invalid rows are reported with their line and never imported', async () => {
+  const parsed = parseTourCsv(
+    [
+      'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+      'T,L,Act,05/06/2026,Club,Austin,TX,USA,headline_stop,,,poster,',
+      'T,L,Act,2026-01-02,Club,Austin,TX,USA,headline_stop,,,poster,',
+    ].join('\n'),
+    'T',
+  );
+  const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([]));
+  assert.equal(result.counts.invalid_row, 1);
+  assert.equal(result.counts.create_edition_and_link, 1);
+  assert.equal(result.rows.find((r) => r.outcome === 'invalid_row')?.line, 2);
+});
+
+test('two venue records for one name are a warning', async () => {
+  const parsed = parseTourCsv(
+    [
+      'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+      'T,L,Act,2026-01-02,Red Rocks,Morrison,CO,USA,headline_stop,,,poster,',
+    ].join('\n'),
+    'T',
+  );
+  const venues: CanonicalVenue[] = [
+    { id: 'rr-1', name: 'Red Rocks', createdAt: '2024-01-01' },
+    { id: 'rr-2', name: 'Red Rocks', createdAt: '2024-01-01' },
+  ];
+  const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([], { venues, aliases: {} }));
+  assert.ok(result.warnings.some((w) => w.kind === 'two_venue_records' && w.venueIds.length === 2));
+});
