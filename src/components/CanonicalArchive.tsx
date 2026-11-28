@@ -26,6 +26,7 @@ import { LineupReview } from './LineupReview';
 import { EditionNameGaps } from './EditionNameGaps';
 import { VenueFillPanel } from './VenueFillPanel';
 import { SeriesCleanupPanel } from './SeriesCleanupPanel';
+import { TourImport } from './TourImport';
 import { ArtistCleanupPanel } from './ArtistCleanupPanel';
 import { MergeEditionModal } from './MergeEditionModal';
 import { usePlaceAutofill } from './PlaceFields';
@@ -857,6 +858,7 @@ const SeriesDetail: React.FC<{
   const [notice, setNotice] = useState<string | null>(null);
 
   const [editing, setEditing] = useState(false);
+  const [importing, setImporting] = useState(false);
   // null = Not set: a series with no type yet is saved without one, never as festival (series type fix).
   const [kind, setKind] = useState<SeriesKind | null>(null);
   const [name, setName] = useState('');
@@ -999,6 +1001,7 @@ const SeriesDetail: React.FC<{
         </div>
         <div className="flex flex-wrap gap-2">
           {!editing && <Button onClick={() => setEditing(true)}>Edit series</Button>}
+          {series.kind === 'tour' && <Button onClick={() => setImporting(true)}>Import a tour</Button>}
           {mergeTargets.length > 0 && (
             <Button onClick={() => setMerging((v) => !v)}>
               {merging ? 'Cancel merge' : 'Merge into…'}
@@ -1007,6 +1010,14 @@ const SeriesDetail: React.FC<{
         </div>
       </div>
 
+      {importing && (
+        <TourImport
+          seriesSlug={series.slug}
+          seriesName={series.name}
+          onClose={() => setImporting(false)}
+          onDone={() => onUpdated()}
+        />
+      )}
       {notice && <Notice tone="success">{notice}</Notice>}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
 
