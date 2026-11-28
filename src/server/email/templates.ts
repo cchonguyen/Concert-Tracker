@@ -34,7 +34,7 @@ const wrapHtml = (title: string, bodyHtml: string, unsubscribeLink: string): str
       ${bodyHtml}
       <hr style="border:0;border-top:1px solid #2a2a31;margin:24px 0 16px;" />
       <p style="margin:0;font-size:12px;color:#a1a1aa;">
-        Sent by LiveArchive. Don't want emails from LiveArchive?
+        Sent by StubSets. Don't want emails from StubSets?
         <a href="${escapeHtml(unsubscribeLink)}" style="color:#c4b5fd;text-decoration:underline;">Unsubscribe in one click</a>.
       </p>
     </div>
@@ -50,18 +50,18 @@ export function buildDigestEmail(opts: {
 }): BuiltEmail {
   const count = opts.newRequests.length;
   const appUrl = `${opts.origin.replace(/\/+$/, '')}/app`;
-  const subject = `LiveArchive: ${count} new access ${count === 1 ? 'request' : 'requests'}`;
+  const subject = `StubSets: ${count} new access ${count === 1 ? 'request' : 'requests'}`;
 
   const textLines = [
-    `${count} new ${count === 1 ? 'person asked' : 'people asked'} for access to LiveArchive:`,
+    `${count} new ${count === 1 ? 'person asked' : 'people asked'} for access to StubSets:`,
     '',
     ...opts.newRequests.map((r) => `- ${r.email} (asked ${formatDay(r.requestedAt)})`),
     '',
     `Pending requests: ${opts.totalPending} of ${opts.cap} cap.`,
-    `Review in LiveArchive (Menu -> Members -> Requests): ${appUrl}`,
+    `Review in StubSets (Menu -> Members -> Requests): ${appUrl}`,
     '',
     '---',
-    `Unsubscribe from LiveArchive emails: ${opts.unsubscribeLink}`,
+    `Unsubscribe from StubSets emails: ${opts.unsubscribeLink}`,
   ];
 
   const htmlItems = opts.newRequests
@@ -78,7 +78,7 @@ export function buildDigestEmail(opts: {
       `<p style="margin:0 0 12px;color:#a1a1aa;">${count === 1 ? 'A new person asked' : `${count} new people asked`} for a tracker:</p>`,
       `<ul style="margin:0 0 16px;padding-left:20px;">${htmlItems}</ul>`,
       `<p style="margin:0 0 20px;font-size:13px;color:#a1a1aa;">Pending requests: <strong style="color:#ededf0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${opts.totalPending}</strong> of ${opts.cap} cap.</p>`,
-      `<p style="margin:0;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#a78bfa;color:#0e0e11;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px;">Review requests in LiveArchive</a></p>`,
+      `<p style="margin:0;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#a78bfa;color:#0e0e11;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px;">Review requests in StubSets</a></p>`,
     ].join(''),
     opts.unsubscribeLink,
   );
@@ -92,10 +92,10 @@ export function buildInviteEmail(opts: {
   unsubscribeLink: string;
 }): BuiltEmail {
   const appUrl = `${opts.origin.replace(/\/+$/, '')}/app`;
-  const subject = `You're invited to LiveArchive`;
+  const subject = `You're invited to StubSets`;
 
   const text = [
-    `You've been added to the invite list for LiveArchive — a private log to remember which concerts and festivals you went to and who you saw there.`,
+    `You've been added to the invite list for StubSets — a private log to remember which concerts and festivals you went to and who you saw there.`,
     '',
     `How to sign in and get started:`,
     `1. Open ${appUrl}`,
@@ -105,21 +105,21 @@ export function buildInviteEmail(opts: {
     `Privacy: Your events, ticket email scans, share link, and notes are yours alone. Nobody else—including the site owner—can see your archive.`,
     '',
     '---',
-    `Unsubscribe from LiveArchive emails: ${opts.unsubscribeLink}`,
+    `Unsubscribe from StubSets emails: ${opts.unsubscribeLink}`,
   ].join('\n');
 
   const html = wrapHtml(
     subject,
     [
-      `<h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:22px;margin:0 0 12px;color:#ededf0;">You're invited to LiveArchive</h1>`,
-      `<p style="margin:0 0 16px;color:#ededf0;">You've been added to the invite list for <strong>LiveArchive</strong> — a private log to remember which concerts and festivals you went to and who you saw there.</p>`,
+      `<h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:22px;margin:0 0 12px;color:#ededf0;">You're invited to StubSets</h1>`,
+      `<p style="margin:0 0 16px;color:#ededf0;">You've been added to the invite list for <strong>StubSets</strong> — a private log to remember which concerts and festivals you went to and who you saw there.</p>`,
       `<h2 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:17px;margin:20px 0 8px;color:#ededf0;">How to sign in and get started</h2>`,
       `<ol style="margin:0 0 20px;padding-left:20px;color:#ededf0;">`,
       `<li style="margin:0 0 8px;">Open <a href="${escapeHtml(appUrl)}" style="color:#c4b5fd;">${escapeHtml(appUrl)}</a></li>`,
       `<li style="margin:0 0 8px;">Sign in through Cloudflare Access using <strong>${escapeHtml(opts.email)}</strong>.</li>`,
       `<li style="margin:0;">Your personal archive will open right away (or if prompted on the banner, click <strong>Request access</strong> to finish linking your sign-in).</li>`,
       `</ol>`,
-      `<p style="margin:0 0 20px;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#a78bfa;color:#0e0e11;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px;">Sign in to LiveArchive</a></p>`,
+      `<p style="margin:0 0 20px;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#a78bfa;color:#0e0e11;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px;">Sign in to StubSets</a></p>`,
       `<p style="margin:0;font-size:13px;color:#a1a1aa;"><strong>Privacy:</strong> Your events, ticket imports, share link, and notes are yours alone. Nobody else—including the site owner—can see your archive.</p>`,
     ].join(''),
     opts.unsubscribeLink,
@@ -134,10 +134,10 @@ export function buildWelcomeEmail(opts: {
   unsubscribeLink: string;
 }): BuiltEmail {
   const appUrl = `${opts.origin.replace(/\/+$/, '')}/app`;
-  const subject = `Welcome to LiveArchive — your archive is ready`;
+  const subject = `Welcome to StubSets — your archive is ready`;
 
   const text = [
-    `Welcome to LiveArchive! Your account (${opts.email}) is approved and ready.`,
+    `Welcome to StubSets! Your account (${opts.email}) is approved and ready.`,
     '',
     `Open your archive: ${appUrl}`,
     '',
@@ -148,13 +148,13 @@ export function buildWelcomeEmail(opts: {
     `4. Turn on Private Notes (optional): Open Menu -> Your account to encrypt your notes and companions in your browser with a passphrase only you know.`,
     '',
     '---',
-    `Unsubscribe from LiveArchive emails: ${opts.unsubscribeLink}`,
+    `Unsubscribe from StubSets emails: ${opts.unsubscribeLink}`,
   ].join('\n');
 
   const html = wrapHtml(
     subject,
     [
-      `<h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:22px;margin:0 0 12px;color:#ededf0;">Welcome to LiveArchive</h1>`,
+      `<h1 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:22px;margin:0 0 12px;color:#ededf0;">Welcome to StubSets</h1>`,
       `<p style="margin:0 0 16px;color:#ededf0;">Your account (<strong>${escapeHtml(opts.email)}</strong>) is approved and your personal concert archive is ready.</p>`,
       `<p style="margin:0 0 24px;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;background:#a78bfa;color:#0e0e11;text-decoration:none;font-weight:600;padding:10px 16px;border-radius:8px;">Open your archive</a></p>`,
       `<h2 style="font-family:Georgia,'Times New Roman',serif;font-weight:400;font-size:17px;margin:0 0 10px;color:#ededf0;">Recommended next steps</h2>`,

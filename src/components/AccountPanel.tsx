@@ -56,7 +56,7 @@ export const AccountPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'liveArchive-export.json';
+    a.download = 'stubsets-export.json';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -176,7 +176,7 @@ export const AccountPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     const updated = await emailPrefsApi.setOptOut(!emailPrefs.optedOut);
                     setEmailPrefs(updated);
                   },
-                  emailPrefs.optedOut ? 'Subscribed to emails again.' : 'Opted out of LiveArchive emails.',
+                  emailPrefs.optedOut ? 'Subscribed to emails again.' : 'Opted out of StubSets emails.',
                 )
               }
             >

@@ -2,7 +2,7 @@
 // When RESEND_API_KEY is not configured, send() returns { sent: false } and
 // never throws, so member invites, approvals and sign-ins work without email.
 
-export const DEFAULT_EMAIL_FROM = 'LiveArchive <notifications@mail.charliechonguyen.com>';
+export const DEFAULT_EMAIL_FROM = 'StubSets <notifications@mail.charliechonguyen.com>';
 
 export interface EmailMessage {
   to: string;

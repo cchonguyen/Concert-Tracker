@@ -46,7 +46,7 @@ function sortKey(e: Pick<LoggedEvent, 'startDate' | 'year' | 'month'>): string {
 // added that the event does not store.
 export function cardContent(event: LoggedEvent, opts: CardOptions): CardContent {
   const year = eventYear(event);
-  const kicker = year ? `LiveArchive · ${year}` : 'LiveArchive';
+  const kicker = year ? `StubSets · ${year}` : 'StubSets';
 
   let big: string[];
   let eventLine: string | undefined;
@@ -105,7 +105,7 @@ export function cardText(c: CardContent): string {
   return parts.filter((p): p is string => Boolean(p)).join('. ');
 }
 
-// "livearchive-<slug>-<date>.png", with the date as yyyy-mm-dd or yyyy when known.
+// "stubsets-<slug>-<date>.png", with the date as yyyy-mm-dd or yyyy when known.
 export function cardFileName(event: Pick<LoggedEvent, 'name' | 'startDate' | 'year'>): string {
   const slug =
     event.name
@@ -117,7 +117,7 @@ export function cardFileName(event: Pick<LoggedEvent, 'name' | 'startDate' | 'ye
       .slice(0, 60)
       .replace(/-+$/, '') || 'event';
   const date = event.startDate ?? (event.year ? String(event.year) : '');
-  return date ? `livearchive-${slug}-${date}.png` : `livearchive-${slug}.png`;
+  return date ? `stubsets-${slug}-${date}.png` : `stubsets-${slug}.png`;
 }
 
 // The cards whose name, acts, venue, city, region, country or year contain
@@ -164,7 +164,7 @@ export interface YearGenreCardContent {
 
 export function yearGenreCardContent(data: YearGenresResult, opts: YearGenreCardOptions): YearGenreCardContent {
   return {
-    kicker: `LiveArchive · ${data.year}`,
+    kicker: `StubSets · ${data.year}`,
     title: 'My year in genres',
     rows: data.topStyles.slice(0, 5).map((s) => ({
       name: s.name,
@@ -187,5 +187,5 @@ export function yearGenreCardText(c: YearGenreCardContent): string {
 }
 
 export function yearGenreCardFileName(year: number): string {
-  return `livearchive-year-in-genres-${year}.png`;
+  return `stubsets-year-in-genres-${year}.png`;
 }

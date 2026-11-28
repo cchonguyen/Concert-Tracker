@@ -21,7 +21,7 @@ const DEFAULT_INTERVAL_MS = 500;
 
 export function userAgent(): string {
   const contact = process.env.CONTACT_EMAIL || 'set-CONTACT_EMAIL@example.com';
-  return `LiveArchiveConcertTracker/2.0 ( ${contact} )`;
+  return `StubSetsConcertTracker/2.0 ( ${contact} )`;
 }
 
 // Query parameters that carry credentials. Job logs are shown in the UI and

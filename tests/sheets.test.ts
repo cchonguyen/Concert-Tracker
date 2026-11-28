@@ -178,7 +178,7 @@ function fakeSheets(initial: SheetValue[][] = []) {
       if (id.startsWith('missing')) throw new Error('not found');
       return { title: 'My shows', tabs: [{ title: 'Sheet1', id: 0 }, { title: '2025', id: 7 }] };
     },
-    create: async () => ({ id: 'created-sheet-id-000000000', info: { title: 'LiveArchive events', tabs: [{ title: 'Events', id: 0 }] } }),
+    create: async () => ({ id: 'created-sheet-id-000000000', info: { title: 'StubSets events', tabs: [{ title: 'Events', id: 0 }] } }),
     read: async () => state.values,
     write: async (_rt, _id, _tab, rows) => {
       state.writes.push(rows);

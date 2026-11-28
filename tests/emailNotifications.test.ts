@@ -92,7 +92,7 @@ test('daily request digest: batches new pending requests into at most 1 email pe
   assert.deepEqual(first, { sent: true, count: 2, reason: undefined });
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, OWNER);
-  assert.equal(sent[0].subject, 'LiveArchive: 2 new access requests');
+  assert.equal(sent[0].subject, 'StubSets: 2 new access requests');
   assert.match(sent[0].text, /alice@example\.com/);
   assert.match(sent[0].text, /bob@example\.com/);
   assert.doesNotMatch(sent[0].text, /declined@example\.com/);
@@ -118,7 +118,7 @@ test('daily request digest: batches new pending requests into at most 1 email pe
   const second = await notifier.runDigest(day2);
   assert.deepEqual(second, { sent: true, count: 1, reason: undefined });
   assert.equal(sent.length, 2);
-  assert.equal(sent[1].subject, 'LiveArchive: 1 new access request');
+  assert.equal(sent[1].subject, 'StubSets: 1 new access request');
   assert.match(sent[1].text, /charlie@example\.com/);
   assert.doesNotMatch(sent[1].text, /alice@example\.com/);
   assert.match(sent[1].text, /Pending requests: 3 of 20 cap/);
@@ -148,7 +148,7 @@ test('invite and first-login welcome flow (#2 in Section 1): pre-approved invite
   assert.equal(inviteRes.sent, true);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'friend@example.com');
-  assert.equal(sent[0].subject, "You're invited to LiveArchive");
+  assert.equal(sent[0].subject, "You're invited to StubSets");
   assert.match(sent[0].text, /How to sign in and get started/);
   assert.match(sent[0].text, /https:\/\/concert\.charliechonguyen\.com\/app/);
   assert.ok(sent[0].headers?.['List-Unsubscribe']?.includes('/unsubscribe?email=friend%40example.com'));
@@ -180,7 +180,7 @@ test('invite and first-login welcome flow (#2 in Section 1): pre-approved invite
   assert.equal(linkedUserId, 'auth-u-1');
   assert.equal(sent.length, 2);
   assert.equal(sent[1].to, 'friend@example.com');
-  assert.equal(sent[1].subject, 'Welcome to LiveArchive — your archive is ready');
+  assert.equal(sent[1].subject, 'Welcome to StubSets — your archive is ready');
   assert.match(sent[1].text, /Recommended next steps/);
   assert.match(sent[1].text, /Scan your ticket emails/);
 
@@ -208,7 +208,7 @@ test('request approval flow: accepting a request sends welcome email #3, and fir
   const accepted = await notifier.sendWelcome(requester);
   assert.equal(accepted.sent, true);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].subject, 'Welcome to LiveArchive — your archive is ready');
+  assert.equal(sent[0].subject, 'Welcome to StubSets — your archive is ready');
 
   // Requester opens /app for the first time as an accepted member -> onFirstJoin sees welcomeSentAt and skips.
   const dir: MemberDirectory = {
@@ -260,7 +260,7 @@ test('opt-out & public /unsubscribe door: works without Cloudflare Access, block
   const getRes = (await door(`/unsubscribe?email=${encodeURIComponent(user)}&sig=${encodeURIComponent(sig)}`))!;
   assert.equal(getRes.status, 200);
   assert.equal((await prefs.getEmailPreference(user)).optedOut, false);
-  assert.match(await getRes.text(), /Unsubscribe from LiveArchive emails/);
+  assert.match(await getRes.text(), /Unsubscribe from StubSets emails/);
 
   // POST /unsubscribe (RFC 8058 One-Click or form submit) opts the user out.
   const postRes = (await door(`/unsubscribe?email=${encodeURIComponent(user)}&sig=${encodeURIComponent(sig)}`, {
@@ -295,7 +295,7 @@ test('resendFromEnv: sends payload to Resend API and never throws on missing key
 
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const configured = resendFromEnv(
-    { RESEND_API_KEY: 're_test_123', EMAIL_FROM: 'LiveArchive <no-reply@mail.example.com>', OWNER_EMAIL: OWNER },
+    { RESEND_API_KEY: 're_test_123', EMAIL_FROM: 'StubSets <no-reply@mail.example.com>', OWNER_EMAIL: OWNER },
     (async (url: string, init: RequestInit) => {
       calls.push({ url, init });
       return new Response(JSON.stringify({ id: 're-id-1' }), { status: 200 });
@@ -313,7 +313,7 @@ test('resendFromEnv: sends payload to Resend API and never throws on missing key
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
   const body = JSON.parse(String(calls[0].init.body));
-  assert.equal(body.from, 'LiveArchive <no-reply@mail.example.com>');
+  assert.equal(body.from, 'StubSets <no-reply@mail.example.com>');
   assert.deepEqual(body.to, ['friend@example.com']);
   assert.equal(body.reply_to, OWNER);
   assert.equal(body.headers['List-Unsubscribe'], '<https://example.com/u>');
@@ -416,7 +416,7 @@ test('routes: POST /members sends invite email, PUT /access-requests/:email send
   assert.deepEqual(statuses, [['pending@example.com', 'accepted']]);
   assert.equal(sent.length, 3);
   assert.equal(sent[2].to, 'pending@example.com');
-  assert.match(sent[2].subject, /Welcome to LiveArchive/);
+  assert.match(sent[2].subject, /Welcome to StubSets/);
 
   // 4. Member reads and updates their own email preferences in-app.
   const getPref = await invoke(mRouter, member, 'GET', '/me/email-prefs');

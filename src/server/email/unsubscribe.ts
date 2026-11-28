@@ -86,28 +86,28 @@ export function renderUnsubscribePage(opts: {
   changed?: boolean;
   error?: string;
 }): string {
-  const title = opts.error ? 'Invalid unsubscribe link' : opts.optedOut ? 'Unsubscribed · LiveArchive' : 'Email preferences · LiveArchive';
+  const title = opts.error ? 'Invalid unsubscribe link' : opts.optedOut ? 'Unsubscribed · StubSets' : 'Email preferences · StubSets';
   let content: string;
   if (opts.error || !opts.email || !opts.actionPath) {
-    content = `<h1>This unsubscribe link isn't valid</h1><p>${escapeHtml(opts.error ?? 'Check the link in your email, or sign in to LiveArchive and open Your account to change your email settings.')}</p>`;
+    content = `<h1>This unsubscribe link isn't valid</h1><p>${escapeHtml(opts.error ?? 'Check the link in your email, or sign in to StubSets and open Your account to change your email settings.')}</p>`;
   } else if (opts.optedOut) {
     content = [
       `<h1>You're unsubscribed</h1>`,
-      `<p><span class="email">${escapeHtml(opts.email)}</span> will no longer receive emails from LiveArchive.</p>`,
+      `<p><span class="email">${escapeHtml(opts.email)}</span> will no longer receive emails from StubSets.</p>`,
       `<form method="POST" action="${escapeHtml(opts.actionPath)}"><input type="hidden" name="action" value="resubscribe"><button type="submit" class="secondary">Re-subscribe to emails</button></form>`,
     ].join('');
   } else {
     content = [
-      `<h1>${opts.changed ? "You're subscribed again" : 'Unsubscribe from LiveArchive emails'}</h1>`,
+      `<h1>${opts.changed ? "You're subscribed again" : 'Unsubscribe from StubSets emails'}</h1>`,
       `<p>${
         opts.changed
-          ? `<span class="email">${escapeHtml(opts.email)}</span> can receive invite and account emails from LiveArchive again.`
-          : `Stop sending LiveArchive emails to <span class="email">${escapeHtml(opts.email)}</span>.`
+          ? `<span class="email">${escapeHtml(opts.email)}</span> can receive invite and account emails from StubSets again.`
+          : `Stop sending StubSets emails to <span class="email">${escapeHtml(opts.email)}</span>.`
       }</p>`,
       `<form method="POST" action="${escapeHtml(opts.actionPath)}"><input type="hidden" name="action" value="unsubscribe"><button type="submit">Unsubscribe</button></form>`,
     ].join('');
   }
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main><div class="card">${content}</div><footer><a href="/">LiveArchive</a></footer></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main><div class="card">${content}</div><footer><a href="/">StubSets</a></footer></main></body></html>`;
 }
 
 export interface UnsubscribeDoorDeps {

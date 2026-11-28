@@ -1,6 +1,6 @@
 # StubSets rename
 
-Status: stage 1 built (logo). Stages 2 and 3 not started.
+Status: stages 1 and 2 built. Stage 1 (logo) merged in PR #1235; stage 2 (names, wording, emails, file names) built 2026-11-28. Stage 3 not started.
 Source: StubSets brand book (uploaded 2026-11-28). The logo is fixed; the rest of the brand is a starting point.
 
 ## Decisions (Charlie, 2026-11-28)

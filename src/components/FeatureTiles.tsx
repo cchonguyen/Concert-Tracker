@@ -19,7 +19,7 @@ interface Tile {
 }
 
 export const TILES: Tile[] = [
-  { key: 'details', icon: Search, title: 'Finds the details for you', line: 'Type “Porter Robinson at the Greek, 2024”. LiveArchive looks up the date, venue and city, and tells you which source said so.', page: 'summary', linkLabel: 'Open Summary' },
+  { key: 'details', icon: Search, title: 'Finds the details for you', line: 'Type “Porter Robinson at the Greek, 2024”. StubSets looks up the date, venue and city, and tells you which source said so.', page: 'summary', linkLabel: 'Open Summary' },
   { key: 'lineup', icon: Search, title: 'Finds who played', line: 'One tap pulls the lineup from festival lineup sites and the promoter’s own pages. Every act links back to where it was listed, so nothing is guessed.', page: 'summary', linkLabel: 'Open Summary' },
   { key: 'fill', icon: ArrowDownUp, title: 'Fix many shows at once', line: 'Fill gaps finds every show missing a date, a city or a lineup, and lets you fill them in one pass.', page: 'table', linkLabel: 'Open Table' },
   { key: 'data', icon: FileSpreadsheet, title: 'Your data, your way', line: 'Import a spreadsheet, export everything as CSV, or keep a Google Sheet in sync. Your history is never locked in.', page: 'table', linkLabel: 'Open Import', action: 'import' },
@@ -39,7 +39,7 @@ export const FeatureTiles: React.FC<{ onOpen: (page: Page) => void; onImport: ()
   return (
     <section aria-label="Tips" className={`space-y-3 ${entering ? 'tip-enter' : ''}`}>
       <div className="flex items-center justify-between gap-3">
-        <PosterHeading size="md" second="can do">What LiveArchive</PosterHeading>
+        <PosterHeading size="md" second="can do">What StubSets</PosterHeading>
         <Button variant="ghost" onClick={hide}>
           Hide these
         </Button>

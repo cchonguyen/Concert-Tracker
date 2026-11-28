@@ -1,6 +1,6 @@
-# LiveArchive (`Concert-Tracker`)
+# StubSets (`Concert-Tracker`)
 
-LiveArchive is a personal concert and festival log that helps you remember which events you went to and who you saw there. It reads dates, venues, and lineups from primary sources with quoted spans and never guesses or fabricates missing data.
+StubSets is a personal concert and festival log that helps you remember which events you went to and who you saw there. It reads dates, venues, and lineups from primary sources with quoted spans and never guesses or fabricates missing data.
 
 ## Documentation
 

@@ -49,7 +49,7 @@ export const EmailCard: React.FC<{ waiting: number; onCheck: () => void }> = ({ 
             <summary className="cursor-pointer font-semibold text-text">What&rsquo;s saved</summary>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Saved to your LiveArchive</h3>
+                <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Saved to your StubSets</h3>
                 <ul className="list-disc space-y-1 pl-5">
                   {emailCard.savedHere.map((s) => (
                     <li key={s}>{s}</li>

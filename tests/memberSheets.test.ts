@@ -51,7 +51,7 @@ async function memberServer(t: { after: (fn: () => void) => void }) {
     accessToken: async () => 'short-lived',
     connect: async () => ({ refreshToken: 'rt-secret', account: 'ann@gmail.com' }),
     info: async () => ({ title: 'Picked', tabs: [{ title: 'Sheet1', id: 0 }] }),
-    create: async () => ({ id: 'created-sheet-id-000000000', info: { title: 'LiveArchive events', tabs: [{ title: 'Events', id: 0 }] } }),
+    create: async () => ({ id: 'created-sheet-id-000000000', info: { title: 'StubSets events', tabs: [{ title: 'Events', id: 0 }] } }),
     read: async () => [],
     write: async (_rt, _id, _tab, rows) => void written.push(rows),
   };

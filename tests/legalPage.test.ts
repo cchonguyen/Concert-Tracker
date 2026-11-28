@@ -11,7 +11,7 @@ test('the Privacy panel reads the title, date line and every section of the publ
   assert.equal(page.title, 'Privacy');
   assert.match(page.updated ?? '', /^Last updated \d{4}-\d{2}-\d{2}\./);
   const headings = page.sections.map((s) => s.heading);
-  assert.deepEqual(headings.slice(0, 2), ['What LiveArchive stores', 'Signing in']);
+  assert.deepEqual(headings.slice(0, 2), ['What StubSets stores', 'Signing in']);
   assert.equal(headings.at(-1), 'Changes');
   const all = page.sections.map((s) => s.html).join('\n');
   assert.ok(all.includes('"Deep search with AI"'));
@@ -28,7 +28,7 @@ test('the Terms panel reads the public page the same way', () => {
     page.sections.map((s) => s.heading),
     ['Who can use it', 'Your data', 'Lineups and sources', 'No warranty', 'Leaving', 'Changes'],
   );
-  assert.ok(page.sections[0].html.startsWith('<p>LiveArchive is invite only.'));
+  assert.ok(page.sections[0].html.startsWith('<p>StubSets is invite only.'));
 });
 
 test('a page that is not one of ours (the app shell, an error page) gives no panel content', () => {

@@ -1,10 +1,10 @@
-# LiveArchive requirements
+# StubSets requirements
 
 What this app is for, what it must and must not do, and the principles behind every design decision. Read it before you change anything, whether you are a person or an AI agent. [ARCHITECTURE.md](ARCHITECTURE.md) says how the app works today; [AGENTS.md](AGENTS.md) lists the rules an agent must follow. When the three disagree, this document says what the app is for, and the other two are changed to match it (say why in the same change).
 
 ## 1. Purpose
 
-LiveArchive helps one person remember **which events they went to** and **who they saw there**.
+StubSets helps one person remember **which events they went to** and **who they saw there**.
 
 Everything else is secondary or tertiary to that goal. A feature that makes logging an event slower, or a lineup less trustworthy, is a regression even if it adds information.
 
