@@ -1,6 +1,6 @@
 # Event fetch upgrade: PRD and staged spec
 
-Status: Stages 0 to 4 built (Slices 2.5, 20.2 to 20.559, PRs up to #560). Stage 4b (deep search) and Stage 5 (candidate quality) are not started.
+Status: Stages 0 to 4 built (Slices 2.5, 20.2 to 20.559, PRs up to #560). Stage 4b (deep search) is not started. Stage 5 (candidate quality) is being built (PRD Slices 5.1 to 5.3 are harness Slices 53.1 to 53.3, Issues #1229 to #1231).
 Inputs: Charlie's PRD "Concert Lookup Enrichment & Metro-Radius Resolution" (2026-11-17), the production audit [docs/audits/2026-11-17-external-event-fetch.md](../audits/2026-11-17-external-event-fetch.md), and the review [docs/archive/event-fetch-upgrade-review.md](../archive/event-fetch-upgrade-review.md).
 
 ## 1. Goal
@@ -102,6 +102,12 @@ Subrequests: page fetches stay at 3 in total, so the worst case is unchanged.
 | 5.1 | Ranking: a candidate whose venue matches the venue you typed ranks first, then the number of sources, then the date. |
 | 5.3 | "Did you mean?" (Charlie, 2026-11-17). Each candidate gets a score computed in code from its sources: date coverage, venue match, distance, number of sources. The best one is offered first. Another candidate counts as a near match when its score reaches 50% of the best one's. In that case the event shows a small button that highlights the difference, for example another date or venue, and asks whether you meant that one. This catches a wrong year or venue typed from memory. Nothing changes without a tap. It shows only on new research and on older events that are not fully filled out. A resolved event never shows it on its own; a manual search on it can (Charlie, 2026-11-17). |
 | 5.2 | Same-artist guardrail. When two or more candidates fall in your window in the same metro area, nothing is applied on its own even with a full date, unless exactly one matches your typed venue. The `choose` list shows date and venue for each. |
+
+Build notes (2026-11-28, Issues #1229 to #1231, built in the order 5.1, 5.2, 5.3; code only, no web or AI calls, no migration):
+
+- **Venue match** means the candidate's venue and your typed venue are equal after `normalizeName`, or one contains the other (so "Hollywood Bowl" matches "The Hollywood Bowl"). With no venue typed, nothing matches.
+- **Your metro** (5.2): a candidate is outside it only when you typed a city, the candidate names a city, its bare city differs from yours, and it did not come from setlist.fm (setlist.fm already keeps only shows inside the metro radius when a city is typed). Candidates have no coordinates, so this is the code check; unknown places count as inside, which errs toward asking.
+- **Score** (5.3): date 3 when it covers your full date, 2 in your month, 1 in your year; venue match 3; city match 2 (bare city equal); sources 1 each, at most 3. Near matches are kept only when research filled the event on its own (`matched`); a `choose` list already shows every candidate, best first. At most 2 near matches are kept, in `details.nearMatches` (existing jsonb). Taking one is your tap, so its date, venue and city replace the ones the automatic fill gave; fields the automatic fill gave that the near match lacks are cleared. "Keep mine" removes the near matches and changes nothing else. Picking, dismissing all, or a new research run replaces them. Edition research (`researchEditionFacts`) gets the ranking and the guardrail, not near matches.
 
 Not built: the PRD's afterparty and pop-up word list (FR-5). In Charlie's history, the same artist (or event name) appears in the same city in one year in about 2% of cases (4 of 385 name, city and year groups; 12 of 498 artist, city and year groups among acts seen, at most 3 times). Several of those are recurring series or duplicates, not afterparties. Venue matching (5.1) and the guardrail (5.2) cover the real cases without a fixed word list.
 

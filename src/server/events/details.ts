@@ -383,6 +383,25 @@ export function mergeCandidates(all: DetailCandidate[]): DetailCandidate[] {
   return out;
 }
 
+// Venue match: either name contains the other (after normalizing). Empty on either side is never a match.
+export function venueMatches(typed: string | undefined, venue: string | undefined): boolean {
+  if (!typed || !venue) return false;
+  const a = normalizeName(typed);
+  const b = normalizeName(venue);
+  if (!a || !b) return false;
+  return a === b || a.includes(b) || b.includes(a);
+}
+
+// Stage 5.1 of docs/specs/event-fetch-upgrade-prd.md: venue match first, then more sources, then earlier date.
+export function rankCandidates(cands: DetailCandidate[], typedVenue?: string): DetailCandidate[] {
+  return [...cands].sort(
+    (a, b) =>
+      Number(venueMatches(typedVenue, b.venue)) - Number(venueMatches(typedVenue, a.venue)) ||
+      b.sources.length - a.sources.length ||
+      (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
+  );
+}
+
 function baseEventWords(name?: string): string[] {
   if (!name) return [];
   const cleaned = name.replace(/\b(19|20)\d{2}\b/g, ' ').replace(WEEKEND_TOKEN_STRIP_RE, ' ');
@@ -902,9 +921,7 @@ export async function researchEvent(
   }
 
   if (catalog) await persistOccurrence(event, found, catalog, notes);
-  const merged = mergeCandidates(found).sort(
-    (a, b) => b.sources.length - a.sources.length || (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
-  );
+  const merged = rankCandidates(mergeCandidates(found), event.venue);
   if (!merged.length) {
     return year
       ? done({ status: 'none', candidates: [], notes })
@@ -1077,12 +1094,8 @@ export async function researchEditionFacts(
     found.push(...(await reader.read(q, [...new Set(urls)], fetcher, notes)));
   }
 
-  const merged = mergeCandidates(found).sort(
-    (a, b) => b.sources.length - a.sources.length || (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
-  );
-  const grouped = groupWeekendCandidates(merged, name).sort(
-    (a, b) => b.sources.length - a.sources.length || (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999'),
-  );
+  const merged = rankCandidates(mergeCandidates(found), input.venue ?? undefined);
+  const grouped = rankCandidates(groupWeekendCandidates(merged, name), input.venue ?? undefined);
 
   if (!grouped.length) {
     return year
