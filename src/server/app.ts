@@ -21,6 +21,7 @@ import { prefsRouter } from './auth/prefs';
 import { accessRequestOwnerRouter, accessRequestRouter } from './auth/requestRoutes';
 import { vaultGuard, vaultRouter } from './auth/vault';
 import { peopleRouter } from './entities/people';
+import { raProbeRouter } from './lineup/adapters/__probe__/ra-probe';
 import { createEmailNotifier, type EmailNotifier } from './email/notifier';
 import { resendFromEnv } from './email/sender';
 import { memoryEmailPreferences, type EmailPreferenceStore } from './email/store';
@@ -124,6 +125,7 @@ export function createApiApp(
     app.use('/api', accountRouter(gate.directory, lineupDeps.store));
   } else if (gate.kind === 'owner') {
     app.use('/api', ownerMiddleware(gate));
+    app.use('/api/ra-probe', raProbeRouter()); // TEMPORARY ra.co probe, never merge
     app.use('/api', singleOwnerMeRouter());
   } else if (gate.kind === 'local') {
     app.use('/api', localOwnerMiddleware());
