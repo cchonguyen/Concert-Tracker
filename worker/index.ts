@@ -349,6 +349,18 @@ export default {
     if (path !== '/api' && !path.startsWith('/api/')) return env.ASSETS.fetch(request);
     // Health answers even when startup fails: it says only that the server is up.
     if (path === '/api/health' && request.method === 'GET') return Response.json(healthStatus());
+    // TEMPORARY ra.co probe (branch claude/ra-egress-probe, never merge): answers
+    // before startup, behind a random token secret, so no Supabase setup is needed.
+    if (path === '/api/ra-probe/run' && request.method === 'POST') {
+      const expected = (env as unknown as { RA_PROBE_TOKEN?: string }).RA_PROBE_TOKEN;
+      if (!expected || request.headers.get('x-ra-probe-token') !== expected) {
+        return Response.json({ error: 'forbidden' }, { status: 403 });
+      }
+      const body = (await request.json().catch(() => ({}))) as { ids?: unknown };
+      const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+      const { runProbe } = await import('../src/server/lineup/adapters/__probe__/ra-probe');
+      return Response.json({ rows: await runProbe(ids) });
+    }
     try {
       await ensureServer(env);
     } catch (err) {

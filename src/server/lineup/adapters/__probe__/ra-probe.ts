@@ -66,6 +66,16 @@ async function probeOne(eventId: string, transport: 'graphql' | 'html'): Promise
   return row;
 }
 
+// Runs the probe for up to 5 ids: 10 outbound calls at most.
+export async function runProbe(ids: string[]): Promise<ProbeRow[]> {
+  const rows: ProbeRow[] = [];
+  for (const id of ids.slice(0, 5)) {
+    rows.push(await probeOne(id, 'graphql'));
+    rows.push(await probeOne(id, 'html'));
+  }
+  return rows;
+}
+
 export function raProbeRouter(): Router {
   const router = Router();
   router.post('/run', async (req, res) => {
