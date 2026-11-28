@@ -9,7 +9,7 @@ Source: StubSets brand book (uploaded 2026-11-28). The logo is fixed; the rest o
 - Charlie's recommendations, not yet confirmed: keep Anton for poster titles and the pink second colour; name and logo only, no new show-bill wording.
 
 ## Stages
-1. **Logo (built).** `public/stubsets-mark-animated.svg` replaces `logo-heartbeat.svg` and `logo.svg`. `Logo` renders the mark as an image; the file's own media query shows the still mark under reduced motion. The landing page header uses it. `favicon.svg` is the still mark. The text "LiveArchive" stays beside it until stage 2.
+1. **Logo (built).** `public/stubsets-mark-animated.svg` replaces the heartbeat logo. `logo-heartbeat.svg` and `logo.svg` stay in `public/` unused, so Charlie can look back at what earlier versions of the app showed (decided 2026-11-28). Remove them only if he asks. `Logo` renders the mark as an image; the file's own media query shows the still mark under reduced motion. The landing page header uses it. `favicon.svg` is the still mark. The text "LiveArchive" stays beside it until stage 2.
 2. **Names and wording.** Page titles, the app header, landing, Privacy, Terms, 404, emails (subjects, bodies, sender default), Gmail and sheets wording, share-card file names, the export file names, the README, and the agent rules. Saved settings keys and the unsubscribe signature keep their current values, so nothing people have saved is lost.
 3. **Wordmark, icons and social card.** The full lockup, PNG favicons, Apple touch icon, and the `og.png` social card. Then the brand colours and type for the default accent, if Charlie chooses them.
 
