@@ -40,6 +40,7 @@ import { Callout } from './ui/Callout';
 import { Equalizer } from './ui/Equalizer';
 import { HintPill, type HintTone } from './ui/HintPill';
 import { Ledger } from './ui/Ledger';
+import { TourLedger } from './TourLedger';
 import { Notice } from './ui/Notice';
 import { Pill } from './ui/Pill';
 import { Segmented } from './ui/Segmented';
@@ -1252,6 +1253,8 @@ const SeriesDetail: React.FC<{
         </h4>
         {editions.length === 0 ? (
           <p className="text-sm text-text-muted">No editions attached to this series yet.</p>
+        ) : series.kind === 'tour' ? (
+          <TourLedger editions={editions} onChanged={() => void loadDetail()} />
         ) : (
           <Ledger>
             {editions.map((e) => {
