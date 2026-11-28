@@ -299,6 +299,8 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   // owner dismissed (editionId and artist key, in the owner's settings).
   const NAME_GAPS_DISMISSED = 'nameGapsDismissed';
   const NAME_GAPS_DISMISSED_MAX = 2000;
+  // Persisted in Postgres jsonb via putSetting, which rejects \u0000 NUL bytes.
+  const dismissKey = (editionId: string, artistKey: string) => JSON.stringify([editionId, artistKey]);
   router.get(
     '/manage/canonical/name-matches',
     ownerOnly as any,
@@ -323,7 +325,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const onLineup = new Set(refs.map((r) => `${r.editionId}\u0000${r.artistKey}`));
       const matches = [];
       for (const { edition, match } of named) {
-        if (onLineup.has(`${edition.id}\u0000${match.artistKey}`) || dismissed.has(`${edition.id}\u0000${match.artistKey}`)) continue;
+        if (onLineup.has(`${edition.id}\u0000${match.artistKey}`) || dismissed.has(dismissKey(edition.id, match.artistKey))) continue;
         matches.push({ editionId: edition.id, editionName: edition.name, artistKey: match.artistKey, artistName: match.artistName });
       }
       return { matches };
@@ -337,8 +339,8 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const editionId = String(req.body?.editionId ?? '');
       const artistKey = String(req.body?.artistKey ?? '');
       if (!editionId || !artistKey) return res.status(400).json({ error: 'Which gap?' });
-      const current = (await store.getSetting<string[]>(NAME_GAPS_DISMISSED)) ?? [];
-      const key = `${editionId}\u0000${artistKey}`;
+      const current = ((await store.getSetting<string[]>(NAME_GAPS_DISMISSED)) ?? []).filter((k) => !k.includes('\u0000'));
+      const key = dismissKey(editionId, artistKey);
       if (!current.includes(key)) await store.putSetting(NAME_GAPS_DISMISSED, [...current, key].slice(-NAME_GAPS_DISMISSED_MAX));
       res.json({ ok: true });
     } catch (err) {
