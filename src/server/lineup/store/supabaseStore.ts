@@ -2192,6 +2192,21 @@ export class SupabaseLineupStore implements LineupStore {
     ) as TourLinkRow[];
   }
 
+  // Only an open placeholder can be linked; the update matches nothing when the link is already linked.
+  async linkTourPlaceholder(linkId: string, editionId: string): Promise<TourLinkRow> {
+    const rows = this.check(
+      await this.db
+        .from('tour_edition_links')
+        .update({ edition_id: editionId })
+        .eq('id', linkId)
+        .is('edition_id', null)
+        .select('*'),
+      'linkTourPlaceholder (apply 0065_tour_ingestion.sql)',
+    ) as TourLinkRow[];
+    if (!rows.length) throw new EditionOccurrenceConflictError('That night is not an open placeholder.');
+    return rows[0];
+  }
+
   // tour_suggest (migration 0065): a year is the whole year; the function never offers a draft.
   async tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]> {
     const from = q.startDate ?? `${q.year}-01-01`;

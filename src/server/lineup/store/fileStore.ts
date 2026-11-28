@@ -2190,6 +2190,20 @@ export class FileLineupStore implements LineupStore {
     return clone((state.tourLinks ?? []).filter((l) => l.series_slug === seriesSlug));
   }
 
+  async linkTourPlaceholder(linkId: string, editionId: string): Promise<TourLinkRow> {
+    const state = await this.load();
+    const link = (state.tourLinks ?? []).find((l) => l.id === linkId);
+    if (!link) throw new EditionOccurrenceConflictError('No such tour link.');
+    if (link.edition_id) throw new EditionOccurrenceConflictError('That night is already linked to an edition.');
+    const edition = state.editions[editionId];
+    if (!edition || edition.status === 'draft' || edition.seriesSlug === link.series_slug) {
+      throw new EditionOccurrenceConflictError('Pick a festival edition that is not part of this tour.');
+    }
+    link.edition_id = editionId;
+    await this.save();
+    return clone(link);
+  }
+
   async tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]> {
     const state = await this.load();
     const editions: TourEditionInput[] = Object.values(state.editions).map((e) => {

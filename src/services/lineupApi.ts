@@ -1089,6 +1089,16 @@ export type TourImportBody = {
   primaryArtists: { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' }[];
 };
 export const tourImportApi = {
+  // Open festival placeholders of a tour, and linking one to a festival edition (owner only).
+  links: (series: string) =>
+    request<{ links: import('../server/tours/types').TourLinkRow[] }>(
+      `/api/manage/canonical/tours/links?series=${encodeURIComponent(series)}`,
+    ).then((r) => r.links),
+  linkPlaceholder: (linkId: string, editionId: string) =>
+    request<{ link: import('../server/tours/types').TourLinkRow }>(
+      `/api/manage/canonical/tours/links/${encodeURIComponent(linkId)}/link`,
+      post({ editionId }),
+    ).then((r) => r.link),
   dryRun: (body: TourImportBody) =>
     request<import('../server/tours/dryRun').DryRunResult & { seriesSlug: string; rowCount: number }>(
       '/api/manage/canonical/tours/import/dry-run',
