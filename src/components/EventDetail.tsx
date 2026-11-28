@@ -2577,6 +2577,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               </button>
             </p>
           )}
+          {event.editionId && edition?.seriesKind === 'tour' && <ChangeNightDate eventId={event.id} onChanged={onChange} />}
           {!edition && event.editionId && canManageEdition && (
             <p className="text-[11px] text-text-muted">
               <a
@@ -2742,3 +2743,45 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
     </DetailShell>
   );
 };
+
+// A linked tour night: change the date you were there. Saves on your own event; the owner is told if the date is not on the tour.
+function ChangeNightDate({ eventId, onChanged }: { eventId: string; onChanged: (e: LoggedEvent) => void }) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr('Use a date like 2026-10-04.');
+    setBusy(true);
+    setErr(null);
+    try {
+      onChanged(await eventsApi.changeDate(eventId, { date }));
+      setOpen(false);
+      setDate('');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="block text-[11px] text-text-muted">
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)} className="text-accent hover:underline">
+          Change date
+        </button>
+      ) : (
+        <>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="The date you were there" className="mr-2 rounded border border-line px-1 py-0.5" />
+          <button type="button" disabled={busy} onClick={() => void save()} className="text-accent hover:underline disabled:opacity-50">
+            {busy ? 'Saving…' : 'Save date'}
+          </button>{' '}
+          <button type="button" onClick={() => setOpen(false)} className="hover:underline">
+            Cancel
+          </button>
+        </>
+      )}
+      {err && <span className="ml-2 text-danger">{err}</span>}
+    </span>
+  );
+}
