@@ -157,7 +157,10 @@ export function tourRouter(store: LineupStore): Router {
       const member = currentMember() as { id?: string } | null;
       const actor = `owner:${member?.id ?? 'owner'}`;
       const catalog = await catalogFor(store);
-      const dry = await dryRunTourImport(parsed, target, catalog);
+      const dry = await dryRunTourImport(parsed, target, catalog, {
+        onlyLines: lines ? new Set(lines) : undefined,
+        skipVenueCheck: true,
+      });
       const summary = await commitTourChunk({
         store,
         catalog,

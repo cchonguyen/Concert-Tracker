@@ -99,6 +99,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   const skipped: CommitSkip[] = [];
   const committedLines: number[] = [];
   const created = new Map<string, string>();
+  const venueUpserts = new Map<string, Awaited<ReturnType<LineupStore['upsertVenue']>>>();
   const links: TourLinkRow[] = [];
   const changes: TourChangeRow[] = [];
   let editionsCreated = 0;
@@ -262,14 +263,20 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
       const acts = actsOf(row, input, created);
       const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
       const name = row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
-      const venueRow = row.venue
-        ? await store.upsertVenue({
+      let venueRow: Awaited<ReturnType<LineupStore['upsertVenue']>> | null = null;
+      if (row.venue) {
+        const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
+        venueRow = venueUpserts.get(vKey) ?? null;
+        if (!venueRow) {
+          venueRow = await store.upsertVenue({
             name: row.venue,
             city: row.city || undefined,
             region: row.region || undefined,
             country: row.country || undefined,
-          })
-        : null;
+          });
+          venueUpserts.set(vKey, venueRow);
+        }
+      }
       const subjectKey = acts[0]?.artistKey;
       const id = randomUUID();
       let key = `${seriesSlug}/${row.date}/${subjectKey ?? 'none'}/${normalizeName(row.venue || 'venue')}`;
