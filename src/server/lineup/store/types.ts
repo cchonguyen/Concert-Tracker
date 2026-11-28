@@ -570,6 +570,8 @@ export interface LineupStore {
   // Tour import (migration 0065, docs/specs/tour-ingestion-v1.md). Writes go through tour_commit in one transaction.
   commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts>;
   listTourLinks(seriesSlug: string): Promise<TourLinkRow[]>;
+  // Links a festival placeholder (edition_id empty) to an existing edition of another series. Throws when it is not open.
+  linkTourPlaceholder(linkId: string, editionId: string): Promise<TourLinkRow>;
   listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]>;
   // Tour stops for the capture bar: an artist at a place on a date or in a year (tour_suggest, migration 0065).
   tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]>;

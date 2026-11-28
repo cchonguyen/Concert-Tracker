@@ -1254,7 +1254,7 @@ const SeriesDetail: React.FC<{
         {editions.length === 0 ? (
           <p className="text-sm text-text-muted">No editions attached to this series yet.</p>
         ) : series.kind === 'tour' ? (
-          <TourLedger editions={editions} onChanged={() => void loadDetail()} />
+          <TourLedger seriesSlug={slug} editions={editions} onChanged={() => void loadDetail()} />
         ) : (
           <Ledger>
             {editions.map((e) => {

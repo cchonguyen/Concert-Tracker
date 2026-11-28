@@ -4,6 +4,7 @@
 import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import type { LineupStore } from '../lineup/store/types';
+import { EditionOccurrenceConflictError } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
 import { parseTourCsv } from './csv';
@@ -171,6 +172,36 @@ export function tourRouter(store: LineupStore): Router {
       });
       res.json(summary);
     } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Open festival placeholders of one tour (the ledger's "Link to a festival" list). Owner only.
+  router.get('/manage/canonical/tours/links', async (req, res) => {
+    if (!ownerOnly(res)) return;
+    try {
+      const series = typeof req.query.series === 'string' ? req.query.series : '';
+      if (!/^[a-z0-9-]{1,120}$/.test(series)) return res.status(400).json({ error: 'Name the tour series.' });
+      const links = (await store.listTourLinks(series)).filter((l) => !l.edition_id);
+      res.json({ links });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Link an open festival placeholder to an existing festival edition. Owner only.
+  router.post('/manage/canonical/tours/links/:id/link', async (req, res) => {
+    if (!ownerOnly(res)) return;
+    try {
+      const id = req.params.id;
+      const editionId = typeof req.body?.editionId === 'string' ? req.body.editionId : '';
+      if (!/^[A-Za-z0-9_-]{1,100}$/.test(id) || !/^[A-Za-z0-9_-]{1,100}$/.test(editionId)) {
+        return res.status(400).json({ error: 'That is not a valid id.' });
+      }
+      const link = await store.linkTourPlaceholder(id, editionId);
+      res.json({ link });
+    } catch (err) {
+      if (err instanceof EditionOccurrenceConflictError) return res.status(400).json({ error: err.message });
       fail(res, err);
     }
   });
