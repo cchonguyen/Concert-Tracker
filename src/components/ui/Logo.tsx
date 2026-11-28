@@ -1,3 +1,5 @@
+import { WORDMARK_PERFORATION, WORDMARK_SETS_D, WORDMARK_STUB_D, WORDMARK_VIEWBOX } from './stubsetsWordmark';
+
 interface Props {
   className?: string;
   alt?: string;
@@ -10,4 +12,18 @@ export const LOGO_SRC = '/stubsets-mark-animated.svg';
 
 export function Logo({ className = 'h-8 w-8', alt = 'StubSets' }: Props) {
   return <img src={LOGO_SRC} alt={alt} className={className} draggable={false} />;
+}
+
+// The outlined wordmark from the brand lockup (see stubsetsWordmark.ts). STUB takes the current text colour and
+// SETS plus the perforation take the theme accent, so the letters match the brand file and follow the theme.
+export function Wordmark({ className = 'h-8 w-auto' }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox={WORDMARK_VIEWBOX} role="img" aria-label="StubSets" className={className}>
+      <path d={WORDMARK_STUB_D} fill="currentColor" />
+      <path d={WORDMARK_SETS_D} style={{ fill: 'var(--la-accent)' }} />
+      {WORDMARK_PERFORATION.map((r) => (
+        <rect key={r.y} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} style={{ fill: 'var(--la-accent)' }} />
+      ))}
+    </svg>
+  );
 }
