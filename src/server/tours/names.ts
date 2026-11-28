@@ -15,6 +15,17 @@ function trigrams(value: string): Set<string> {
   return out;
 }
 
+// pg_trgm's word_similarity: the share of the needle's trigrams that appear in the haystack. "shrine" is fully
+// inside "shrine expo hall", so it scores 1. Used for place matching, to agree with tour_suggest.
+export function wordSimilarity(needle: string, haystack: string): number {
+  const tn = trigrams(needle);
+  if (tn.size === 0) return 0;
+  const th = trigrams(haystack);
+  let shared = 0;
+  for (const g of tn) if (th.has(g)) shared++;
+  return shared / tn.size;
+}
+
 export function trigramSimilarity(a: string, b: string): number {
   const ta = trigrams(a);
   const tb = trigrams(b);
