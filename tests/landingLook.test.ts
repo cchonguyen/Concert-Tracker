@@ -58,6 +58,8 @@ test('the StubSets mark is public, animated, and still under reduced motion', ()
   assert.ok(isPublicPath('/stubsets-mark-animated.svg'));
   const logoTsx = read('src/components/ui/Logo.tsx');
   assert.match(logoTsx, /stubsets-mark-animated\.svg/);
+  assert.match(read('public/logo-heartbeat.svg'), /<svg/, 'old heartbeat logo kept for a look back');
+  assert.match(read('public/logo.svg'), /<svg/, 'old still logo kept for a look back');
 });
 
 test('index.css loads the modules and tokens.css exposes its tokens', () => {
