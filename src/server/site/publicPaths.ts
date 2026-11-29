@@ -46,7 +46,22 @@ export function oldAppLink(url: URL): string | null {
 // The site's address, for canonical links, the sitemap and robots.txt. The
 // same value is in site.config.json (Vite fills the HTML from that file) and
 // must equal APP_URL in wrangler.jsonc; tests/publicPages.test.ts checks both.
-export const SITE_ORIGIN = 'https://concert.charliechonguyen.com';
+export const SITE_ORIGIN = 'https://stubsets.com';
+
+// Addresses that only forward to SITE_ORIGIN: the app's old address and www.
+// Each is also a custom domain in wrangler.jsonc so its requests reach the Worker.
+export const MOVED_HOSTS = ['concert.charliechonguyen.com', 'www.stubsets.com'];
+
+// A request to a moved address goes to the same path and query on SITE_ORIGIN:
+// 301 for reads, 308 for anything else so a form or API call keeps its method.
+export function movedHostRedirect(url: URL, method: string): Response | null {
+  if (!MOVED_HOSTS.includes(url.hostname.toLowerCase())) return null;
+  const status = method === 'GET' || method === 'HEAD' ? 301 : 308;
+  return new Response(null, {
+    status,
+    headers: { Location: `${SITE_ORIGIN}${url.pathname}${url.search}`, 'Cache-Control': 'public, max-age=86400' },
+  });
+}
 
 // The public pages a search engine may index. The share page is not listed.
 export const SITEMAP_PATHS = ['/', '/demo', '/privacy', '/terms'];

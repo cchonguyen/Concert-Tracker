@@ -128,7 +128,7 @@ These decide trade-offs. They are ordered: when two conflict, the earlier one wi
 
 ## 9. Non-functional requirements
 
-- **Hosting**: a Cloudflare Worker at concert.charliechonguyen.com with Supabase as the only durable store; a Node server for local development. See ARCHITECTURE.md.
+- **Hosting**: a Cloudflare Worker at stubsets.com (the old concert.charliechonguyen.com and www.stubsets.com forward there) with Supabase as the only durable store; a Node server for local development. See ARCHITECTURE.md.
 - **Cost**: free tiers or a prepaid balance of $5 with auto top-up off, never an open bill (Gemini prepaid or free tier, Workers AI free allowance, Ticketmaster, setlist.fm non-commercial, Clashfinder, Brave Search prepaid credit with a monthly free credit (no free plan since 2026; capped at 200 queries a month in code), Resend free tier, Workers Free, Supabase free).
 - **Respect sources**: all fetching through the shared rate-limited fetcher (MusicBrainz 1 request/second); AXS is never scraped; credentials are redacted from anything stored or shown.
 - **Responsiveness**: capture returns as soon as the row is stored. Stage 1 research completes within a single request. Stage 2 runs in the background and the UI polls.

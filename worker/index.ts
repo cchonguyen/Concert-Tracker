@@ -9,6 +9,7 @@ import { recheckProvisionalEditions } from '../src/server/canon/autoVerifyRun';
 import { backfillEntities, backfillVenuePlaces } from '../src/server/entities/linkingStore';
 import { frontDoor, isSignedIn } from '../src/server/share/door';
 import { accessConfigFromEnv } from '../src/server/share/access';
+import { movedHostRedirect } from '../src/server/site/publicPaths';
 import { isRetentionTime, runRetention } from '../src/server/events/retention';
 import { accessGateFromEnv, multiUserFromEnv, workerSettings } from '../src/server/auth/config';
 import { supabaseMemberDirectory, supabaseMemberStores } from '../src/server/auth/members';

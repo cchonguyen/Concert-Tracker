@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { frontDoor } from '../src/server/share/door.ts';
-import { PUBLIC_EXACT_PATHS, PUBLIC_PREFIXES, SITE_ORIGIN, isPublicPath, oldAppLink, robotsTxt, sitemapXml } from '../src/server/site/publicPaths.ts';
+import { MOVED_HOSTS, PUBLIC_EXACT_PATHS, PUBLIC_PREFIXES, SITE_ORIGIN, movedHostRedirect, isPublicPath, oldAppLink, robotsTxt, sitemapXml } from '../src/server/site/publicPaths.ts';
 import { accessConfigFromEnv, type AccessConfig } from '../src/server/share/access.ts';
 
 const ORIGIN = 'https://concert.example';
@@ -96,4 +96,25 @@ test('access config reads the two settings and nothing else', () => {
     teamDomain: 'https://team.cloudflareaccess.com',
     aud: 'a',
   });
+});
+
+test('old addresses forward to the same page on stubsets.com', () => {
+  assert.equal(SITE_ORIGIN, 'https://stubsets.com');
+  const get = movedHostRedirect(new URL('https://concert.charliechonguyen.com/s/abc?x=1'), 'GET');
+  assert.equal(get?.status, 301);
+  assert.equal(get?.headers.get('Location'), 'https://stubsets.com/s/abc?x=1');
+  const www = movedHostRedirect(new URL('https://www.stubsets.com/'), 'HEAD');
+  assert.equal(www?.headers.get('Location'), 'https://stubsets.com/');
+  assert.equal(movedHostRedirect(new URL('https://concert.charliechonguyen.com/api/events'), 'POST')?.status, 308);
+  assert.equal(movedHostRedirect(new URL('https://stubsets.com/app'), 'GET'), null);
+  assert.equal(movedHostRedirect(new URL('https://concert-tracker.example.workers.dev/app'), 'GET'), null);
+});
+
+test('every moved address is a custom domain in wrangler.jsonc, and every page runs the Worker first', () => {
+  const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  for (const host of [new URL(SITE_ORIGIN).hostname, ...MOVED_HOSTS]) {
+    assert.ok(wrangler.includes(`"pattern": "${host}", "custom_domain": true`), host);
+  }
+  const first = wrangler.match(/"run_worker_first":\s*(\[[^\]]*\])/)?.[1] ?? '[]';
+  for (const page of ['/', '/app', '/demo', '/privacy', '/terms', '/s/*', '/api/*']) assert.ok(first.includes(`"${page}"`), page);
 });

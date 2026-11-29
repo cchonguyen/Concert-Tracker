@@ -12,7 +12,7 @@ import { runAsMember } from '../src/server/auth/requestScope.ts';
 import { frontDoor } from '../src/server/share/door.ts';
 import type { AccessConfig } from '../src/server/share/access.ts';
 
-const ORIGIN = 'https://concert.charliechonguyen.com';
+const ORIGIN = 'https://stubsets.com';
 const SECRET = 'test-hmac-secret-key';
 const OWNER = 'owner@example.com';
 
@@ -150,7 +150,7 @@ test('invite and first-login welcome flow (#2 in Section 1): pre-approved invite
   assert.equal(sent[0].to, 'friend@example.com');
   assert.equal(sent[0].subject, "You're invited to StubSets");
   assert.match(sent[0].text, /How to sign in and get started/);
-  assert.match(sent[0].text, /https:\/\/concert\.charliechonguyen\.com\/app/);
+  assert.match(sent[0].text, /https:\/\/stubsets\.com\/app/);
   assert.ok(sent[0].headers?.['List-Unsubscribe']?.includes('/unsubscribe?email=friend%40example.com'));
   assert.equal(sent[0].headers?.['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
 
