@@ -10,7 +10,7 @@ import { runAsMember } from '../src/server/auth/requestScope.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 import { writeEdition, undoEditionChange } from '../src/server/canon/editions.ts';
-import { applyVenueFill, inferVenuePlaces, leadingPlace, planVenueFill, VENUE_FILL_ACTOR, VENUE_INFER_ACTOR, VENUE_INFER_RULE } from '../src/server/canon/venueFill.ts';
+import { applyVenueFill, inferVenuePlaces, leadingPlace, planVenueFill, VENUE_FILL_ACTOR, VENUE_INFER_ACTOR } from '../src/server/canon/venueFill.ts';
 import { BudgetExhausted, countingFetch, makeBudget, runWithBudget } from '../src/server/lineup/budget.ts';
 
 const fresh = async () => new FileLineupStore(await mkdtemp(join(tmpdir(), 'venuefill-')));
@@ -183,36 +183,53 @@ async function mileHall() {
   return s;
 }
 
-test('inferVenuePlaces infers the leading place for empty fields only, labelled with the count and its inputs', async () => {
+test('inferVenuePlaces writes the leading place into empty fields as a verified location, labelled with the count', async () => {
   const s = await mileHall();
   const r = await inferVenuePlaces(s, { budgetLeft: () => 1000 });
   assert.deepEqual(r.inferred.map((x) => x.editionId).sort(), ['q1', 'q2']);
   assert.deepEqual(r.inferred.find((x) => x.editionId === 'q1')?.fields, ['city', 'region', 'country']);
   assert.deepEqual(r.inferred.find((x) => x.editionId === 'q2')?.fields, ['city', 'region']);
-  const infs = await s.listEditionInferences('q1');
-  const city = infs.find((i) => i.field === 'city');
-  assert.equal(city?.value, 'Denver');
-  assert.equal(city?.rule, VENUE_INFER_RULE);
-  assert.equal(city?.actor, VENUE_INFER_ACTOR);
-  assert.match(city?.reason ?? '', /\(3 of 4\)/);
-  assert.deepEqual(city?.inputs, [
-    { kind: 'record', table: 'event_editions', id: 'p1' },
-    { kind: 'record', table: 'event_editions', id: 'p2' },
-    { kind: 'record', table: 'event_editions', id: 'p3' },
-  ]);
-  const own = await s.getEdition('q1');
-  assert.equal(own?.city, undefined);
-  assert.equal(own?.region, undefined);
-  assert.equal(own?.country, undefined);
+  const q1 = await s.getEdition('q1');
+  assert.equal(q1?.city, 'Denver');
+  assert.equal(q1?.region, 'CO');
+  assert.equal(q1?.country, 'United States');
   const q2 = await s.getEdition('q2');
-  assert.equal(q2?.country, 'United States');
-  assert.equal((await s.listEditionInferences('q2')).some((i) => i.field === 'country'), false);
+  assert.equal(q2?.city, 'Denver');
+  assert.equal(q2?.region, 'CO');
+  assert.equal(q2?.country, 'United States', 'a country already set is not changed');
+  assert.equal((await s.listEditionInferences('q1')).length, 0, 'no edition inference is stored');
+  const change = (await s.listEditionChanges('q1')).find((c) => c.actor === VENUE_INFER_ACTOR);
+  assert.ok(change, 'a change row with the venue-infer actor exists');
+  assert.match(change?.reason ?? '', /Venue fill: most shared editions at Mile Hall are in Denver, CO, United States \(3 of 4\)/);
 });
 
-test('running the inference twice does not duplicate it', async () => {
+test('inferVenuePlaces never overwrites a non-empty field and skips an edition whose own city is elsewhere', async () => {
+  const s = await fresh();
+  await s.upsertVenue({ name: 'Mile Hall', ...D });
+  await s.upsertVenue({ name: 'Mile Hall', ...B });
+  await put(s, ed('p1', { venue: 'Mile Hall', city: 'Denver', region: 'CO', country: 'United States' }));
+  await put(s, ed('p2', { venue: 'Mile Hall', city: 'Denver', region: 'CO', country: 'United States' }));
+  await put(s, ed('q1', { venue: 'Mile Hall', city: 'Boulder' })); // Denver leads 2 to 1 among the editions with a city
+  await put(s, ed('q2', { venue: 'Mile Hall', region: 'CO' }));
+  const r = await inferVenuePlaces(s, { budgetLeft: () => 1000 });
+  assert.deepEqual(r.inferred.map((x) => x.editionId), ['q2']);
+  assert.deepEqual(r.inferred[0].fields, ['city', 'country']);
+  const q1 = await s.getEdition('q1');
+  assert.equal(q1?.city, 'Boulder');
+  assert.equal(q1?.region, undefined);
+  assert.equal(q1?.country, undefined);
+  const q2 = await s.getEdition('q2');
+  assert.equal(q2?.region, 'CO');
+  assert.equal(q2?.city, 'Denver');
+  assert.equal(q2?.country, 'United States');
+});
+
+test('running the inference twice writes nothing the second time', async () => {
   const s = await mileHall();
   await inferVenuePlaces(s, { budgetLeft: () => 1000 });
+  const before = (await s.listEditionChanges('q1')).length;
   const again = await inferVenuePlaces(s, { budgetLeft: () => 1000 });
   assert.deepEqual(again.inferred, []);
-  assert.equal((await s.listEditionInferences('q1')).length, 3);
+  assert.equal((await s.listEditionChanges('q1')).length, before);
+  assert.equal((await s.listEditionInferences('q1')).length, 0);
 });
