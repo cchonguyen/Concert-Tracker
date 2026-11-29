@@ -190,6 +190,12 @@ test('a festival that matches two editions is never guessed: the owner gets cand
   assert.equal(row.outcome, 'link_existing_festival');
   assert.equal(row.editionId, undefined);
   assert.deepEqual(row.candidateEditionIds?.sort(), ['ed-park-2024', 'ed-park-2024-b']);
+  // The owner picks by name, date, venue and series, never by a raw id.
+  const copy = row.candidates?.find((c) => c.id === 'ed-park-2024-b');
+  assert.equal(copy?.name, 'Zedd in the Park 2024 (copy)');
+  assert.equal(copy?.startDate, '2024-09-06');
+  assert.equal(copy?.venue, 'Los Angeles State Historic Park');
+  assert.equal(copy?.acts, 0);
 });
 
 test('invalid rows are reported with their line and never imported', async () => {

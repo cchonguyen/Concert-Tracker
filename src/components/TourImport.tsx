@@ -6,7 +6,18 @@ import { normalizeName } from '../server/lineup/normalizeName';
 import { tourImportApi, type TourImportBody } from '../services/lineupApi';
 import { festivalCsvTemplate, festivalPrompt, tourCsvTemplate, tourPrompt } from '../services/tourPrompt';
 import type { CommitDecisions, CommitSummary } from '../server/tours/commit';
-import type { DryRunResult } from '../server/tours/dryRun';
+import type { CandidateSummary, DryRunResult } from '../server/tours/dryRun';
+import { editionUrl } from '../services/manageNav';
+
+// "Oct 24, 2026 · Exposition Park, Los Angeles · Gryffin tour · 12 acts · provisional"
+function candidateDetails(c: CandidateSummary): string {
+  const date = c.startDate ? (c.endDate && c.endDate !== c.startDate ? `${c.startDate} to ${c.endDate}` : c.startDate) : 'no date';
+  const place = [c.venue, c.city].filter(Boolean).join(', ') || 'no venue';
+  const parts = [date, place, c.seriesName ? `series: ${c.seriesName}` : 'no series'];
+  if (c.acts !== null && c.acts !== undefined) parts.push(c.acts === 1 ? '1 act' : `${c.acts} acts`);
+  if (c.status) parts.push(c.status);
+  return parts.join(' · ');
+}
 
 type Role = 'headliner' | 'co_headliner' | 'leg_partner';
 type Dry = DryRunResult & { seriesSlug: string; rowCount: number };
@@ -265,19 +276,27 @@ export const TourImport: React.FC<{
                       <span className="font-mono text-xs text-text-faint">Line {r.line}</span>
                       {r.reason && <span className="text-text-muted">{r.reason}</span>}
                       {r.candidateEditionIds && r.candidateEditionIds.length > 0 && (
-                        <select
-                          aria-label={`Edition for line ${r.line}`}
-                          className="rounded border border-border bg-surface px-2 py-1"
-                          value={picks[r.line] ?? ''}
-                          onChange={(e) => setPicks({ ...picks, [r.line]: e.target.value })}
-                        >
-                          <option value="">Choose one</option>
-                          {r.candidateEditionIds.map((id) => (
-                            <option key={id} value={id}>
-                              Edition {id.slice(0, 8)}
-                            </option>
+                        <fieldset className="w-full space-y-1 rounded border border-border p-2">
+                          <legend className="sr-only">Edition for line {r.line}</legend>
+                          {(r.candidates ?? r.candidateEditionIds.map((id) => ({ id, name: id } as CandidateSummary))).map((c) => (
+                            <label key={c.id} className="flex flex-wrap items-baseline gap-x-2">
+                              <input
+                                type="radio"
+                                name={`pick-${r.line}`}
+                                checked={picks[r.line] === c.id}
+                                onChange={() => setPicks({ ...picks, [r.line]: c.id })}
+                              />
+                              <span className="font-medium">{c.name}</span>
+                              <span className="text-text-muted">{candidateDetails(c)}</span>
+                              <a className="text-second underline" href={editionUrl(c.id)} target="_blank" rel="noreferrer">
+                                Open
+                              </a>
+                            </label>
                           ))}
-                        </select>
+                          <p className="text-xs text-text-muted">
+                            Two editions on the same night are often duplicates. You can merge them from either edition's page, then check the file again.
+                          </p>
+                        </fieldset>
                       )}
                       {r.seriesChoice && (
                         <span className="flex gap-2">

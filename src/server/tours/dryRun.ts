@@ -41,12 +41,26 @@ export type DryRunRow = {
   reason?: string;
   editionId?: string;
   candidateEditionIds?: string[];
+  // What the owner needs to tell the candidates apart: name, date, venue, series, and act count when it was read.
+  candidates?: CandidateSummary[];
   blankFieldsToFill?: string[];
   // D4: set only when a matched edition belongs to another series. The owner picks "Move" or "Link only".
   seriesChoice?: SeriesChoice;
   collapsedIntoLine?: number;
   weekend?: number;
   placeholderKey?: string;
+};
+
+export type CandidateSummary = {
+  id: string;
+  name: string;
+  startDate: string | null;
+  endDate: string | null;
+  venue: string | null;
+  city: string | null;
+  seriesName: string | null;
+  status: string;
+  acts: number | null;
 };
 
 export type NameCheck = {
@@ -362,6 +376,33 @@ export async function dryRunTourImport(
       rows.push({ line: row.line, outcome: 'create_edition_and_link' });
       counts.create_edition_and_link++;
     }
+  }
+
+  // Candidates get a readable summary. The act count costs one read per edition, so only the owner's check reads it,
+  // never a commit round.
+  const headerById = new Map(catalog.editions.map((e) => [e.id, e] as const));
+  const actCount = new Map<string, number | null>();
+  for (const r of rows) {
+    if (!r.candidateEditionIds?.length) continue;
+    const out: CandidateSummary[] = [];
+    for (const id of r.candidateEditionIds) {
+      if (!actCount.has(id)) {
+        actCount.set(id, opts?.skipVenueCheck ? null : ((await catalog.store.getEdition(id))?.performances?.length ?? null));
+      }
+      const h = headerById.get(id);
+      out.push({
+        id,
+        name: h?.name ?? id,
+        startDate: h?.startDate ?? null,
+        endDate: h?.endDate ?? null,
+        venue: h?.venue ?? null,
+        city: h?.city ?? null,
+        seriesName: h?.seriesName ?? h?.seriesSlug ?? null,
+        status: h?.status ?? 'unknown',
+        acts: actCount.get(id) ?? null,
+      });
+    }
+    r.candidates = out;
   }
 
   // Warnings: parse warnings pass through; two venue records for one typed name are flagged.
