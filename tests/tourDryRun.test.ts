@@ -20,12 +20,21 @@ function header(over: Partial<EditionHeader> & { id: string; name: string }): Ed
   } as EditionHeader;
 }
 
+// Counts the batched act reads, so a test can check the dry run reads once, not once per edition.
+const calls: { refReads?: number } = {};
+
 // An in-memory store: only the reads the dry run makes.
 function fakeStore(editions: EditionHeader[], venues: CanonicalVenue[], aliases: Record<string, string>): LineupStore {
   const byId = new Map(editions.map((e) => [e.id, { ...e, performances: [] } as Edition] as const));
   const store = {
     listEditionHeaders: async () => editions,
     getEdition: async (id: string) => byId.get(id) ?? null,
+    listEditionArtistRefs: async (opts: { editionIds?: string[] } = {}) => {
+      calls.refReads = (calls.refReads ?? 0) + 1;
+      return [...byId.values()]
+        .filter((e: any) => !opts.editionIds || opts.editionIds.includes(e.id))
+        .flatMap((e: any) => (e.performances ?? []).map((p: any) => ({ editionId: e.id, artistKey: p.artistKey, name: p.name, status: p.status })));
+    },
     findEditionByExternalId: async () => null,
     findVenueByAlias: async (n: string) => {
       const id = aliases[n];
@@ -185,6 +194,7 @@ test('a festival that matches two editions is never guessed: the owner gets cand
     'T',
   );
   const twin = header({ ...ZEDD_PARK, id: 'ed-park-2024-b', name: 'Zedd in the Park 2024 (copy)' });
+  calls.refReads = 0;
   const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([ZEDD_PARK, twin]));
   const row = result.rows[0];
   assert.equal(row.outcome, 'link_existing_festival');
@@ -196,6 +206,8 @@ test('a festival that matches two editions is never guessed: the owner gets cand
   assert.equal(copy?.startDate, '2024-09-06');
   assert.equal(copy?.venue, 'Los Angeles State Historic Park');
   assert.equal(copy?.acts, 0);
+  // One batched read for every candidate's acts, never one read per edition (subrequest budget).
+  assert.equal(calls.refReads, 1);
 });
 
 test('invalid rows are reported with their line and never imported', async () => {
