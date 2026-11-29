@@ -6,7 +6,16 @@ import path from 'node:path';
 import { ledgerBadges, tourLedgerYears } from '../src/components/tourLedgerRows.ts';
 import type { CanonicalEditionSummary } from '../src/server/entities/canonicalManage.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
-import { isMissingNightPayload, missingNightEdition } from '../src/server/tours/missingNight.ts';
+import { isMissingNightPayload, missingNightEdition, missingNightUpdate } from '../src/server/tours/missingNight.ts';
+import express from 'express';
+import { rm } from 'node:fs/promises';
+import { dispatch } from './helpers/testApp.ts';
+import { eventsRouter } from '../src/server/events/routes.ts';
+import { newEventFromEdition } from '../src/server/events/service.ts';
+import { tourRouter } from '../src/server/tours/routes.ts';
+import { runAsMember } from '../src/server/auth/requestScope.ts';
+import type { PipelineDeps } from '../src/server/lineup/pipeline.ts';
+import { fakeFetcher } from './fakes.ts';
 import { missingNightLine } from '../src/services/adminInbox.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 
@@ -104,4 +113,72 @@ test('a missing-night report becomes a provisional edition, on the tour or as it
 test('the inbox line names the series, date and venue, and nothing personal', () => {
   const line = missingNightLine({ id: 'r1', kind: 'tour_stop', status: 'open', payload: { seriesSlug: 'max-styler-2026-world-tour', date: '2026-10-04', venueText: 'Shrine' }, createdAt: '2026-11-28' } as never);
   assert.equal(line, 'max styler 2026 world tour · 2026-10-04 · Shrine');
+});
+
+test('the night a correction made moves into the tour on "Add to tour", or keeps its series as its own show', () => {
+  const payload = { seriesSlug: 'max-styler-2026-world-tour', date: '2026-10-04', venueText: 'Shrine Expo Hall' };
+  const made: Edition = {
+    id: 'ed-made', key: 'max-styler-at-shrine-expo-hall/2026-10-04', seriesSlug: 'max-styler-at-shrine-expo-hall', year: 2026,
+    name: 'Max Styler at Shrine Expo Hall', startDate: '2026-10-04', venue: 'Shrine Expo Hall', city: 'Los Angeles',
+    status: 'provisional', performances: [], updatedAt: '2026-11-28T00:00:00.000Z',
+  };
+  const now = new Date('2026-11-29T00:00:00.000Z');
+  const tour = missingNightUpdate({ edition: made, payload, mode: 'tour', name: 'Max Styler at Shrine, night 2', now });
+  assert.equal(tour.seriesSlug, 'max-styler-2026-world-tour');
+  assert.equal(tour.seriesKind, 'tour');
+  assert.equal(tour.venue, 'Shrine Expo Hall');
+  assert.equal(tour.status, 'provisional');
+  assert.equal(tour.id, 'ed-made');
+  const own = missingNightUpdate({ edition: made, payload, mode: 'own', name: 'Max Styler at Shrine', now });
+  assert.equal(own.seriesSlug, 'max-styler-at-shrine-expo-hall');
+  assert.equal(own.name, 'Max Styler at Shrine');
+});
+
+test('a correction to a date off the tour links the show to a new provisional night, and "Add to tour" puts that night on the tour', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'off-tour-'));
+  try {
+    const store = new FileLineupStore(dir);
+    const tourNight: Edition = {
+      id: 'ed-tour', key: 'max-styler-2026-world-tour/2026-10-03', seriesSlug: 'max-styler-2026-world-tour', seriesKind: 'tour',
+      year: 2026, name: 'Max Styler at Shrine Expo Hall', startDate: '2026-10-03', venue: 'Shrine Expo Hall', city: 'Los Angeles',
+      region: 'CA', country: 'US', subjectKey: 'max styler', status: 'provisional', performances: [], updatedAt: '2026-11-01T00:00:00.000Z',
+    };
+    await store.upsertEdition(tourNight);
+    const show = newEventFromEdition('Max Styler at the Shrine', tourNight, new Date('2026-11-28T12:00:00Z'));
+    await store.putEvent(show);
+    const deps: PipelineDeps = {
+      store, fetcher: fakeFetcher({}).fetcher, adapters: [], lateAdapters: [], gemini: null, quota: null, search: null,
+      now: () => new Date('2026-11-28T12:00:00Z'),
+    };
+    const memberApp = express();
+    memberApp.use(express.json());
+    memberApp.use('/api', eventsRouter(deps, {} as any, []));
+    const res = await dispatch(memberApp, { method: 'POST', url: `/api/events/${show.id}/change-date`, body: { date: '2026-10-04' } });
+    assert.equal(res.status, 200, res.body);
+    const linkedId = res.json().event.editionId as string;
+    assert.ok(linkedId && linkedId !== 'ed-tour', 'the show links to a new night');
+    const made = await store.getEdition(linkedId);
+    assert.equal(made?.status, 'provisional');
+    assert.equal(made?.startDate, '2026-10-04');
+    assert.equal(made?.venue, 'Shrine Expo Hall');
+    assert.equal(made?.city, 'Los Angeles');
+    assert.equal(made?.country, undefined, 'a member correction carries no country');
+    const [row] = await store.listReviewItems({ status: 'open', kind: 'tour_stop' });
+    assert.equal(row.editionId, linkedId);
+    assert.equal(row.eventId, show.id);
+
+    const ownerApp = express();
+    ownerApp.use(express.json());
+    ownerApp.use((_req, _res, next) => runAsMember({ role: 'owner', uid: 'u0' } as any, store as any, next));
+    ownerApp.use('/api', tourRouter(store));
+    const add = await dispatch(ownerApp, { method: 'POST', url: `/api/manage/canonical/tours/review/${row.id}/add-night`, body: { mode: 'tour', name: 'Max Styler at Shrine Expo Hall' } });
+    assert.equal(add.status, 200, add.body);
+    const after = await store.getEdition(linkedId);
+    assert.equal(after?.seriesSlug, 'max-styler-2026-world-tour');
+    assert.equal(after?.seriesKind, 'tour');
+    assert.equal((await store.getEvent(show.id))?.editionId, linkedId, 'the show still points at the same night');
+    assert.equal((await store.listReviewItems({ status: 'open', kind: 'tour_stop' })).length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

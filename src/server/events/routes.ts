@@ -14,7 +14,7 @@ import { isVerifiedStatus } from '../lineup/store/types';
 import { recordWhoISawTicks } from '../canon/memberTick';
 import { ensureDraftEdition } from '../canon/draftEdition';
 import type { Edition, EditionHeader } from '../lineup/types';
-import { editionCoversDate, findSeriesEditionMatches } from '../canon/match';
+import { editionCoversDate, findSeriesEditionMatches, upsertOccurrence } from '../canon/match';
 import { parseEventInput } from './parse';
 import { isAhead } from './attendance';
 import { normalizeName } from '../lineup/normalizeName';
@@ -506,7 +506,22 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
           return res.json({ event: saved });
         }
         if (stops.length === 0) {
-          // Not on the tour: owner review row, once per open tour and date.
+          // Not on the tour: the correction makes a provisional night from the night left behind (name,
+          // the new date, venue, city, state; nothing personal), the show links to it, and the owner review row points
+          // at it, once per open tour and date. "Add to tour" in the inbox then puts this same night into the tour.
+          const made = await upsertOccurrence(deps.store, {
+            name: rejected.name,
+            startDate: date,
+            venue: rejected.venue,
+            city: rejected.city,
+            region: rejected.region,
+            subjectKey: rejected.subjectKey,
+            externalIds: [],
+            trust: 'provisional',
+            actor: 'member:entry',
+            reason: 'Member correction: a night not on the tour',
+          });
+          const night = made.edition && made.edition.id !== rejectedId && !declined.includes(made.edition.id) ? made.edition : null;
           const open = await deps.store.listReviewItems({ status: 'open', kind: 'tour_stop' });
           const seriesSlug = rejected.seriesSlug as string;
           const already = open.some((r) => (r.payload as Record<string, unknown>)?.seriesSlug === seriesSlug && (r.payload as Record<string, unknown>)?.date === date);
@@ -514,8 +529,23 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
             await deps.store.addReviewItem({
               kind: 'tour_stop',
               eventId: event.id,
+              ...(night ? { editionId: night.id } : {}),
               payload: { seriesSlug, date, venueText: rejected.venue ?? '' },
             });
+          }
+          if (night) {
+            const full = (await deps.store.getEdition(night.id)) ?? night;
+            const linkedDraft: LoggedEvent = {
+              ...base,
+              startDate: date,
+              editionId: full.id,
+              overrides: {},
+              details: { ...base.details, status: 'matched', candidates: [] },
+              updatedAt: now.toISOString(),
+            };
+            const saved = await saveEvent(linkedDraft);
+            const { event: shown, job } = await completeEditionLink(saved, full);
+            return res.json(job ? { event: shown, job } : { event: shown });
           }
         }
       }

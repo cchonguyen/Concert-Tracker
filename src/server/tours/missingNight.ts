@@ -16,7 +16,7 @@ export function isMissingNightPayload(v: unknown): v is MissingNightPayload {
   return Boolean(p && typeof p.seriesSlug === 'string' && typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.venueText === 'string');
 }
 
-// Added to the tour, or as its own show. Always provisional: the owner verifies it later, like any new edition.
+// A report with no night yet (made before corrections created the night): added to the tour, or as its own show. Always provisional: the owner verifies it later, like any new edition.
 export function missingNightEdition(input: { payload: MissingNightPayload; mode: MissingNightMode; name: string; id: string; now: Date }): Edition {
   const { payload, mode, name, id, now } = input;
   const tour = mode === 'tour';
@@ -33,4 +33,16 @@ export function missingNightEdition(input: { payload: MissingNightPayload; mode:
     ...(tour ? { seriesSlug: payload.seriesSlug, seriesKind: 'tour' as const } : {}),
   };
   return edition;
+}
+
+// The night a member's correction already made. "tour" puts it into the reported tour; "own" keeps
+// its series. Both take the owner's name. Venue, city and the other facts stay as the member's correction saved them.
+export function missingNightUpdate(input: { edition: Edition; payload: MissingNightPayload; mode: MissingNightMode; name: string; now: Date }): Edition {
+  const { edition, payload, mode, name, now } = input;
+  return {
+    ...edition,
+    name,
+    updatedAt: now.toISOString(),
+    ...(mode === 'tour' ? { seriesSlug: payload.seriesSlug, seriesKind: 'tour' as const } : {}),
+  };
 }
