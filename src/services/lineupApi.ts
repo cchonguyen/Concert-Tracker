@@ -1100,9 +1100,9 @@ export type TourImportBody = {
 };
 export const tourImportApi = {
   // Open festival placeholders of a tour, and linking one to a festival edition (owner only).
-  links: (series: string) =>
+  links: (series: string, opts?: { all?: boolean }) =>
     request<{ links: import('../server/tours/types').TourLinkRow[] }>(
-      `/api/manage/canonical/tours/links?series=${encodeURIComponent(series)}`,
+      `/api/manage/canonical/tours/links?series=${encodeURIComponent(series)}${opts?.all ? '&all=1' : ''}`,
     ).then((r) => r.links),
   linkPlaceholder: (linkId: string, editionId: string) =>
     request<{ link: import('../server/tours/types').TourLinkRow }>(
