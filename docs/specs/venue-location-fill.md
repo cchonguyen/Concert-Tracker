@@ -12,7 +12,7 @@ automatically, in the event Details screen and in Global Editions, and fill exis
 | # | Question | Answer |
 |---|----------|--------|
 | 1 | Fill blanks only, or also replace a different location? | Blanks only. A value already there is never replaced. |
-| 2 | Same venue name known in more than one city? | Fill nothing. Show each known location as a one-tap choice. |
+| 2 | Same venue name known in more than one city? | Fill nothing. Show each known location as a one-tap choice. (Changed 2026-11-28, `docs/specs/verify-by-default.md`: when one place clearly leads among the venue's shared editions, it fills the empty fields as a verified location, actor `system:venue-infer`.) |
 | 3 | Does a location filled from the venue count toward an edition becoming verified? | Yes, it counts as a verified location. |
 | 4 | Fill existing editions in bulk? | Yes. |
 | 5 | Backfill the state too? | Yes, whenever possible: only a state already stored or split from "City, ST" in code. |

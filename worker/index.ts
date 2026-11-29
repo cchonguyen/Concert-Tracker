@@ -5,6 +5,7 @@ import { PipelineDeps, isRequeueTime, requeueFailedResolveArtists, runJob } from
 import { createDeps, createStore } from '../src/server/lineup/service';
 import { startTrace } from '../src/server/telemetry/trace';
 import { runCanonBackfill } from '../src/server/canon/backfill';
+import { recheckProvisionalEditions } from '../src/server/canon/autoVerifyRun';
 import { backfillEntities, backfillVenuePlaces } from '../src/server/entities/linkingStore';
 import { frontDoor, isSignedIn } from '../src/server/share/door';
 import { accessConfigFromEnv } from '../src/server/share/access';
@@ -132,6 +133,22 @@ async function runCron(env: Env): Promise<void> {
       console.log(`Retention: ${purged.events} deleted shows, ${purged.activity} log rows erased.`);
     } catch (err) {
       console.error('Retention failed:', err instanceof Error ? err.message : String(err));
+    }
+  }
+  // Every 10 minutes (minute 6): re-check a few provisional editions for verification, owner only (docs/specs/verify-by-default.md).
+  if (now.getUTCMinutes() % 10 === 6) {
+    try {
+      let store: typeof deps.store | null = deps.store;
+      if (multiUserFromEnv(workerSettings(env as unknown as Record<string, unknown>, process.env))) {
+        const ownerId = await deps.store.ownerUserId?.();
+        store = ownerId && deps.store.forUser ? deps.store.forUser({ userId: ownerId, role: 'owner' }) : null;
+      }
+      const recheck = store ? await recheckProvisionalEditions(store, { now }) : null;
+      if (recheck && (recheck.verified.length > 0 || recheck.checked > 0)) {
+        console.log(`Re-check provisional: ${recheck.checked} checked, ${recheck.verified.length} verified.`);
+      }
+    } catch (err) {
+      console.error('Re-check provisional failed:', err instanceof Error ? err.message : String(err));
     }
   }
   // Once a day, at 16:00 UTC (8:00 AM PST): send at most 1 digest email of new access requests to the owner.

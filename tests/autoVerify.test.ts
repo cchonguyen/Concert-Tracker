@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { Edition, EditionChange } from '../src/server/lineup/types.ts';
 import {
   editionVerified,
   fillEmptyFields,
@@ -137,4 +138,27 @@ test('names in non-Latin scripts keep their letters, so different ones never mat
 test('a name that is only punctuation never verifies', () => {
   const ev = [{ kind: 'fetched_page' as const, editionKey: 'e', date: '2025-06-01', name: '!!!', sourceId: 's1', trusted: true }];
   assert.equal(verifyAct(ev, { name: '???', editionKey: 'e', date: '2025-06-01' }).status, 'candidate');
+});
+
+test('a venue-infer location counts as verified', async () => {
+  const { locationVerifiedBy } = await import('../src/server/canon/autoVerify.ts');
+  const { VENUE_INFER_ACTOR } = await import('../src/server/canon/venueFill.ts');
+  assert.equal(locationVerifiedBy(VENUE_INFER_ACTOR), true);
+});
+
+test('editionFacts counts an owner:<id> writer as verified and a member entry as not', async () => {
+  const { editionFacts } = await import('../src/server/canon/autoVerifyRun.ts');
+  const edition = {
+    name: 'Fest',
+    startDate: '2026-05-16',
+    venue: 'Big Field',
+    city: 'Austin',
+    performances: [{ artistKey: 'kaskade', name: 'Kaskade' }],
+  } as unknown as Edition;
+  const change = (actor: string) =>
+    ({ id: `c-${actor}`, actor, reason: 'test', before: {}, after: { name: 'Fest', startDate: '2026-05-16', venue: 'Big Field', city: 'Austin' } }) as unknown as EditionChange;
+  const owner = editionFacts(edition, [change('owner:abc')]);
+  for (const f of ['name', 'date', 'venue', 'location'] as const) assert.equal(owner[f]?.verified, true, f);
+  const member = editionFacts(edition, [change('member:entry')]);
+  for (const f of ['name', 'date', 'venue', 'location'] as const) assert.equal(member[f]?.verified, false, f);
 });

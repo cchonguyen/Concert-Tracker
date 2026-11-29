@@ -5,20 +5,18 @@
 // Only empty fields are filled; a value already there is never changed. Every write goes through writeEdition with
 // a system actor and a reason, so each is logged and can be undone. A venue with several known places is offered
 // as choices. When one of those places clearly leads among the shared editions at that venue (leadingPlace), its
-// city, state and country are also inferred for the empty fields (docs/specs/inferred-values.md). An inference is
-// labelled and stored apart from the edition's own columns, which are never written by it.
-import type { Edition, EditionHeader, InferenceInput } from '../lineup/types';
+// city, state and country are written into the edition's own empty fields as a verified location, by VENUE_INFER_ACTOR
+// (docs/specs/verify-by-default.md). It is no longer stored as a separate inference. Every write goes through writeEdition.
+import type { Edition, EditionHeader } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/text';
 import { currentBudget } from '../lineup/budget';
 import { splitCity } from '../events/regions';
 import { writeEdition } from './editions';
-import { inferEditionField } from './inferences';
 import { emptyPlaceFields, venueLocationOf, type PlaceFieldName, type VenueLocation, type VenueLocationResult } from './venueLocation';
 
 export const VENUE_FILL_ACTOR = 'system:venue-location';
 export const VENUE_INFER_ACTOR = 'system:venue-infer';
-export const VENUE_INFER_RULE = 'venue-most-used-place';
 const SCAN_LIMIT = 5000;
 const SUPPORT_LIMIT = 10;
 const LOOKUP_COST = 2; // venue_aliases + canonical_venues
@@ -219,8 +217,8 @@ export function leadingPlace(
   return { location: choices[best], count, total, editionIds: ids[best].slice(0, SUPPORT_LIMIT) };
 }
 
-// Infers the most-used place for the empty city, state and country of the editions at a venue with several places.
-// Each inference is written through inferEditionField (a reason, named inputs, logged, undoable).
+// Writes the most-used place into the empty city, state and country of the editions at a venue with several places.
+// One writeEdition per edition, with a system actor and a reason, so each is logged and undoable.
 export async function inferVenuePlaces(
   store: LineupStore,
   opts: { actor?: string; budgetLeft?: () => number; editionIds?: ReadonlySet<string> } = {},
@@ -257,17 +255,23 @@ export async function inferVenuePlaces(
     // An edition with a city must be in the leading place; a city elsewhere is never overridden by inference.
     const own = editionPlace(edition);
     if (own && venueLocationOf([leader.location, own]).kind !== 'one') continue;
-    const label = [leader.location.city, leader.location.region, leader.location.country].filter(Boolean).join(', ');
-    const reason = `Most shared editions at ${c.venue} are in ${label} (${leader.count} of ${leader.total})`;
-    const inputs: InferenceInput[] = leader.editionIds.map((id) => ({ kind: 'record' as const, table: 'event_editions', id }));
-    const fields: string[] = [];
+    const next: Edition = { ...edition, updatedAt: new Date().toISOString() };
+    const fields: Array<'city' | 'region' | 'country'> = [];
     for (const f of ['city', 'region', 'country'] as const) {
       const value = leader.location[f];
       if (!value || clean(edition[f])) continue;
-      const r = await inferEditionField(store, { edition, field: f, value, reason, rule: VENUE_INFER_RULE, inputs, actor });
-      if (r.ok) fields.push(f);
+      next[f] = value;
+      fields.push(f);
     }
-    if (fields.length) out.inferred.push({ editionId: c.editionId, fields });
+    if (!fields.length) continue;
+    const label = [leader.location.city, leader.location.region, leader.location.country].filter(Boolean).join(', ');
+    const w = await writeEdition(store, {
+      edition: next,
+      before: edition,
+      actor,
+      reason: `Venue fill: most shared editions at ${c.venue} are in ${label} (${leader.count} of ${leader.total})`,
+    });
+    if (w.changed) out.inferred.push({ editionId: c.editionId, fields });
   }
   return out;
 }

@@ -47,7 +47,7 @@ These rules change, so AGENTS.md and ARCHITECTURE.md change first, in the same P
 - An act is `verified` when at least one trusted source has it for the same edition: a ticket email, a promoter or lineup page the app fetched, or an API that has the name and date (MusicBrainz, setlist.fm id only). Two independent fetched sources agreeing also verify it, and the act shows "2 sources".
 - A `your entry` tick is `candidate`. Two different members ticking the same act verify it (Charlie 2026-11-27, `docs/specs/series-sync.md` Rule 1c, actor `system:member-verify`, undoable). One member's ticks alone never do.
 - An edition is `verified` in code when name, act, location, venue and date are all filled and every fact comes from a verified source. A provisional edition with a missing field stays provisional.
-- A location filled by the venue fill (`system:venue-location`, `docs/specs/venue-location-fill.md`) counts as a location from a verified source (Charlie, 2026-11-24): `locationVerifiedBy` in `src/server/canon/autoVerify.ts`.
+- A location filled by the venue fill (`system:venue-location`, `docs/specs/venue-location-fill.md`) counts as a location from a verified source (Charlie, 2026-11-24): `locationVerifiedBy` in `src/server/canon/autoVerify.ts`. So does the venue's clearly leading place (`system:venue-infer`, Charlie 2026-11-28, `docs/specs/verify-by-default.md`).
 - Auto-verify never overwrites a value the owner typed. It fills empty fields and changes status only.
 - No demotion. A later disagreeing source adds a candidate note for the owner to review.
 
@@ -57,7 +57,7 @@ These rules change, so AGENTS.md and ARCHITECTURE.md change first, in the same P
 - Counted, two distinct ones must agree: a page found by web search, a Wayback Machine copy.
 - Never counts: a setlist.fm ID, a member's tick, the edition's own name, an act the lookup flagged as low evidence.
 - The lookup's start date must equal the edition's start date.
-- Edition facts count as verified when the newest change that set them came from the owner, a confirmed lookup (`system:learning`), a canonical ingest, or a ticket email import (`system:canon-backfill`), or, for the location, the venue fill. Undone changes do not count. A member's own entry and stage 1 research do not count.
+- Edition facts count as verified when the newest change that set them came from the owner (`owner` or any `owner:<id>` writer, such as the tour import), a confirmed lookup (`system:learning`), a canonical ingest, or a ticket email import (`system:canon-backfill`), or, for the location, the venue fill. Undone changes do not count. A member's own entry and stage 1 research do not count. A cron pass (`recheckProvisionalEditions`, every 10 minutes at minute 6, 5 editions a run, one full cycle a day) re-checks existing provisional editions against these rules.
 
 ## Data and writes
 
