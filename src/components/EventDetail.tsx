@@ -2577,7 +2577,9 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               </button>
             </p>
           )}
-          {event.editionId && edition?.seriesKind === 'tour' && <ChangeNightDate eventId={event.id} onChanged={onChange} />}
+          {event.editionId && edition?.seriesKind === 'tour' && (
+            <ChangeNightDate eventId={event.id} night={`${edition.name}${edition.startDate ? ` · ${edition.startDate}` : ''}`} onChanged={onChange} />
+          )}
           {!edition && event.editionId && canManageEdition && (
             <p className="text-[11px] text-text-muted">
               <a
@@ -2745,17 +2747,17 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
 };
 
 // A linked tour night: change the date you were there. Saves on your own event; the owner is told if the date is not on the tour.
-function ChangeNightDate({ eventId, onChanged }: { eventId: string; onChanged: (e: LoggedEvent) => void }) {
+function ChangeNightDate({ eventId, night, onChanged }: { eventId: string; night: string; onChanged: (e: LoggedEvent) => void }) {
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const save = async () => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr('Use a date like 2026-10-04.');
+  const [others, setOthers] = useState<{ editionId: string; name: string; startDate: string; venue: string | null }[] | null>(null);
+  const change = async (body: { date?: string; editionId?: string }) => {
     setBusy(true);
     setErr(null);
     try {
-      onChanged(await eventsApi.changeDate(eventId, { date }));
+      onChanged(await eventsApi.changeDate(eventId, body));
       setOpen(false);
       setDate('');
     } catch (e) {
@@ -2764,14 +2766,47 @@ function ChangeNightDate({ eventId, onChanged }: { eventId: string; onChanged: (
       setBusy(false);
     }
   };
+  const save = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return setErr('Use a date like 2026-10-04.');
+    await change({ date });
+  };
+  const openChooser = async () => {
+    setOpen(true);
+    if (others === null) {
+      try {
+        setOthers(await eventsApi.tourNights(eventId));
+      } catch {
+        setOthers([]);
+      }
+    }
+  };
   return (
     <span className="block text-[11px] text-text-muted">
       {!open ? (
-        <button type="button" onClick={() => setOpen(true)} className="text-accent hover:underline">
-          Change date
-        </button>
+        <>
+          Linked: {night} ·{' '}
+          <button type="button" onClick={() => void openChooser()} className="text-accent hover:underline">
+            Change date
+          </button>
+        </>
       ) : (
         <>
+          {others && others.length > 0 && (
+            <span className="mb-1 block">
+              Different date:{' '}
+              {others.map((n) => (
+                <button
+                  key={n.editionId}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void change({ editionId: n.editionId })}
+                  className="mr-2 text-accent hover:underline disabled:opacity-50"
+                >
+                  {n.startDate}
+                </button>
+              ))}
+            </span>
+          )}
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="The date you were there" className="mr-2 rounded border border-line px-1 py-0.5" />
           <button type="button" disabled={busy} onClick={() => void save()} className="text-accent hover:underline disabled:opacity-50">
             {busy ? 'Saving…' : 'Save date'}
