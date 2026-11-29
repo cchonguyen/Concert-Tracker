@@ -5,7 +5,14 @@ import type { CanonicalEditionSummary } from '../server/entities/canonicalManage
 import { ledgerBadges, tourLedgerYears } from './tourLedgerRows';
 
 // The nights of a tour, by year. Date and venue edit inline; each save goes through the shared edition write, so it is logged and undoable.
-export const TourLedger: React.FC<{ seriesSlug: string; editions: CanonicalEditionSummary[]; onChanged: () => void }> = ({ seriesSlug, editions, onChanged }) => {
+// editionHref and onOpenEdition open a night's full edition (facts, lineup, merge), as any other series row does.
+export const TourLedger: React.FC<{
+  seriesSlug: string;
+  editions: CanonicalEditionSummary[];
+  onChanged: () => void;
+  editionHref: (id: string) => string;
+  onOpenEdition: (ev: React.MouseEvent<HTMLAnchorElement>, url: string) => void;
+}> = ({ seriesSlug, editions, onChanged, editionHref, onOpenEdition }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<TourLinkRow[]>([]);
   const [linkingId, setLinkingId] = useState<string | null>(null);
@@ -161,9 +168,12 @@ export const TourLedger: React.FC<{ seriesSlug: string; editions: CanonicalEditi
                           {b}
                         </span>
                       ))}
-                      <button type="button" onClick={() => start(e)} className="ml-auto text-xs text-accent hover:underline">
-                        Edit
+                      <button type="button" onClick={() => start(e)} className="ml-auto text-xs text-text-muted hover:underline">
+                        Quick edit
                       </button>
+                      <a href={editionHref(e.id)} onClick={(ev) => onOpenEdition(ev, editionHref(e.id))} className="text-xs text-accent hover:underline">
+                        Edit
+                      </a>
                     </div>
                   )}
                 </li>
