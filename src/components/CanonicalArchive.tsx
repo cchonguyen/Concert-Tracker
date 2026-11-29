@@ -846,6 +846,15 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
   );
 };
 
+// Opens an edition from a series row in place (back returns to the series); a modified click opens a new tab.
+function openEditionLink(ev: React.MouseEvent<HTMLAnchorElement>, url: string) {
+  if (isModifiedClick(ev)) return;
+  ev.preventDefault();
+  window.history.pushState({ fromManageList: true }, '', url);
+  rememberManageSearch(new URL(url, window.location.origin).search);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
 const SeriesDetail: React.FC<{
   slug: string;
   allSeries: SeriesSummary[];
@@ -1254,7 +1263,13 @@ const SeriesDetail: React.FC<{
         {editions.length === 0 ? (
           <p className="text-sm text-text-muted">No editions attached to this series yet.</p>
         ) : series.kind === 'tour' ? (
-          <TourLedger seriesSlug={slug} editions={editions} onChanged={() => void loadDetail()} />
+          <TourLedger
+            seriesSlug={slug}
+            editions={editions}
+            onChanged={() => void loadDetail()}
+            editionHref={editionUrl}
+            onOpenEdition={openEditionLink}
+          />
         ) : (
           <Ledger>
             {editions.map((e) => {
@@ -1266,13 +1281,7 @@ const SeriesDetail: React.FC<{
                 <Ledger.Row key={e.id} edge="none" className="row-hover hover:border-l-4">
                   <a
                     href={url}
-                    onClick={(ev) => {
-                      if (isModifiedClick(ev)) return;
-                      ev.preventDefault();
-                      window.history.pushState({ fromManageList: true }, '', url);
-                      rememberManageSearch(new URL(url, window.location.origin).search);
-                      window.dispatchEvent(new PopStateEvent('popstate'));
-                    }}
+                    onClick={(ev) => openEditionLink(ev, url)}
                     className="flex w-full flex-wrap items-baseline gap-x-3 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                   >
                     <span className="font-medium text-text">{e.name}</span>
