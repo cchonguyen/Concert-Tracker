@@ -74,7 +74,13 @@ export type TourRow = {
   notes: string;
   setModifiers: string[];
   needsLocationReview: boolean;
+  // Festival upload only: "Weekend 2" in leg_name. Nothing else in leg_name is read.
+  weekend?: number;
 };
+
+// A tour upload (one row per night) or a festival upload (one row per edition or weekend,
+// docs/specs/festival-import-v1.md). Same columns; a festival file may say festival_name and may leave out stop_type.
+export type ImportKind = 'tour' | 'festival';
 
 export type TourRowError = { line: number; reason: string };
 
@@ -104,12 +110,15 @@ export function readIsoDate(text: string): string | null {
   return text;
 }
 
-export function parseTourCsv(text: string, expectedTourName?: string): ParsedTour {
+export function parseTourCsv(text: string, expectedTourName?: string, kind: ImportKind = 'tour'): ParsedTour {
   const table = parseCsv(text).filter((cells) => cells.some((c) => c.trim() !== ''));
   if (table.length === 0) throw new Error('The file is empty.');
 
-  const header = table[0].map((h) => h.trim().toLowerCase());
-  const missing = BASE_COLUMNS.filter((c) => !header.includes(c));
+  const festival = kind === 'festival';
+  const header = table[0]
+    .map((h) => h.trim().toLowerCase())
+    .map((h) => (festival && h === 'festival_name' ? 'tour_name' : h));
+  const missing = BASE_COLUMNS.filter((c) => !header.includes(c) && !(festival && c === 'stop_type'));
   if (missing.length > 0) throw new Error(`Missing columns: ${missing.join(', ')}.`);
   const known: readonly string[] = [...BASE_COLUMNS, ...OPTIONAL_COLUMNS];
   const unknown = header.filter((h) => !known.includes(h));
@@ -136,11 +145,12 @@ export function parseTourCsv(text: string, expectedTourName?: string): ParsedTou
 
     const tourName = get('tour_name');
     if (expectedTourName !== undefined && tourName !== expectedTourName) {
-      fail(`tour_name "${tourName}" does not match the series picked for this upload.`);
+      fail(`${festival ? 'festival_name' : 'tour_name'} "${tourName}" does not match the series picked for this upload.`);
       continue;
     }
 
-    const stopRaw = get('stop_type');
+    // A festival row is one edition, so stop_type is ignored there.
+    const stopRaw = festival ? 'festival_slot' : get('stop_type');
     if (!(STOP_TYPES as readonly string[]).includes(stopRaw)) {
       fail(`stop_type "${stopRaw}" is not one of ${STOP_TYPES.join(', ')}.`);
       continue;
@@ -168,7 +178,7 @@ export function parseTourCsv(text: string, expectedTourName?: string): ParsedTou
     let venue = get('venue');
     if (columns.hasEventName) {
       eventName = get('event_name') || null;
-    } else if (stopType === 'festival_slot') {
+    } else if (stopType === 'festival_slot' && !festival) {
       eventName = venue || null;
       venue = '';
     }
@@ -237,6 +247,7 @@ export function parseTourCsv(text: string, expectedTourName?: string): ParsedTou
       notes: notesParts.join('; '),
       setModifiers,
       needsLocationReview: city === '',
+      ...(festival && /^weekend\s*\d+$/i.test(get('leg_name')) ? { weekend: Number(/\d+/.exec(get('leg_name'))![0]) } : {}),
     });
   }
 
