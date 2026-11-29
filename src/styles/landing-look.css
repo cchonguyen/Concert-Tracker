@@ -70,8 +70,11 @@
   inset: 0;
   background: var(--la-accent);
   opacity: var(--la-backdrop-opacity);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 1200' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004' numOctaves='2' seed='7'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 1 0 1 0 1 0 1 0 1 0 1 0'/%3E%3C/feComponentTransfer%3E%3CfeMorphology operator='erode' radius='1'/%3E%3C/filter%3E%3Crect width='1200' height='1200' filter='url(%23t)'/%3E%3C/svg%3E") center / cover no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 1200' preserveAspectRatio='xMidYMid slice'%3E%3Cfilter id='t'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004' numOctaves='2' seed='7'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='discrete' tableValues='0 1 0 1 0 1 0 1 0 1 0 1 0'/%3E%3C/feComponentTransfer%3E%3CfeMorphology operator='erode' radius='1'/%3E%3C/filter%3E%3Crect width='1200' height='1200' filter='url(%23t)'/%3E%3C/svg%3E") center / cover no-repeat;
+  /* A ready-drawn image of the contour lines (public/backdrop-contour.webp, drawn once from the landing page's
+     turbulence filter). Never a live SVG filter here: Firefox re-runs the filter on every frame of the drift,
+     and its memory swings by gigabytes until the tab crashes. */
+  -webkit-mask: url("/backdrop-contour.webp") center / cover no-repeat;
+  mask: url("/backdrop-contour.webp") center / cover no-repeat;
   animation: la-drift 50s ease-in-out infinite alternate;
   will-change: transform;
 }
