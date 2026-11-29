@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ledgerBadges, tourLedgerYears } from '../src/components/tourLedgerRows.ts';
+import { ledgerBadges, ledgerLegs, linkBadges, tourLedgerYears } from '../src/components/tourLedgerRows.ts';
 import type { CanonicalEditionSummary } from '../src/server/entities/canonicalManage.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import { isMissingNightPayload, missingNightEdition, missingNightUpdate } from '../src/server/tours/missingNight.ts';
@@ -181,4 +181,22 @@ test('a correction to a date off the tour links the show to a new provisional ni
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('nights group by the leg their tour link names, and nights with no leg come last', () => {
+  const rows = [night({ id: 'a' }), night({ id: 'b' }), night({ id: 'c' })];
+  const legs = ledgerLegs(rows, new Map([['a', { leg_name: 'North America' }], ['c', { leg_name: 'North America' }], ['b', { leg_name: null }]]));
+  assert.deepEqual(legs.map((l) => [l.leg, l.rows.map((r) => r.id)]), [['North America', ['a', 'c']], [null, ['b']]]);
+});
+
+test('link badges: status as the file said, a link reused at another venue, and the latest import', () => {
+  const link = (over: Record<string, unknown>) => ({ edition_id: null, status: 'scheduled', source_url: null, import_batch_id: null, created_at: '2026-11-01', ...over }) as never;
+  const links = [
+    link({ edition_id: 'a', status: 'postponed', source_url: 'https://ra.co/events/1', import_batch_id: 'b1', created_at: '2026-11-01' }),
+    link({ edition_id: 'b', source_url: 'https://ra.co/events/1', import_batch_id: 'b2', created_at: '2026-11-28' }),
+  ];
+  const venues = new Map([['a', 'Shrine'], ['b', 'Red Rocks']]);
+  assert.deepEqual(linkBadges({ id: 'a', venue: 'Shrine' }, links, (id) => venues.get(id)), ['Postponed', 'Recycled link']);
+  assert.deepEqual(linkBadges({ id: 'b', venue: 'Red Rocks' }, links, (id) => venues.get(id)), ['Recycled link', 'New from import']);
+  assert.deepEqual(linkBadges({ id: 'z', venue: null }, links, () => null), [], 'a night with no link shows no link badge');
 });

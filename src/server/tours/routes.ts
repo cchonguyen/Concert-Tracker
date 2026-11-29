@@ -196,7 +196,9 @@ export function tourRouter(store: LineupStore): Router {
     try {
       const series = typeof req.query.series === 'string' ? req.query.series : '';
       if (!/^[a-z0-9-]{1,120}$/.test(series)) return res.status(400).json({ error: 'Name the tour series.' });
-      const links = (await store.listTourLinks(series)).filter((l) => !l.edition_id);
+      // ?all=1 lists every link (the ledger's legs, status and badges); otherwise only open placeholders.
+      const all = (await store.listTourLinks(series));
+      const links = req.query.all === '1' ? all : all.filter((l) => !l.edition_id);
       res.json({ links });
     } catch (err) {
       fail(res, err);

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { canonicalApi, suggestEditions, tourImportApi, type EditionSuggestion } from '../services/lineupApi';
 import type { TourLinkRow } from '../server/tours/types';
 import type { CanonicalEditionSummary } from '../server/entities/canonicalManage';
-import { ledgerBadges, tourLedgerYears } from './tourLedgerRows';
+import { ledgerBadges, ledgerLegs, linkBadges, tourLedgerYears } from './tourLedgerRows';
 
 // The nights of a tour, by year. Date and venue edit inline; each save goes through the shared edition write, so it is logged and undoable.
 // editionHref and onOpenEdition open a night's full edition (facts, lineup, merge), as any other series row does.
@@ -15,12 +15,24 @@ export const TourLedger: React.FC<{
 }> = ({ seriesSlug, editions, onChanged, editionHref, onOpenEdition }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [placeholders, setPlaceholders] = useState<TourLinkRow[]>([]);
+  const [links, setLinks] = useState<TourLinkRow[]>([]);
   const [linkingId, setLinkingId] = useState<string | null>(null);
   const [festivalQuery, setFestivalQuery] = useState('');
   const [festivals, setFestivals] = useState<EditionSuggestion[]>([]);
 
   const loadPlaceholders = () =>
-    tourImportApi.links(seriesSlug).then(setPlaceholders, () => setPlaceholders([]));
+    tourImportApi.links(seriesSlug, { all: true }).then(
+      (all) => {
+        setLinks(all);
+        setPlaceholders(all.filter((l) => !l.edition_id));
+      },
+      () => {
+        setLinks([]);
+        setPlaceholders([]);
+      },
+    );
+  const linkByEdition = new Map(links.filter((l) => l.edition_id).map((l) => [l.edition_id as string, l] as const));
+  const venueById = new Map(editions.map((e) => [e.id, e.venue] as const));
   useEffect(() => {
     void loadPlaceholders();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,12 +149,15 @@ export const TourLedger: React.FC<{
           </ul>
         </section>
       )}
-      {tourLedgerYears(editions).map(({ year, rows }) => (
+      {tourLedgerYears(editions).map(({ year, rows: yearRows }) => (
         <section key={year} className="space-y-1">
           <h5 className="font-mono text-xs uppercase tabular-nums text-text-muted">{year}</h5>
+          {ledgerLegs(yearRows, linkByEdition).map(({ leg, rows }) => (
+          <div key={leg ?? '—'} className="space-y-1">
+          {leg && <h6 className="pt-1 text-xs font-medium text-text-muted">{leg}</h6>}
           <ul className="divide-y divide-line">
             {rows.map((e) => {
-              const badges = ledgerBadges(e);
+              const badges = [...ledgerBadges(e), ...linkBadges(e, links, (id) => venueById.get(id))];
               const editing = editingId === e.id;
               return (
                 <li key={e.id} className="py-2 text-sm">
@@ -180,6 +195,8 @@ export const TourLedger: React.FC<{
               );
             })}
           </ul>
+          </div>
+          ))}
         </section>
       ))}
       {error && <p className="text-sm text-danger">{error}</p>}
