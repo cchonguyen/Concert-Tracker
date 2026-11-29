@@ -7,7 +7,7 @@ import { geminiReader, type ReaderInference } from './detailsGemini';
 import { cityPoint, citySuggestions, placeGuess } from './place';
 import { applyLinkedPatch, editionPlaceValue, ensureCaptured, recordOverrides, resolveEvent, resolveEvents, unlinkEvent } from './inherit';
 import { applyPatch, clashfinderChoices, EventPatch, lineupSummary, newEvent, newEventFromEdition, sortEvents, withTypedArtist, startBulkLookups, startLineupLookup } from './service';
-import { enterTourOutcome, placeKey } from '../tours/match';
+import { enterTourOutcome, placeKey, splitArtistAndPlace } from '../tours/match';
 import { tourStopChoices, typedArtistKey } from '../lineup/routes';
 import { DetailCandidate, EVENT_FIELDS, EventField, LineupSummary, LoggedEvent } from './types';
 import { isVerifiedStatus } from '../lineup/store/types';
@@ -181,7 +181,7 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
             details: {
               status: 'candidates',
               candidates,
-              notes: [`${tourStops.length} nights match; pick yours, or enter your own date.`],
+              notes: [tourNightsNote(tourStops.length, null, null, 'Pick yours, or enter your own date.', draft.input)],
             },
           });
           return res.status(201).json({ event });
@@ -478,6 +478,26 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
   // Change date (docs/specs/tour-ingestion-v1.md, Feature 2): unlink, never link the same night again on its own,
   // then link to the other night you pick, or save the date you were there. A date that is not on the tour adds one
   // owner review row (kind tour_stop) with no member id. An identical open row is not added twice.
+  // The tour's other nights at the same place in the same year, for "Different date" on a linked tour night.
+  // Shared editions only (names, dates, venues); nothing personal.
+  router.get('/events/:id/tour-nights', async (req, res) => {
+    try {
+      const event = await load(req.params.id, res);
+      if (!event) return;
+      const night = event.editionId ? await deps.store.getEdition(event.editionId) : null;
+      if (!night || night.seriesKind !== 'tour' || !night.seriesSlug) return res.json({ nights: [] });
+      const place = placeKey(night.venue ?? '');
+      const headers = await deps.store.listEditionHeaders({ seriesSlug: night.seriesSlug, year: night.year, limit: 500 });
+      const nights = headers
+        .filter((h) => h.id !== night.id && h.status !== 'draft' && h.startDate && (!place || placeKey(h.venue ?? '') === place))
+        .sort((a, b) => (a.startDate ?? '').localeCompare(b.startDate ?? ''))
+        .map((h) => ({ editionId: h.id, name: h.name, startDate: h.startDate!, venue: h.venue ?? null }));
+      res.json({ nights });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
   router.post('/events/:id/change-date', async (req, res) => {
     try {
       const event = await load(req.params.id, res);
@@ -506,7 +526,7 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
         if (stops.length === 1) targetId = stops[0].editionId;
         if (stops.length > 1) {
           const candidates = await tourCandidates(stops.map((s) => s.editionId));
-          const saved = await saveEvent({ ...base, startDate: date, details: { ...base.details, status: 'candidates', candidates, notes: [`${stops.length} nights match; pick yours.`] } });
+          const saved = await saveEvent({ ...base, startDate: date, details: { ...base.details, status: 'candidates', candidates, notes: [tourNightsNote(stops.length, rejected.subjectKey ? (rejected.performances.find((p) => p.artistKey === rejected.subjectKey)?.name ?? null) : null, rejected.venue ?? null, 'Pick yours.')] } });
           return res.json({ event: saved });
         }
         if (stops.length === 0) {
@@ -839,4 +859,21 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
   });
 
   return router;
+}
+
+// "3 nights for Max Styler at Shrine Expo Hall. Pick yours." The artist and place come from the night left behind,
+// or from what was typed ("Max Styler at Shrine"); without either it says "3 nights match".
+export function tourNightsNote(count: number, artist: string | null, venue: string | null, ask: string, typed?: string): string {
+  let who = artist;
+  let where = venue;
+  if ((!who || !where) && typed) {
+    const parsed = parseEventInput(typed);
+    const split = parsed.venue ? { artist: parsed.name, place: parsed.venue } : splitArtistAndPlace(parsed.name);
+    if (split) {
+      who = who ?? split.artist;
+      where = where ?? split.place;
+    }
+  }
+  const lead = who && where ? `${count} nights for ${who} at ${where}.` : `${count} nights match.`;
+  return `${lead} ${ask}`;
 }

@@ -134,3 +134,25 @@ test('a show linked to a tour night credits only the typed artist, as the night 
   assert.deepEqual(withTypedArtist(event, night, 'someone else').seen, [], 'an artist not on the night adds nothing');
   assert.deepEqual(withTypedArtist(event, night, null).seen, []);
 });
+
+test('choices say how many nights for which artist at which place', async () => {
+  const { tourNightsNote } = await import('../src/server/events/routes.ts');
+  assert.equal(tourNightsNote(3, 'Max Styler', 'Shrine Expo Hall', 'Pick yours.'), '3 nights for Max Styler at Shrine Expo Hall. Pick yours.');
+  assert.equal(tourNightsNote(2, null, null, 'Pick yours.', 'Max Styler at Shrine 2026'), '2 nights for Max Styler at Shrine. Pick yours.');
+  assert.equal(tourNightsNote(2, null, null, 'Pick yours.'), '2 nights match. Pick yours.');
+});
+
+test('removing an opener from the tour night never changes what the person saw', async () => {
+  const { withTypedArtist, newEventFromEdition } = await import('../src/server/events/service.ts');
+  const { resolveEvent } = await import('../src/server/events/inherit.ts');
+  const act = (key: string, name: string) => ({ artistKey: key, name, days: [], stages: [], status: 'billed', confidence: 1, sources: [] });
+  const night = {
+    id: 'ed-n', key: 'k', seriesSlug: 'max-tour', seriesKind: 'tour', year: 2026, name: 'Max Styler at Shrine Expo Hall',
+    startDate: '2026-10-03', venue: 'Shrine Expo Hall', status: 'verified', updatedAt: '2026-11-01T00:00:00.000Z',
+    performances: [act('max styler', 'Max Styler'), act('mesto', 'Mesto')],
+  } as unknown as Edition;
+  const event = withTypedArtist(newEventFromEdition('max styler at shrine 2026-10-03', night, new Date('2026-11-29T00:00:00Z')), night, 'max styler');
+  const ticked = { ...event, seen: [...event.seen, { key: 'mesto', name: 'Mesto', from: 'you' as const }] };
+  const withoutOpener = { ...night, performances: [act('max styler', 'Max Styler')] } as unknown as Edition;
+  assert.deepEqual(resolveEvent(ticked, withoutOpener).seen.map((s) => s.key), ['max styler', 'mesto']);
+});

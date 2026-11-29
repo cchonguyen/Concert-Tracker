@@ -242,6 +242,11 @@ export const eventsApi = {
   // Detach from the shared edition (undoes an automatic link: docs/specs/series-sync.md).
   unlink: (id: string) => request<{ event: LoggedEvent }>(`/api/events/${encodeURIComponent(id)}/unlink`, post()).then((r) => r.event),
   // Change date: a date (saved on your event, and reviewed by the owner if it is not on the tour) or the other night.
+  // The tour's other nights at the same place and year ("Different date").
+  tourNights: (id: string) =>
+    request<{ nights: { editionId: string; name: string; startDate: string; venue: string | null }[] }>(
+      `/api/events/${encodeURIComponent(id)}/tour-nights`,
+    ).then((r) => r.nights),
   changeDate: (id: string, body: { date?: string; editionId?: string }) =>
     request<{ event: LoggedEvent }>(`/api/events/${encodeURIComponent(id)}/change-date`, post(body)).then((r) => r.event),
   pick: (id: string, candidateId?: string, fields?: EventField[]) =>
