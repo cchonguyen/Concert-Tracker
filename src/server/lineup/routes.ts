@@ -21,20 +21,29 @@ import { artistKeyOf } from '../tours/dryRun';
 
 // Tour stops for the capture bar (docs/specs/tour-ingestion-v1.md, Feature 2). Choices only: nothing links here.
 // tourStops: the typed date (or year). nearbyTourStops: one day either side, offered only when the exact date finds none.
+// The artist a capture line names ("Max Styler at Shrine Oct 3" gives max styler), when it is a known artist.
+// Read in code from what was typed, never guessed.
+export async function typedArtistKey(store: LineupStore, typed: string): Promise<string | null> {
+  const parsed = parseEventInput(typed);
+  const split = parsed.venue ? { artist: parsed.name, place: parsed.venue } : splitArtistAndPlace(parsed.name);
+  if (!split) return null;
+  const [artists, aliases] = await Promise.all([store.listArtists(), store.getAliases()]);
+  return artistKeyOf(split.artist, {
+    artists: artists.map((a) => ({ key: a.key, name: a.name })),
+    artistAliases: new Map(Object.entries(aliases)),
+  });
+}
+
 export async function tourStopChoices(
   store: LineupStore,
   typed: string,
   excludeIds: string[],
-): Promise<{ tourStops: TourStopCandidate[]; nearbyTourStops: TourStopCandidate[] }> {
+): Promise<{ tourStops: TourStopCandidate[]; nearbyTourStops: TourStopCandidate[]; artistKey?: string }> {
   const none = { tourStops: [], nearbyTourStops: [] };
   const parsed = parseEventInput(typed);
   const split = parsed.venue ? { artist: parsed.name, place: parsed.venue } : splitArtistAndPlace(parsed.name);
   if (!split || (!parsed.startDate && !parsed.year)) return none;
-  const [artists, aliases] = await Promise.all([store.listArtists(), store.getAliases()]);
-  const artistKey = artistKeyOf(split.artist, {
-    artists: artists.map((a) => ({ key: a.key, name: a.name })),
-    artistAliases: new Map(Object.entries(aliases)),
-  });
+  const artistKey = await typedArtistKey(store, typed);
   if (!artistKey) return none;
   const base = {
     artistKeys: [artistKey],
@@ -49,7 +58,7 @@ export async function tourStopChoices(
     const seen = new Set<string>();
     nearbyTourStops = days.flat().filter((c) => (seen.has(c.editionId) ? false : (seen.add(c.editionId), true)));
   }
-  return { tourStops, nearbyTourStops };
+  return { tourStops, nearbyTourStops, artistKey };
 }
 
 // Older log entries were written before redaction existed.
