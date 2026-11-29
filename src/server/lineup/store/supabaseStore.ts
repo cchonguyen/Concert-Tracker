@@ -86,6 +86,11 @@ function mapInferenceVote(r: any): InferenceVote {
   return { id: r.id, inferenceId: r.inference_id, memberId: r.member_id, createdAt: r.created_at };
 }
 
+// Names migration 0065 only when the database says a tour table or function is missing, so other errors read as themselves.
+function tourMigrationHint(message: string): string {
+  return /does not exist|could not find the function|schema cache/i.test(message) ? ' (apply 0065_tour_ingestion.sql)' : '';
+}
+
 export class SupabaseLineupStore implements LineupStore {
   readonly kind = 'supabase' as const;
 
@@ -2180,7 +2185,7 @@ export class SupabaseLineupStore implements LineupStore {
   // One transaction: tour_commit (migration 0065) writes the batch, links, artists and change rows together.
   async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
     const { data, error } = await this.db.rpc('tour_commit', { p_batch: batch });
-    if (error) throw new Error(`commitTourBatch (apply 0065_tour_ingestion.sql): ${error.message}`);
+    if (error) throw new Error(`commitTourBatch${tourMigrationHint(error.message)}: ${error.message}`);
     const r = (data ?? {}) as { links?: number; artists?: number; changes?: number };
     return { links: r.links ?? 0, artists: r.artists ?? 0, changes: r.changes ?? 0 };
   }
@@ -2188,7 +2193,7 @@ export class SupabaseLineupStore implements LineupStore {
   async listTourLinks(seriesSlug: string): Promise<TourLinkRow[]> {
     return this.check(
       await this.db.from('tour_edition_links').select('*').eq('series_slug', seriesSlug),
-      'listTourLinks (apply 0065_tour_ingestion.sql)',
+      'listTourLinks',
     ) as TourLinkRow[];
   }
 
@@ -2201,7 +2206,7 @@ export class SupabaseLineupStore implements LineupStore {
         .eq('id', linkId)
         .is('edition_id', null)
         .select('*'),
-      'linkTourPlaceholder (apply 0065_tour_ingestion.sql)',
+      'linkTourPlaceholder',
     ) as TourLinkRow[];
     if (!rows.length) throw new EditionOccurrenceConflictError('That night is not an open placeholder.');
     return rows[0];
@@ -2219,7 +2224,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_exclude: q.exclude,
       p_limit: q.limit,
     });
-    if (error) throw new Error(`tourSuggest (apply 0065_tour_ingestion.sql): ${error.message}`);
+    if (error) throw new Error(`tourSuggest${tourMigrationHint(error.message)}: ${error.message}`);
     return ((data ?? []) as any[]).map((r) => ({
       editionId: r.edition_id,
       name: r.name,
@@ -2238,7 +2243,7 @@ export class SupabaseLineupStore implements LineupStore {
   async listSeriesArtists(seriesSlug: string): Promise<SeriesArtistRow[]> {
     return this.check(
       await this.db.from('series_artists').select('*').eq('series_slug', seriesSlug),
-      'listSeriesArtists (apply 0065_tour_ingestion.sql)',
+      'listSeriesArtists',
     ) as SeriesArtistRow[];
   }
 

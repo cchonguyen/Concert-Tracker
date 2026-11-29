@@ -7,6 +7,7 @@ import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
+import { BudgetExhausted, currentBudget } from '../lineup/budget';
 import type { ParsedTour, TourRow } from './csv';
 import { artistKeyOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
@@ -38,12 +39,31 @@ export type CommitInput = {
   decisions: CommitDecisions;
 };
 
+// A Worker request may make 50 calls (src/server/lineup/budget.ts). The final tour_commit call keeps these free,
+// so the links of every row saved in a round are always written with it.
+export const FINAL_COST = 2;
+// A first guess at one writing row (venue, key check, the edition and its change record). The largest row seen
+// in the round replaces it.
+export const ROW_COST_GUESS = 15;
+
+// The Supabase client reports a refused call as an error message, so the store's error carries the text only.
+export function isBudgetError(err: unknown): boolean {
+  return err instanceof BudgetExhausted || (err instanceof Error && /Subrequest budget exhausted/.test(err.message));
+}
+
+function budgetLeft(): number {
+  const b = currentBudget();
+  return b ? b.limit - b.reserve - (b.hold ?? 0) - b.used : Number.POSITIVE_INFINITY;
+}
+
 export type CommitSkip = { line: number; reason: string };
 
 export type CommitSummary = {
   batchId: string;
   seriesSlug: string;
   committedLines: number[];
+  // Rows this round did not reach before the budget ran short. Send them again with the same batchId.
+  pendingLines: number[];
   skipped: CommitSkip[];
   counts: { links: number; artists: number; changes: number; editionsCreated: number; editionsEnriched: number };
 };
@@ -135,181 +155,211 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
     await store.ensureArtists([...created].map(([key, name]) => ({ key, name })));
   }
 
+  const budget = currentBudget();
+  if (budget) budget.hold = (budget.hold ?? 0) + FINAL_COST;
+  const pendingLines: number[] = [];
+  let rowCost = ROW_COST_GUESS;
+  let out = false;
+
   for (const d of dry.rows) {
     if (wanted && !wanted.has(d.line)) continue;
-    if (d.outcome === 'invalid_row') {
-      skipped.push({ line: d.line, reason: d.reason ?? 'invalid row' });
+    // Once the budget is short, the rest of this chunk waits for the next round. A collapsed row whose first row was
+    // saved in this round still goes now (it writes nothing), because its weekend can only join a link made here.
+    const joinsSavedRow = d.outcome === 'collapse_festival_duplicate' && linkByLine.has(d.collapsedIntoLine ?? -1);
+    if (out && !joinsSavedRow) {
+      if (d.outcome !== 'invalid_row') pendingLines.push(d.line);
       continue;
     }
-    const row = rowsByLine.get(d.line);
-    if (!row) {
-      skipped.push({ line: d.line, reason: 'row not found in the file' });
+    const writes = d.outcome === 'enrich_existing_edition' || d.outcome === 'create_edition_and_link';
+    if (writes && budgetLeft() < rowCost) {
+      out = true;
+      pendingLines.push(d.line);
       continue;
     }
-
-    // Resolve which edition this row means, when the owner must choose.
-    let editionId = d.editionId;
-    if (!editionId && d.candidateEditionIds && d.candidateEditionIds.length > 0) {
-      const pick = input.decisions.picks?.[d.line];
-      if (!pick || !d.candidateEditionIds.includes(pick)) {
-        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+    const usedBefore = budget?.used ?? 0;
+    try {
+      if (d.outcome === 'invalid_row') {
+        skipped.push({ line: d.line, reason: d.reason ?? 'invalid row' });
         continue;
       }
-      editionId = pick;
-    }
-
-    const base = {
-      id: randomUUID(),
-      series_slug: seriesSlug,
-      edition_id: null as string | null,
-      stop_type: row.stopType,
-      leg_name: row.legName || null,
-      weekends: d.weekend !== undefined ? [d.weekend] : [],
-      placeholder_date: null as string | null,
-      placeholder_end_date: null as string | null,
-      placeholder_event_name: null as string | null,
-      placeholder_city: null as string | null,
-      placeholder_region: null as string | null,
-      placeholder_country: null as string | null,
-      placeholder_key: null as string | null,
-      status: row.status,
-      source_url: row.sourceUrl || null,
-      notes: row.notes || null,
-      needs_location_review: row.needsLocationReview,
-      import_batch_id: batchId,
-      created_at: now,
-    };
-
-    if (d.outcome === 'create_festival_placeholder') {
-      links.push({
-        ...base,
-        placeholder_date: row.date,
-        placeholder_end_date: row.endDate,
-        placeholder_event_name: row.eventName,
-        placeholder_city: row.city || null,
-        placeholder_region: row.region || null,
-        placeholder_country: row.country || null,
-        placeholder_key: d.placeholderKey ?? null,
-      });
-      linkByLine.set(d.line, links[links.length - 1]);
-      committedLines.push(d.line);
-      continue;
-    }
-
-    if (d.outcome === 'collapse_festival_duplicate') {
-      // Same night as an earlier row in this file: its weekend joins that link. No second link.
-      const first = linkByLine.get(d.collapsedIntoLine ?? -1);
-      if (first && d.weekend !== undefined && !first.weekends.includes(d.weekend)) {
-        first.weekends = [...first.weekends, d.weekend].sort((a, b) => a - b);
-      }
-      committedLines.push(d.line);
-      continue;
-    }
-
-    if (d.outcome === 'link_existing_festival') {
-      if (!editionId) {
-        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+      const row = rowsByLine.get(d.line);
+      if (!row) {
+        skipped.push({ line: d.line, reason: 'row not found in the file' });
         continue;
       }
-      const link = { ...base, edition_id: editionId };
-      links.push(link);
-      linkByLine.set(d.line, link);
-      committedLines.push(d.line);
-      continue;
-    }
 
-    if (d.outcome === 'enrich_existing_edition') {
-      if (!editionId) {
-        skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
-        continue;
-      }
-      const current = await store.getEdition(editionId);
-      if (!current) {
-        skipped.push({ line: d.line, reason: 'The matching edition is gone.' });
-        continue;
-      }
-      let next: Edition = { ...current, updatedAt: now };
-      if (d.seriesChoice) {
-        const move = input.decisions.moves?.[d.line];
-        if (!move) {
-          skipped.push({ line: d.line, reason: 'Choose whether to move this night into the tour or link only.' });
+      // Resolve which edition this row means, when the owner must choose.
+      let editionId = d.editionId;
+      if (!editionId && d.candidateEditionIds && d.candidateEditionIds.length > 0) {
+        const pick = input.decisions.picks?.[d.line];
+        if (!pick || !d.candidateEditionIds.includes(pick)) {
+          skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
           continue;
         }
-        if (move === 'move') next = { ...next, seriesSlug, seriesName: target.name };
+        editionId = pick;
       }
-      // Blank fields only. Owner values are never overwritten.
-      if (!next.venue && row.venue) next.venue = row.venue;
-      if (!next.city && row.city) next.city = row.city;
-      if (!next.region && row.region) next.region = row.region;
-      if (!next.country && row.country) next.country = row.country;
-      // Acts the edition does not have yet are added, marked with the owner's curation source.
-      const have = new Set((next.performances ?? []).map((p) => p.artistKey));
-      const added = actsOf(row, input, created).filter((a) => !have.has(a.artistKey));
-      next = { ...next, performances: [...(next.performances ?? []), ...added] };
-      const w = await writeEdition(store, {
-        edition: next,
-        actor,
-        reason: `Tour import ${batchId}`,
-      });
-      if (w.changed) editionsEnriched++;
-      const link = { ...base, edition_id: editionId };
-      links.push(link);
-      linkByLine.set(d.line, link);
-      committedLines.push(d.line);
-      continue;
-    }
 
-    if (d.outcome === 'create_edition_and_link') {
-      const acts = actsOf(row, input, created);
-      const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
-      const name = row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
-      let venueRow: Awaited<ReturnType<LineupStore['upsertVenue']>> | null = null;
-      if (row.venue) {
-        const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
-        venueRow = venueUpserts.get(vKey) ?? null;
-        if (!venueRow) {
-          venueRow = await store.upsertVenue({
-            name: row.venue,
-            city: row.city || undefined,
-            region: row.region || undefined,
-            country: row.country || undefined,
-          });
-          venueUpserts.set(vKey, venueRow);
-        }
-      }
-      const subjectKey = acts[0]?.artistKey;
-      const id = randomUUID();
-      let key = `${seriesSlug}/${row.date}/${subjectKey ?? 'none'}/${normalizeName(row.venue || 'venue')}`;
-      if (await store.getEditionByKey(key)) key = `${key}-${id.slice(0, 8)}`;
-      const edition: Edition = {
-        id,
-        key,
-        seriesSlug,
-        seriesName: target.name,
-        year: Number(row.date.slice(0, 4)),
-        name,
-        startDate: row.date,
-        ...(row.endDate ? { endDate: row.endDate } : {}),
-        ...(row.venue ? { venue: row.venue } : {}),
-        ...(row.city ? { city: row.city } : {}),
-        ...(row.region ? { region: row.region } : {}),
-        ...(row.country ? { country: row.country } : {}),
-        status: 'provisional', // D1: new editions start provisional
-        ...(venueRow ? { venueId: venueRow.id } : {}),
-        ...(subjectKey ? { subjectKey } : {}),
-        performances: acts,
-        updatedAt: now,
+      const base = {
+        id: randomUUID(),
+        series_slug: seriesSlug,
+        edition_id: null as string | null,
+        stop_type: row.stopType,
+        leg_name: row.legName || null,
+        weekends: d.weekend !== undefined ? [d.weekend] : [],
+        placeholder_date: null as string | null,
+        placeholder_end_date: null as string | null,
+        placeholder_event_name: null as string | null,
+        placeholder_city: null as string | null,
+        placeholder_region: null as string | null,
+        placeholder_country: null as string | null,
+        placeholder_key: null as string | null,
+        status: row.status,
+        source_url: row.sourceUrl || null,
+        notes: row.notes || null,
+        needs_location_review: row.needsLocationReview,
+        import_batch_id: batchId,
+        created_at: now,
       };
-      await writeEdition(store, { edition, actor, reason: `Tour import ${batchId}` });
-      editionsCreated++;
-      const link = { ...base, edition_id: id };
-      links.push(link);
-      linkByLine.set(d.line, link);
-      committedLines.push(d.line);
-      continue;
-    }
 
-    skipped.push({ line: d.line, reason: `Unknown outcome ${d.outcome}` });
+      if (d.outcome === 'create_festival_placeholder') {
+        links.push({
+          ...base,
+          placeholder_date: row.date,
+          placeholder_end_date: row.endDate,
+          placeholder_event_name: row.eventName,
+          placeholder_city: row.city || null,
+          placeholder_region: row.region || null,
+          placeholder_country: row.country || null,
+          placeholder_key: d.placeholderKey ?? null,
+        });
+        linkByLine.set(d.line, links[links.length - 1]);
+        committedLines.push(d.line);
+        continue;
+      }
+
+      if (d.outcome === 'collapse_festival_duplicate') {
+        // Same night as an earlier row in this file: its weekend joins that link. No second link.
+        const first = linkByLine.get(d.collapsedIntoLine ?? -1);
+        if (first && d.weekend !== undefined && !first.weekends.includes(d.weekend)) {
+          first.weekends = [...first.weekends, d.weekend].sort((a, b) => a - b);
+        }
+        committedLines.push(d.line);
+        continue;
+      }
+
+      if (d.outcome === 'link_existing_festival') {
+        if (!editionId) {
+          skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+          continue;
+        }
+        const link = { ...base, edition_id: editionId };
+        links.push(link);
+        linkByLine.set(d.line, link);
+        committedLines.push(d.line);
+        continue;
+      }
+
+      if (d.outcome === 'enrich_existing_edition') {
+        if (!editionId) {
+          skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+          continue;
+        }
+        const current = await store.getEdition(editionId);
+        if (!current) {
+          skipped.push({ line: d.line, reason: 'The matching edition is gone.' });
+          continue;
+        }
+        let next: Edition = { ...current, updatedAt: now };
+        if (d.seriesChoice) {
+          const move = input.decisions.moves?.[d.line];
+          if (!move) {
+            skipped.push({ line: d.line, reason: 'Choose whether to move this night into the tour or link only.' });
+            continue;
+          }
+          if (move === 'move') next = { ...next, seriesSlug, seriesName: target.name };
+        }
+        // Blank fields only. Owner values are never overwritten.
+        if (!next.venue && row.venue) next.venue = row.venue;
+        if (!next.city && row.city) next.city = row.city;
+        if (!next.region && row.region) next.region = row.region;
+        if (!next.country && row.country) next.country = row.country;
+        // Acts the edition does not have yet are added, marked with the owner's curation source.
+        const have = new Set((next.performances ?? []).map((p) => p.artistKey));
+        const added = actsOf(row, input, created).filter((a) => !have.has(a.artistKey));
+        next = { ...next, performances: [...(next.performances ?? []), ...added] };
+        const w = await writeEdition(store, {
+          edition: next,
+          actor,
+          reason: `Tour import ${batchId}`,
+        });
+        if (w.changed) editionsEnriched++;
+        const link = { ...base, edition_id: editionId };
+        links.push(link);
+        linkByLine.set(d.line, link);
+        committedLines.push(d.line);
+        continue;
+      }
+
+      if (d.outcome === 'create_edition_and_link') {
+        const acts = actsOf(row, input, created);
+        const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
+        const name = row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
+        let venueRow: Awaited<ReturnType<LineupStore['upsertVenue']>> | null = null;
+        if (row.venue) {
+          const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
+          venueRow = venueUpserts.get(vKey) ?? null;
+          if (!venueRow) {
+            venueRow = await store.upsertVenue({
+              name: row.venue,
+              city: row.city || undefined,
+              region: row.region || undefined,
+              country: row.country || undefined,
+            });
+            venueUpserts.set(vKey, venueRow);
+          }
+        }
+        const subjectKey = acts[0]?.artistKey;
+        const id = randomUUID();
+        let key = `${seriesSlug}/${row.date}/${subjectKey ?? 'none'}/${normalizeName(row.venue || 'venue')}`;
+        if (await store.getEditionByKey(key)) key = `${key}-${id.slice(0, 8)}`;
+        const edition: Edition = {
+          id,
+          key,
+          seriesSlug,
+          seriesName: target.name,
+          year: Number(row.date.slice(0, 4)),
+          name,
+          startDate: row.date,
+          ...(row.endDate ? { endDate: row.endDate } : {}),
+          ...(row.venue ? { venue: row.venue } : {}),
+          ...(row.city ? { city: row.city } : {}),
+          ...(row.region ? { region: row.region } : {}),
+          ...(row.country ? { country: row.country } : {}),
+          status: 'provisional', // D1: new editions start provisional
+          ...(venueRow ? { venueId: venueRow.id } : {}),
+          ...(subjectKey ? { subjectKey } : {}),
+          performances: acts,
+          updatedAt: now,
+        };
+        await writeEdition(store, { edition, actor, reason: `Tour import ${batchId}` });
+        editionsCreated++;
+        const link = { ...base, edition_id: id };
+        links.push(link);
+        linkByLine.set(d.line, link);
+        committedLines.push(d.line);
+        continue;
+      }
+
+      skipped.push({ line: d.line, reason: `Unknown outcome ${d.outcome}` });
+    } catch (err) {
+      if (!isBudgetError(err)) throw err;
+      // Ran out inside the row: it goes back to pending. A night it already saved is matched again next round.
+      out = true;
+      pendingLines.push(d.line);
+      continue;
+    } finally {
+      if (writes && budget) rowCost = Math.max(rowCost, budget.used - usedBefore);
+    }
   }
 
   // Credits: the owner's primary artists, with the role they chose. Never read from list order.
@@ -364,11 +414,13 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
     });
   }
 
+  if (budget) budget.hold = Math.max(0, (budget.hold ?? 0) - FINAL_COST);
   const counts = await store.commitTourBatch({ batch, links, artists, changes });
   return {
     batchId,
     seriesSlug,
     committedLines,
+    pendingLines,
     skipped,
     counts: { ...counts, editionsCreated, editionsEnriched },
   };
