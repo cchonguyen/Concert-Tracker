@@ -1012,6 +1012,7 @@ const SeriesDetail: React.FC<{
         <div className="flex flex-wrap gap-2">
           {!editing && <Button onClick={() => setEditing(true)}>Edit series</Button>}
           {series.kind === 'tour' && <Button onClick={() => setImporting(true)}>Import a tour</Button>}
+          {series.kind === 'festival' && <Button onClick={() => setImporting(true)}>Import a festival</Button>}
           {mergeTargets.length > 0 && (
             <Button onClick={() => setMerging((v) => !v)}>
               {merging ? 'Cancel merge' : 'Merge into…'}
@@ -1022,6 +1023,7 @@ const SeriesDetail: React.FC<{
 
       {importing && (
         <TourImport
+          kind={series.kind === 'festival' ? 'festival' : 'tour'}
           seriesSlug={series.slug}
           seriesName={series.name}
           onClose={() => setImporting(false)}
