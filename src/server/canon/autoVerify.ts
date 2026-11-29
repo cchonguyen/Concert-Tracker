@@ -82,11 +82,16 @@ export type EditionField = (typeof EDITION_FIELDS)[number];
 // Each field's value and whether a verified source supplied it.
 export type EditionFieldFacts = Partial<Record<EditionField, { value?: string; verified: boolean }>>;
 
-// Actors whose location writes count as a location from a verified source (Charlie, 2026-11-24): the venue fill copies
-// a location already stored on the shared venue records, or splits the edition's own "City, ST" text, in code.
-// Two different members verifying an inferred location (system:member-verify) also counts.
+// Actors whose location writes count as a location from a verified source (Charlie, 2026-11-24, and 2026-11-28 for
+// docs/specs/verify-by-default.md): the venue fill copies a location already stored on the shared venue records, or
+// splits the edition's own "City, ST" text, in code. The venue-infer actor writes a clearly leading place of the
+// venue's editions as a verified location. Two different members verifying an inferred location (system:member-verify) also counts.
 // Kept as literals so this file stays free of imports; the first must equal VENUE_FILL_ACTOR in venueFill.ts (tested).
-export const VERIFIED_LOCATION_ACTORS: ReadonlySet<string> = new Set(['system:venue-location', 'system:member-verify']);
+export const VERIFIED_LOCATION_ACTORS: ReadonlySet<string> = new Set([
+  'system:venue-location',
+  'system:member-verify',
+  'system:venue-infer',
+]);
 
 // True when the edition's location was last written by an actor whose location counts as verified.
 export function locationVerifiedBy(actor: string | undefined | null): boolean {
