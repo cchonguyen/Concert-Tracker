@@ -1,17 +1,19 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { ArrowLeft, GitMerge, Plus, Sparkles, Table2, X } from 'lucide-react';
-import { entitiesApi, collaborationsApi, genresApi, type CollaborationItem, type GenresList, LoggedEvent } from '../services/lineupApi';
+import { entitiesApi, collaborationsApi, genresApi, sharedVenueNamesOnce, type CollaborationItem, type GenresList, LoggedEvent } from '../services/lineupApi';
 import { genresByArtist } from '../services/genres';
 import type { Entity, HistoryEntry, LinkRole } from '../server/entities/types';
 import { whenLabel } from '../services/format';
 import { norm } from '../services/listImport';
 import { normalizeName } from '../server/lineup/text';
 import { Equalizer } from './ui/Equalizer';
+import { SuggestInput } from './SuggestInput';
 import { Ledger } from './ui/Ledger';
 import { Pill } from './ui/Pill';
 import { EventTitle } from './EventTitle';
 import { personParts } from '../services/people';
 import { attrFields } from '../server/entities/attrs';
+import { isSampleMode } from '../services/sampleMode';
 import { categoryGaps, LABELLED, linkedSuggestions } from '../services/dataHealth';
 import { artistGaps, personGenreGroups, personInsights, seriesStreak, spanLabel } from '../services/insights';
 import { wentTo } from '../server/events/attendance';
@@ -91,6 +93,18 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
   onChanged,
 }) => {
   const [name, setName] = useState(entity.kind === 'place' ? String(entity.attrs.city ?? entity.name) : entity.name);
+  // Shared venue names, offered while a venue is renamed (loaded once per page view; none in sample mode).
+  const [venueNames, setVenueNames] = useState<string[]>([]);
+  useEffect(() => {
+    if (entity.kind !== 'venue' || isSampleMode()) return;
+    let live = true;
+    void sharedVenueNamesOnce().then((names) => {
+      if (live) setVenueNames(names);
+    });
+    return () => {
+      live = false;
+    };
+  }, [entity.kind]);
   const [aka, setAka] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<Conflict | null>(null);
@@ -207,7 +221,20 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
             if (renamed) void run('rename', () => entitiesApi.rename(entity.id, name.trim()));
           }}
         >
-          <input className={control} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
+          {entity.kind === 'venue' ? (
+            <div className="min-w-0 flex-1">
+              <SuggestInput
+                className={control}
+                value={name}
+                suggestions={venueNames}
+                aria-label="Name"
+                onChange={(e) => setName(e.target.value)}
+                onPick={(v) => setName(v)}
+              />
+            </div>
+          ) : (
+            <input className={control} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
+          )}
           <button type="submit" disabled={!renamed || Boolean(busy)} className={primary}>
             {busy === 'rename' && <Equalizer size="sm" />} Rename everywhere
           </button>

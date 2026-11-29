@@ -20,6 +20,7 @@ import {
   LookupJob,
   FIELD_SOURCE_LABELS,
   SOURCE_LABELS,
+  sharedVenueNamesOnce,
 } from '../services/lineupApi';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
 import { artistsOf, dateConfirmations, datesBetween, formatsOf, joinFormats, matchNames, pastArtistNames, pastCompanionNames, pastSets, supportOf, weekendLabel, weatherLine, whenLabel } from '../services/format';
@@ -1476,6 +1477,19 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   const others = events.filter((e) => e.id !== event.id);
   const [venueChoices, setVenueChoices] = useState<VenueLocation[]>([]);
   const pastVenues = pastValues(others, 'venue');
+  // Shared venue names first, then the venues in your own log; both are offered while typing.
+  const [sharedVenues, setSharedVenues] = useState<string[]>([]);
+  useEffect(() => {
+    if (isSampleMode()) return;
+    let live = true;
+    void sharedVenueNamesOnce().then((names) => {
+      if (live) setSharedVenues(names);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const venueNames = [...new Set([...sharedVenues, ...pastVenues])];
   // Cities you gave before, as "Las Vegas, NV": picking one brings its state
   // and, when none is stored, its country.
   const { places: pastPlaces, cities: pastCities } = useMemo(() => buildPastPlaces(others), [events, event.id]);
@@ -2092,7 +2106,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
                   source={event.sources.venue}
                   onInferredAct={verifyInferred}
                   inferred={inferred.venue}
-                  suggestions={pastVenues}
+                  suggestions={venueNames}
                   onSave={async (v) => {
                     const venue = text(v);
                     setVenueChoices([]);

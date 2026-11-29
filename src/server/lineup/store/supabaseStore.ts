@@ -2182,6 +2182,11 @@ export class SupabaseLineupStore implements LineupStore {
     return (rows ?? []).map(rowToVenue);
   }
 
+  async listCanonicalVenues(): Promise<CanonicalVenue[]> {
+    const rows = this.check(await this.db.from('canonical_venues').select('*').limit(5000), 'listCanonicalVenues') as any[] | null;
+    return (rows ?? []).map(rowToVenue);
+  }
+
   // One transaction: tour_commit (migration 0065) writes the batch, links, artists and change rows together.
   async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
     const { data, error } = await this.db.rpc('tour_commit', { p_batch: batch });

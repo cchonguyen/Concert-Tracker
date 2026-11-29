@@ -800,6 +800,21 @@ export class UndoConflictError extends Error {
   }
 }
 
+// Shared venue names for the venue boxes (GET /api/canon/venues/suggest): names only, loaded once per page view.
+// A failed load is retried on the next call and gives no suggestions meanwhile.
+let sharedVenueNames: Promise<string[]> | undefined;
+export function sharedVenueNamesOnce(): Promise<string[]> {
+  if (!sharedVenueNames) {
+    sharedVenueNames = request<{ names: string[] }>('/api/canon/venues/suggest')
+      .then((r) => r.names)
+      .catch(() => {
+        sharedVenueNames = undefined;
+        return [] as string[];
+      });
+  }
+  return sharedVenueNames;
+}
+
 // Global Archive (owner only): the shared catalog, not your log.
 export const canonicalApi = {
   // A venue's known location from the shared venue records: one location, the choices, or none.
