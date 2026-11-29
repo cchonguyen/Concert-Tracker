@@ -269,7 +269,8 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           skipped.push({ line: d.line, reason: 'The matching edition is gone.' });
           continue;
         }
-        let next: Edition = { ...current, updatedAt: now };
+        // D1: the owner reviewed this row, so a provisional night becomes verified. Verified stays; a draft is never matched.
+        let next: Edition = { ...current, updatedAt: now, ...(current.status === 'provisional' ? { status: 'verified' as const } : {}) };
         if (d.seriesChoice) {
           const move = input.decisions.moves?.[d.line];
           if (!move) {
@@ -335,7 +336,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           ...(row.city ? { city: row.city } : {}),
           ...(row.region ? { region: row.region } : {}),
           ...(row.country ? { country: row.country } : {}),
-          status: 'provisional', // D1: new editions start provisional
+          status: 'verified', // D1: the owner reviewed the list, so a new night is the owner's word
           ...(venueRow ? { venueId: venueRow.id } : {}),
           ...(subjectKey ? { subjectKey } : {}),
           performances: acts,

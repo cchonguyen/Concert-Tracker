@@ -94,13 +94,13 @@ test('Illenium: 11 nights create 11 editions and 11 links in the tour, and a re-
   assert.equal((await store.listTourLinks('odyssey-at-sphere')).length, 11);
 });
 
-test('every created edition is provisional, carries the curation source, and is in the tour series', async () => {
+test('every created edition is verified, carries the curation source, and is in the tour series', async () => {
   const store = await freshStore();
   await runImport(store, fixture('illenium-odyssey-at-sphere.csv'), { tourName: 'Odyssey at Sphere', seriesSlug: 'odyssey-at-sphere' });
   const headers = await store.listEditionHeaders({ limit: 500 });
   assert.ok(headers.length >= 11);
   for (const h of headers) {
-    assert.equal(h.status, 'provisional');
+    assert.equal(h.status, 'verified');
     assert.equal(h.seriesSlug, 'odyssey-at-sphere');
     const full = await store.getEdition(h.id);
     assert.ok(full);
@@ -165,6 +165,7 @@ test('D4: a night in another series waits for the owner, then moves or links as 
     decisions: { moves: { 2: 'move' } },
   });
   assert.equal((await moved.getEdition('ed-shrine'))?.seriesSlug, 'max-styler-2026-world-tour');
+  assert.equal((await moved.getEdition('ed-shrine'))?.status, 'verified', 'the owner reviewed the row, so the provisional night is verified');
 });
 
 test('a chunk commits only its own lines; the rest waits for the next chunk', async () => {
