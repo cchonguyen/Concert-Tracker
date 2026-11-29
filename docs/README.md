@@ -24,6 +24,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [specs/pasted-set-times.md](specs/pasted-set-times.md) | Built (slices 1 to 4). `AGENTS.md` links its rules here. |
 | [specs/series-sync.md](specs/series-sync.md) | Built (slices 1 to 5: auto-link, contribute back, undo, series health, member ticks). `AGENTS.md` links its rules here. |
 | [specs/venue-location-fill.md](specs/venue-location-fill.md) | Built. `AGENTS.md` links its rules here. |
+| [specs/venue-autocomplete.md](specs/venue-autocomplete.md) | Built. Venue names offered while typing in Event Details and Manage. |
 | [specs/verify-by-default.md](specs/verify-by-default.md) | Built. `AGENTS.md` links its rules here. |
 | [specs/stubsets-rename.md](specs/stubsets-rename.md) | Stages 1 to 3 built 2026-11-28 (logo; names, wording, emails, file names; landing lockup and social card). |
 | [specs/event-fetch-upgrade-prd.md](specs/event-fetch-upgrade-prd.md) | Stages 0 to 4 built. Stage 4b and Stage 5 not started. |

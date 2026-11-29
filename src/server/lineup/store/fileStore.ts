@@ -2239,6 +2239,11 @@ export class FileLineupStore implements LineupStore {
     return ids.map((id) => state.venues?.[id]).filter((v): v is CanonicalVenue => Boolean(v)).map((v) => clone(v));
   }
 
+  async listCanonicalVenues() {
+    const state = await this.load();
+    return Object.values(state.venues ?? {}).map((v) => clone(v));
+  }
+
   async addVenueAlias(venueId: string, aliasNormalized: string, source?: string, externalId?: string) {
     const state = await this.load();
     if (!state.venues?.[venueId]) throw new Error(`addVenueAlias: venue ${venueId} not found`);

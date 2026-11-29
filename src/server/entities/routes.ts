@@ -43,6 +43,7 @@ import { seriesSlugFor } from '../lineup/text';
 import type { Edition, SeriesKind, SeriesRecord, SourceType } from '../lineup/types';
 import { addEditionAct, writeEdition } from '../canon/editions';
 import { venueLocation } from '../canon/venueLocation';
+import { suggestVenueNames } from '../canon/venueSuggest';
 import { applyVenueFill, inferVenuePlaces, planVenueFill } from '../canon/venueFill';
 import { confirmInference, rejectReviewedInference } from '../canon/inferenceReview';
 import { lineupProposalPayload, matchEditionName, offersForEditions, prepareCatalog } from '../canon/nameArtists';
@@ -384,6 +385,17 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     try {
       const name = String(req.query?.name ?? '').slice(0, 200);
       res.json(await venueLocation(store, name));
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Shared venue names for the venue box while typing (venueSuggest.ts): names only, never who logged them.
+  router.get('/canon/venues/suggest', (_req: any, res: Response, next: () => void) =>
+    currentMember() ? next() : res.status(401).json({ error: 'Sign in to see venue names.' }), async (req, res) => {
+    try {
+      const q = String(req.query?.q ?? '').slice(0, 200);
+      res.json({ names: suggestVenueNames(await store.listCanonicalVenues(), q) });
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
