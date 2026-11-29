@@ -378,17 +378,26 @@ export async function dryRunTourImport(
     }
   }
 
-  // Candidates get a readable summary. The act count costs one read per edition, so only the owner's check reads it,
-  // never a commit round.
+  // Candidates get a readable summary. Act counts come from one batched read of every candidate's acts (a read per
+  // edition ran a long file out of its subrequest budget), only in the owner's check, never a commit round. If the
+  // read fails the counts stay blank: the check still answers.
   const headerById = new Map(catalog.editions.map((e) => [e.id, e] as const));
   const actCount = new Map<string, number | null>();
+  const candidateIds = [...new Set(rows.flatMap((r) => r.candidateEditionIds ?? []))];
+  if (!opts?.skipVenueCheck && candidateIds.length > 0) {
+    try {
+      for (const id of candidateIds) actCount.set(id, 0);
+      for (const ref of await catalog.store.listEditionArtistRefs({ editionIds: candidateIds })) {
+        actCount.set(ref.editionId, (actCount.get(ref.editionId) ?? 0) + 1);
+      }
+    } catch {
+      actCount.clear();
+    }
+  }
   for (const r of rows) {
     if (!r.candidateEditionIds?.length) continue;
     const out: CandidateSummary[] = [];
     for (const id of r.candidateEditionIds) {
-      if (!actCount.has(id)) {
-        actCount.set(id, opts?.skipVenueCheck ? null : ((await catalog.store.getEdition(id))?.performances?.length ?? null));
-      }
       const h = headerById.get(id);
       out.push({
         id,
