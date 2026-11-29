@@ -2435,10 +2435,18 @@ export class FileLineupStore implements LineupStore {
     for (const r of state.reviewQueue ?? []) if (r.editionId === dropId) { r.editionId = keepId; review++; }
     let jobs = 0;
     for (const j of Object.values(state.jobs) as Array<{ editionId?: string }>) if (j.editionId === dropId) { j.editionId = keepId; jobs++; }
+    // Tour links (0066): a series that already links the kept edition loses the duplicate, the rest move.
+    const linkedSeries = new Set((state.tourLinks ?? []).filter((l) => l.edition_id === keepId).map((l) => l.series_slug));
+    const tourBefore = (state.tourLinks ?? []).length;
+    if (state.tourLinks) state.tourLinks = state.tourLinks.filter((l) => !(l.edition_id === dropId && linkedSeries.has(l.series_slug)));
+    const tourDup = tourBefore - (state.tourLinks ?? []).length;
+    let tourMoved = 0;
+    for (const l of state.tourLinks ?? []) if (l.edition_id === dropId) { l.edition_id = keepId; tourMoved++; }
     const summary: MergeSummary = {
       keep_id: keepId, drop_id: dropId, events_moved: eventsMoved, attendance_moved: 0,
       performances_moved: moved, performances_duplicate_dropped: dup,
       external_ids_moved: ext, lookup_jobs_moved: jobs, review_rows_moved: review,
+      tour_links_moved: tourMoved, tour_links_duplicate_dropped: tourDup,
     };
     this.pushChange(state, { editionId: keepId, actor: actor || 'system', reason, before: { merged_edition: before as unknown as Record<string, unknown> }, after: { merged_into: keepId, ...summary } });
     delete state.editions[dropId];

@@ -2444,7 +2444,7 @@ export class SupabaseLineupStore implements LineupStore {
   // One atomic call (0042_merge_editions.sql). Param names are the SQL's own: keep_id, drop_id, p_actor, p_reason.
   async mergeEditions(keepId: string, dropId: string, actor: string, reason?: string): Promise<MergeSummary> {
     const { data, error } = await this.db.rpc('merge_editions', { keep_id: keepId, drop_id: dropId, p_actor: actor, p_reason: reason ?? null });
-    if (error) throw new Error(`mergeEditions (apply 0042_merge_editions.sql): ${error.message}`);
+    if (error) throw new Error(`Merge failed, nothing was changed: ${error.message}${mergeMigrationHint(error.message)}`);
     return (data ?? {}) as MergeSummary;
   }
 }
@@ -2656,4 +2656,12 @@ function vocabChangeFromRow(r: any): GenreVocabChange {
     after: ((r.after ?? []) as any[]).map(vocabGenreFromImage),
     ...(r.undone_at ? { undoneAt: r.undone_at } : {}),
   };
+}
+
+// Names a migration only when the database says something is missing or out of date. A check that fails while
+// merging tour-linked editions means 0066 (merge_editions moves tour links) is not applied yet.
+export function mergeMigrationHint(message: string): string {
+  if (/tour_edition_links_check/.test(message)) return ' (apply 0066_merge_editions_tour_links.sql)';
+  if (/could not find the function|schema cache|does not exist/i.test(message)) return ' (apply 0066_merge_editions_tour_links.sql)';
+  return '';
 }

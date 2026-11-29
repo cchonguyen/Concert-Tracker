@@ -153,3 +153,33 @@ test('supabase addReviewItem inserts into review_queue and refuses personal fiel
   await assert.rejects(store.addReviewItem({ kind: 'override', payload: { companions: [] } }), PersonalFieldError);
   assert.equal(log.length, 1);
 });
+
+test('mergeEditions moves tour links to the kept edition and drops a duplicate in the same series', async () => {
+  const s = await fresh();
+  await s.upsertEdition(edition('keep', []));
+  await s.upsertEdition(edition('drop', []));
+  const link = (id: string, series: string, editionId: string) => ({
+    id, series_slug: series, edition_id: editionId, stop_type: 'headline_stop', leg_name: null, weekends: [],
+    placeholder_date: null, placeholder_end_date: null, placeholder_event_name: null, placeholder_city: null,
+    placeholder_region: null, placeholder_country: null, placeholder_key: null, status: 'scheduled', source_url: null,
+    notes: null, needs_location_review: false, import_batch_id: null, created_at: '2026-11-29T00:00:00.000Z',
+  });
+  await s.commitTourBatch({ links: [link('l1', 'tour-a', 'keep'), link('l2', 'tour-a', 'drop'), link('l3', 'tour-b', 'drop')] as never });
+  const summary = await s.mergeEditions('keep', 'drop', 'owner', 'same night');
+  assert.equal(summary.tour_links_moved, 1);
+  assert.equal(summary.tour_links_duplicate_dropped, 1);
+  assert.deepEqual((await s.listTourLinks('tour-a')).map((l) => [l.id, l.edition_id]), [['l1', 'keep']]);
+  assert.deepEqual((await s.listTourLinks('tour-b')).map((l) => [l.id, l.edition_id]), [['l3', 'keep']]);
+});
+
+test('a failed merge says nothing changed, and names 0066 only for the tour link check', async () => {
+  const { db } = fakeDb({ 'rpc:merge_editions': { data: null, error: { message: 'new row for relation "tour_edition_links" violates check constraint "tour_edition_links_check"' } } });
+  await assert.rejects(new SupabaseLineupStore(db as any).mergeEditions('k', 'd', 'owner'), (e: Error) => {
+    assert.match(e.message, /^Merge failed, nothing was changed/);
+    assert.match(e.message, /apply 0066_merge_editions_tour_links\.sql/);
+    assert.doesNotMatch(e.message, /0042/);
+    return true;
+  });
+  const { db: db2 } = fakeDb({ 'rpc:merge_editions': { data: null, error: { message: 'merge_editions: edition k not found' } } });
+  await assert.rejects(new SupabaseLineupStore(db2 as any).mergeEditions('k', 'd', 'owner'), (e: Error) => !/apply/.test(e.message));
+});
