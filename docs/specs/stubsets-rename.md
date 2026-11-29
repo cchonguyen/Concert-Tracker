@@ -4,7 +4,7 @@ Status: stages 1 to 3 built. Stage 1 (logo) merged in PR #1235; stage 2 (names, 
 Source: StubSets brand book (uploaded 2026-11-28). The logo is fixed; the rest of the brand is a starting point.
 
 ## Decisions (Charlie, 2026-11-28)
-- Update 2026-11-29: the app moved to https://stubsets.com (issue #1311). concert.charliechonguyen.com and www.stubsets.com forward there with a permanent redirect. Email still sends from mail.charliechonguyen.com; the repo name is unchanged.
+- Update 2026-11-29: the app moved to https://stubsets.com (issue #1311). concert.charliechonguyen.com and www.stubsets.com forward there with a permanent redirect. Email sends from notifications@stubsets.com (issue #1317, EMAIL_FROM set in wrangler.jsonc); the repo name is unchanged.
 - Keep the web address (concert.charliechonguyen.com) and the repo name (Concert-Tracker) for now. Charlie wants everything updated later, so the domain and repo rename are their own future step.
 - Stage 1 is the logo only. The brand's animated mark replaces the heartbeat logo.
 - Charlie's recommendations, not yet confirmed: keep Anton for poster titles and the pink second colour; name and logo only, no new show-bill wording.

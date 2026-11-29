@@ -48,7 +48,10 @@
     "SOURCE_CACHE": "on",
     "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}",
     // Where Google sends you back after "Connect Gmail".
-    "APP_URL": "https://stubsets.com"
+    "APP_URL": "https://stubsets.com",
+    // Sender for notification emails; stubsets.com is verified in Resend.
+    // Set here so each deploy replaces any older dashboard value.
+    "EMAIL_FROM": "StubSets <notifications@stubsets.com>"
   },
   // Secrets (wrangler secret put): GEMINI_API_KEY, SUPABASE_URL,
   // SUPABASE_SERVICE_ROLE_KEY, CONTACT_EMAIL, TICKETMASTER_API_KEY,
