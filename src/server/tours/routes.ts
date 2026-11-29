@@ -12,7 +12,7 @@ import { dryRunTourImport, type SeriesTarget, type TourCatalog } from './dryRun'
 import { commitTourChunk, type CommitDecisions, type PrimaryArtistInput } from './commit';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
-import { isMissingNightPayload, missingNightEdition } from './missingNight';
+import { isMissingNightPayload, missingNightEdition, missingNightUpdate } from './missingNight';
 
 const MAX_CSV_CHARS = 2_000_000;
 const MAX_CHUNK_ROWS = 10; // keeps each Worker request under its subrequest limit (docs/architecture/16-hosting.md)
@@ -226,7 +226,11 @@ export function tourRouter(store: LineupStore): Router {
       if (!item) return res.status(404).json({ error: 'No open missing-night report with that id.' });
       if (!isMissingNightPayload(item.payload)) return res.status(400).json({ error: 'This report is missing its date or series.' });
       const member = currentMember();
-      const edition = missingNightEdition({ payload: item.payload, mode, name, id: randomUUID(), now: new Date() });
+      // The member's correction made the night already; older reports make it here.
+      const made = item.editionId ? await store.getEdition(item.editionId) : null;
+      const edition = made
+        ? missingNightUpdate({ edition: made, payload: item.payload, mode, name, now: new Date() })
+        : missingNightEdition({ payload: item.payload, mode, name, id: randomUUID(), now: new Date() });
       await writeEdition(store, {
         edition,
         actor: `owner:${member?.userId ?? 'owner'}`,
