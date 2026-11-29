@@ -178,7 +178,8 @@ export async function dryRunTourImport(
 
   const claimedFestival = new Map<string, number>();
   const placeholderFirst = new Map<string, number>();
-  const newEditionFirst = new Map<string, number>();
+  // Festival upload: the first row of each edition in this file (festival name or event name, and year).
+  const fileEdition = new Map<string, { line: number; editionId?: string }>();
 
   for (const row of parsed.rows) {
     const inScope = !opts?.onlyLines || opts.onlyLines.has(row.line);
@@ -196,18 +197,23 @@ export async function dryRunTourImport(
       const venueNorm = normalizeName(row.venue);
       const covering = catalog.editions.filter((e) => e.status !== 'draft' && isFestival(e) && rowCoversEdition(e, row));
       const own = covering.filter((e) => targetSlugOrNull !== null && e.seriesSlug === targetSlugOrNull);
-      const candidates = own.length > 0 ? own : covering.filter((e) =>
+      let candidates = own.length > 0 ? own : covering.filter((e) =>
         (eventNorm !== '' && normalizeName(e.name) === eventNorm) ||
         normalizeName(e.seriesName ?? '') === normalizeName(target.name) ||
         (venueNorm !== '' && normalizeName(e.venue ?? '') === venueNorm));
+      // A "Weekend N" row belongs to that year's edition of this series even when its dates are not on it yet.
+      if (candidates.length === 0 && row.weekend !== undefined && targetSlugOrNull !== null) {
+        const year = Number(row.date.slice(0, 4));
+        candidates = catalog.editions.filter((e) => e.status !== 'draft' && e.seriesSlug === targetSlugOrNull && e.year === year);
+      }
+      const fileKey = `${row.eventName ? eventNorm : normalizeName(target.name)}|${row.date.slice(0, 4)}`;
       if (candidates.length === 0) {
-        const key = `${row.eventName ? eventNorm : normalizeName(target.name)}|${row.date.slice(0, 4)}`;
-        const first = newEditionFirst.get(key);
+        const first = fileEdition.get(fileKey);
         if (first !== undefined) {
-          rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', collapsedIntoLine: first, weekend: row.weekend, reason: 'Same edition as an earlier row in this file.' });
+          rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', editionId: first.editionId, collapsedIntoLine: first.line, weekend: row.weekend, reason: 'Same edition as an earlier row in this file.' });
           counts.collapse_festival_duplicate++;
         } else {
-          newEditionFirst.set(key, row.line);
+          fileEdition.set(fileKey, { line: row.line });
           rows.push({ line: row.line, outcome: 'create_edition_and_link', weekend: row.weekend });
           counts.create_edition_and_link++;
         }
@@ -219,6 +225,7 @@ export async function dryRunTourImport(
           counts.collapse_festival_duplicate++;
         } else {
           claimedFestival.set(hit.id, row.line);
+          if (!fileEdition.has(fileKey)) fileEdition.set(fileKey, { line: row.line, editionId: hit.id });
           const blank: string[] = [];
           if (!hit.venue && row.venue) blank.push('venue');
           if (!hit.city && row.city) blank.push('city');

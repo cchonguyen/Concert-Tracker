@@ -2,13 +2,13 @@
 // writeEdition (logged in edition_changes, undoable). Link, credit and batch rows go through one tour_commit call.
 // Rows are committed in chunks: each chunk is its own call to the same batch, so re-running a chunk adds nothing.
 import { randomUUID } from 'node:crypto';
-import type { EditionPerformance, Edition } from '../lineup/types';
+import type { EditionPerformance, Edition, EditionWeekend } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
 import { BudgetExhausted, currentBudget } from '../lineup/budget';
-import type { ParsedTour, TourRow } from './csv';
+import type { ImportKind, ParsedTour, TourRow } from './csv';
 import { artistKeyOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
 
@@ -37,6 +37,8 @@ export type CommitInput = {
   lines: number[] | null;
   primaryArtists: PrimaryArtistInput[];
   decisions: CommitDecisions;
+  // A festival upload writes editions of a festival series and no tour links (docs/specs/festival-import-v1.md).
+  kind?: ImportKind;
 };
 
 // A Worker request may make 50 calls (src/server/lineup/budget.ts). The final tour_commit call keeps these free,
@@ -104,13 +106,32 @@ function actsOf(row: TourRow, input: CommitInput, created: Map<string, string>):
   const url = row.sourceUrl.startsWith('http') ? row.sourceUrl : '';
   const out: EditionPerformance[] = [];
   const seen = new Set<string>();
+  const headliners = new Set(row.headlinerSets.flat());
   for (const name of [...row.headlinerSets.flat(), ...row.lineupActs]) {
     const key = resolveArtist(name, input, created);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(actFor(name, key, url, 'billed'));
+    const act = actFor(name, key, url, 'billed');
+    // A festival file's headliner column is the owner's explicit billing; its lineup column bills no one.
+    if (input.kind === 'festival' && headliners.has(name)) {
+      act.billing = 'headliner';
+      act.sources = act.sources.map((s) => ({ ...s, billing: 'headliner' as const }));
+    }
+    out.push(act);
   }
   return out;
+}
+
+// A festival row's weekend, with its own dates, for the edition's weekends list.
+function weekendOf(row: TourRow, weekend: number | undefined): EditionWeekend[] {
+  return weekend === undefined ? [] : [{ weekend, startDate: row.date, ...(row.endDate ? { endDate: row.endDate } : {}) }];
+}
+
+function addWeekends(have: EditionWeekend[] | undefined, more: EditionWeekend[]): EditionWeekend[] | undefined {
+  const out = [...(have ?? [])];
+  for (const w of more) if (!out.some((h) => h.weekend === w.weekend)) out.push(w);
+  out.sort((a, b) => a.weekend - b.weekend);
+  return out.length > 0 ? out : have;
 }
 
 export async function commitTourChunk(input: CommitInput): Promise<CommitSummary> {
@@ -125,9 +146,14 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   let editionsCreated = 0;
   let editionsEnriched = 0;
 
-  // The tour series exists before any row points at it.
+  const festival = input.kind === 'festival';
+  const reason = `${festival ? 'Festival' : 'Tour'} import ${batchId}`;
+  // Festival upload: editions made in this round, by file line, so a later row of the same edition can join it.
+  const madeByLine = new Map<number, string>();
+
+  // The series exists before any row points at it.
   if (!(await store.getSeries(seriesSlug))) {
-    await store.upsertSeries({ slug: seriesSlug, name: target.name, kind: 'tour' });
+    await store.upsertSeries({ slug: seriesSlug, name: target.name, kind: festival ? 'festival' : 'tour' });
   }
 
   // Owner-confirmed name answers: save aliases when asked, so the next import maps on its own.
@@ -165,12 +191,14 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
     if (wanted && !wanted.has(d.line)) continue;
     // Once the budget is short, the rest of this chunk waits for the next round. A collapsed row whose first row was
     // saved in this round still goes now (it writes nothing), because its weekend can only join a link made here.
-    const joinsSavedRow = d.outcome === 'collapse_festival_duplicate' && linkByLine.has(d.collapsedIntoLine ?? -1);
+    const joinsSavedRow = !festival && d.outcome === 'collapse_festival_duplicate' && linkByLine.has(d.collapsedIntoLine ?? -1);
     if (out && !joinsSavedRow) {
       if (d.outcome !== 'invalid_row') pendingLines.push(d.line);
       continue;
     }
-    const writes = d.outcome === 'enrich_existing_edition' || d.outcome === 'create_edition_and_link';
+    const writes =
+      d.outcome === 'enrich_existing_edition' || d.outcome === 'create_edition_and_link' ||
+      (festival && d.outcome === 'collapse_festival_duplicate');
     if (writes && budgetLeft() < rowCost) {
       out = true;
       pendingLines.push(d.line);
@@ -237,6 +265,46 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         continue;
       }
 
+      if (festival && (d.outcome === 'collapse_festival_duplicate' || d.outcome === 'enrich_existing_edition')) {
+        // One more row of an edition: its blank fields, acts and weekend join that edition. No tour link.
+        const targetId = d.outcome === 'collapse_festival_duplicate'
+          ? d.editionId ?? madeByLine.get(d.collapsedIntoLine ?? -1)
+          : editionId;
+        if (!targetId) {
+          if (d.outcome === 'collapse_festival_duplicate') pendingLines.push(d.line);
+          else skipped.push({ line: d.line, reason: 'Pick one of the matching editions first.' });
+          continue;
+        }
+        const current = await store.getEdition(targetId);
+        if (!current) {
+          skipped.push({ line: d.line, reason: 'The matching edition is gone.' });
+          continue;
+        }
+        let next: Edition = { ...current, updatedAt: now, ...(current.status === 'provisional' ? { status: 'verified' as const } : {}) };
+        if (d.seriesChoice) {
+          const move = input.decisions.moves?.[d.line];
+          if (!move) {
+            skipped.push({ line: d.line, reason: 'Choose whether to move this edition into the festival or link only.' });
+            continue;
+          }
+          if (move === 'move') next = { ...next, seriesSlug, seriesName: target.name, seriesKind: 'festival' };
+        }
+        if (!next.venue && row.venue) next.venue = row.venue;
+        if (!next.city && row.city) next.city = row.city;
+        if (!next.region && row.region) next.region = row.region;
+        if (!next.country && row.country) next.country = row.country;
+        const weekends = addWeekends(next.weekends, weekendOf(row, d.weekend));
+        if (weekends) next = { ...next, weekends };
+        const have = new Set((next.performances ?? []).map((p) => p.artistKey));
+        const added = actsOf(row, input, created).filter((a) => !have.has(a.artistKey));
+        next = { ...next, performances: [...(next.performances ?? []), ...added] };
+        const w = await writeEdition(store, { edition: next, actor, reason });
+        if (w.changed) editionsEnriched++;
+        madeByLine.set(d.line, targetId);
+        committedLines.push(d.line);
+        continue;
+      }
+
       if (d.outcome === 'collapse_festival_duplicate') {
         // Same night as an earlier row in this file: its weekend joins that link. No second link.
         const first = linkByLine.get(d.collapsedIntoLine ?? -1);
@@ -291,7 +359,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         const w = await writeEdition(store, {
           edition: next,
           actor,
-          reason: `Tour import ${batchId}`,
+          reason,
         });
         if (w.changed) editionsEnriched++;
         const link = { ...base, edition_id: editionId };
@@ -304,7 +372,9 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
       if (d.outcome === 'create_edition_and_link') {
         const acts = actsOf(row, input, created);
         const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
-        const name = row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
+        const name = festival
+          ? row.eventName ?? `${target.name} ${row.date.slice(0, 4)}`
+          : row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
         let venueRow: Awaited<ReturnType<LineupStore['upsertVenue']>> | null = null;
         if (row.venue) {
           const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
@@ -328,6 +398,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           key,
           seriesSlug,
           seriesName: target.name,
+          ...(festival ? { seriesKind: 'festival' as const, weekends: weekendOf(row, d.weekend) } : {}),
           year: Number(row.date.slice(0, 4)),
           name,
           startDate: row.date,
@@ -338,12 +409,17 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           ...(row.country ? { country: row.country } : {}),
           status: 'verified', // D1: the owner reviewed the list, so a new night is the owner's word
           ...(venueRow ? { venueId: venueRow.id } : {}),
-          ...(subjectKey ? { subjectKey } : {}),
+          ...(subjectKey && !festival ? { subjectKey } : {}),
           performances: acts,
           updatedAt: now,
         };
-        await writeEdition(store, { edition, actor, reason: `Tour import ${batchId}` });
+        await writeEdition(store, { edition, actor, reason });
         editionsCreated++;
+        if (festival) {
+          madeByLine.set(d.line, id);
+          committedLines.push(d.line);
+          continue;
+        }
         const link = { ...base, edition_id: id };
         links.push(link);
         linkByLine.set(d.line, link);
@@ -364,7 +440,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   }
 
   // Credits: the owner's primary artists, with the role they chose. Never read from list order.
-  const artists: SeriesArtistRow[] = input.primaryArtists.map((a) => ({
+  const artists: SeriesArtistRow[] = (festival ? [] : input.primaryArtists).map((a) => ({
     series_slug: seriesSlug,
     artist_key: resolveArtist(a.name, input, created),
     role: a.role,
