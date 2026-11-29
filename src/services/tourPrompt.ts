@@ -33,6 +33,42 @@ export function tourPrompt(artist: string, tour: string): string {
   ].join('\n');
 }
 
+// A festival upload (docs/specs/festival-import-v1.md): one row per edition or weekend, no stop_type.
+export const FESTIVAL_CSV_HEADER =
+  'festival_name,leg_name,headliner,date,end_date,event_name,venue,city,region,country,lineup,status,source_url,notes';
+
+const FESTIVAL_RULES = [
+  'Output only valid CSV in one code block, starting with the header row below.',
+  'One row per edition of the festival (each year). When a year has more than one weekend, write one row per weekend and put "Weekend 1", "Weekend 2" in leg_name.',
+  'date is the first day and end_date the last day of that edition or weekend. Use only dates the festival announced.',
+  'Leave event_name blank unless that year had its own name. Put the physical venue in venue.',
+  'headliner lists only the acts the official lineup bills as headliners. lineup lists everyone else on the official lineup.',
+  'In headliner and lineup, use | between acts. Write a B2B as one act with "b2b" (for example "Adam Ten b2b Max Styler"). Never put commas inside artist fields.',
+  'Take set notes like "(Extended Set)" or "(DJ Set)" out of artist names and put them in notes.',
+  'country is ISO-3166-1 alpha-2 (US, GB, CA, JP, KR, BR).',
+  'status is one of scheduled, postponed, cancelled.',
+  'Never guess acts. Leave lineup blank when it was not announced.',
+  'Give each row the source_url of that year\'s official lineup. Write "poster" when copying from a poster image.',
+];
+
+export function festivalPrompt(festival: string): string {
+  const what = festival.trim() || '[FESTIVAL NAME]';
+  const rules = FESTIVAL_RULES.map((r, i) => `${i + 1}. ${r}`).join('\n');
+  return [
+    `Populate the CSV below with every edition of ${what}, with its headliners and lineup.`,
+    '',
+    'Rules:',
+    rules,
+    '',
+    'Header:',
+    FESTIVAL_CSV_HEADER,
+  ].join('\n');
+}
+
+export function festivalCsvTemplate(): string {
+  return `${FESTIVAL_CSV_HEADER}\n`;
+}
+
 // A blank template: the header alone, one line, ready to fill in.
 export function tourCsvTemplate(): string {
   return `${TOUR_CSV_HEADER}\n`;

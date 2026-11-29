@@ -1090,6 +1090,8 @@ export type TourImportBody = {
   seriesSlug: string | null;
   seriesName: string;
   primaryArtists: { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' }[];
+  // A festival upload (docs/specs/festival-import-v1.md). Left out means a tour upload.
+  kind?: 'tour' | 'festival';
 };
 export const tourImportApi = {
   // Open festival placeholders of a tour, and linking one to a festival edition (owner only).

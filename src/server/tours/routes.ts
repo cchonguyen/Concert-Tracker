@@ -7,7 +7,7 @@ import type { LineupStore } from '../lineup/store/types';
 import { EditionOccurrenceConflictError } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
-import { parseTourCsv } from './csv';
+import { parseTourCsv, type ImportKind } from './csv';
 import { dryRunTourImport, type SeriesTarget, type TourCatalog } from './dryRun';
 import { commitTourChunk, type CommitDecisions, type PrimaryArtistInput } from './commit';
 import { seriesSlugFor } from '../lineup/text';
@@ -83,10 +83,15 @@ function readDecisions(raw: unknown): CommitDecisions {
 
 class RouteError extends Error {}
 
+// "festival" picks a festival upload (docs/specs/festival-import-v1.md). Anything else is a tour upload.
+function readKind(body: Body): ImportKind {
+  return (body as { kind?: unknown }).kind === 'festival' ? 'festival' : 'tour';
+}
+
 // A file the parser rejects (missing column, bad header) is the owner's input error, not a server fault.
-function parseFile(csv: string, tourName: string) {
+function parseFile(csv: string, tourName: string, kind: ImportKind) {
   try {
-    return parseTourCsv(csv, tourName);
+    return parseTourCsv(csv, tourName, kind);
   } catch (err) {
     throw new RouteError(err instanceof Error ? err.message : String(err));
   }
@@ -126,8 +131,9 @@ export function tourRouter(store: LineupStore): Router {
     try {
       const body = (req.body ?? {}) as Body;
       const target = readTarget(body);
-      const parsed = parseFile(readCsv(body), target.name);
-      const dry = await dryRunTourImport(parsed, target, await catalogFor(store));
+      const kind = readKind(body);
+      const parsed = parseFile(readCsv(body), target.name, kind);
+      const dry = await dryRunTourImport(parsed, target, await catalogFor(store), { kind });
       res.json({
         seriesSlug: target.slug ?? seriesSlugFor(target.name),
         rowCount: parsed.rows.length,
@@ -146,7 +152,8 @@ export function tourRouter(store: LineupStore): Router {
       const body = (req.body ?? {}) as Body;
       const target = readTarget(body);
       const csv = readCsv(body);
-      const parsed = parseFile(csv, target.name);
+      const kind = readKind(body);
+      const parsed = parseFile(csv, target.name, kind);
       const primaryArtists = readArtists(body);
       const decisions = readDecisions(body.decisions);
       const lines = Array.isArray(body.lines)
@@ -160,6 +167,7 @@ export function tourRouter(store: LineupStore): Router {
       const dry = await dryRunTourImport(parsed, target, catalog, {
         onlyLines: lines ? new Set(lines) : undefined,
         skipVenueCheck: true,
+        kind,
       });
       const summary = await commitTourChunk({
         store,
@@ -174,6 +182,7 @@ export function tourRouter(store: LineupStore): Router {
         lines,
         primaryArtists,
         decisions,
+        kind,
       });
       res.json(summary);
     } catch (err) {

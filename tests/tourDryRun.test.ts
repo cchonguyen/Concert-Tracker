@@ -252,3 +252,30 @@ test('close venues: one name inside the other matches, a shared common word does
   assert.ok(!venuesClose('Park', 'Park MGM'));
   assert.ok(!venuesClose('Hollywood Bowl', 'Hollywood Palladium'));
 });
+
+// A festival upload (docs/specs/festival-import-v1.md): one row per edition or weekend, stop_type left out.
+test('a festival upload matches its own editions by date, collapses weekends and creates the missing years', async () => {
+  const csv = [
+    'festival_name,leg_name,headliner,date,end_date,event_name,venue,city,region,country,lineup,status,source_url,notes',
+    'Zedd in the Park,,Zedd,2024-09-06,2024-09-07,,Los Angeles State Historic Park,Los Angeles,CA,US,Mesto,scheduled,poster,',
+    'Zedd in the Park,Weekend 1,Zedd,2025-09-05,2025-09-06,,Los Angeles State Historic Park,Los Angeles,CA,US,,scheduled,poster,',
+    'Zedd in the Park,Weekend 2,Zedd,2025-09-12,2025-09-13,,Los Angeles State Historic Park,Los Angeles,CA,US,,scheduled,poster,',
+  ].join('\n');
+  const parsed = parseTourCsv(csv, 'Zedd in the Park', 'festival');
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.rows[1].weekend, 1);
+  assert.equal(parsed.rows[1].venue, 'Los Angeles State Historic Park', 'a festival row keeps its venue');
+  const result = await dryRunTourImport(parsed, { slug: 'zedd-in-the-park', name: 'Zedd in the Park' }, catalogFor([ZEDD_PARK]), { kind: 'festival' });
+  assert.deepEqual(result.rows.map((r) => [r.line, r.outcome, r.editionId ?? null, r.collapsedIntoLine ?? null]), [
+    [2, 'enrich_existing_edition', 'ed-park-2024', null],
+    [3, 'create_edition_and_link', null, null],
+    [4, 'collapse_festival_duplicate', null, 3],
+  ]);
+  assert.equal(result.rows[2].weekend, 2);
+});
+
+test('a tour file is still refused without stop_type, and a festival file needs no stop_type', () => {
+  const csv = 'tour_name,leg_name,headliner,date,venue,city,region,country,lineup,status,source_url,notes\nFest,,A,2026-05-01,Park,LA,CA,US,,,,';
+  assert.throws(() => parseTourCsv(csv), /stop_type/);
+  assert.equal(parseTourCsv(csv, 'Fest', 'festival').rows.length, 1);
+});

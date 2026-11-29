@@ -324,3 +324,55 @@ test('a budget refusal reported as an error message still counts as a budget err
   assert.ok(isBudgetError(new Error('Supabase upsertEdition failed: BudgetExhausted: Subrequest budget exhausted: 46 of 50 used.')));
   assert.ok(!isBudgetError(new Error('duplicate key value')));
 });
+
+// A festival upload (docs/specs/festival-import-v1.md): editions of a festival series, verified, headliners billed, no tour links.
+async function festivalRound(store: FileLineupStore, csv: string, lines: number[] | null) {
+  const target = { slug: 'zedd-in-the-park', name: 'Zedd in the Park' };
+  const parsed = parseTourCsv(csv, target.name, 'festival');
+  const catalog = await catalogOf(store);
+  const dry = await dryRunTourImport(parsed, target, catalog, { kind: 'festival', ...(lines ? { onlyLines: new Set(lines) } : {}) });
+  return commitTourChunk({
+    store: store as unknown as LineupStore, catalog, actor: 'owner:test', batchId: '00000000-0000-4000-8000-000000000056',
+    filename: 'zedd.csv', now: '2026-11-29T12:00:00.000Z', target, parsed, dry, lines, primaryArtists: [], decisions: {}, kind: 'festival',
+  });
+}
+
+const FESTIVAL_CSV = [
+  'festival_name,leg_name,headliner,date,end_date,event_name,venue,city,region,country,lineup,status,source_url,notes',
+  'Zedd in the Park,,Zedd,2024-09-06,2024-09-07,,Los Angeles State Historic Park,Los Angeles,CA,US,Mesto,scheduled,https://example.com/2024,',
+  'Zedd in the Park,Weekend 1,Zedd,2025-09-05,2025-09-06,,Los Angeles State Historic Park,Los Angeles,CA,US,Kaskade,scheduled,poster,',
+  'Zedd in the Park,Weekend 2,Zedd,2025-09-12,2025-09-13,,Los Angeles State Historic Park,Los Angeles,CA,US,Grey,scheduled,poster,',
+].join('\n');
+
+test('a festival upload enriches the matching edition and makes one verified edition per new year, with both weekends', async () => {
+  const store = await freshStore();
+  await store.upsertEdition({ ...ZEDD_PARK, status: 'provisional' });
+  const res = await festivalRound(store, FESTIVAL_CSV, null);
+  assert.deepEqual(res.pendingLines, []);
+  assert.deepEqual(res.committedLines.sort(), [2, 3, 4]);
+  const series = (await store.listEditionHeaders({ limit: 100 })).filter((e) => e.seriesSlug === 'zedd-in-the-park');
+  assert.equal(series.length, 2, 'the 2025 weekends are one edition');
+  const old = await store.getEdition('ed-park-2024');
+  assert.equal(old?.status, 'verified');
+  assert.ok(old?.performances.some((p) => p.name === 'Mesto'));
+  const made = await store.getEdition(series.find((e) => e.id !== 'ed-park-2024')!.id);
+  assert.equal(made?.name, 'Zedd in the Park 2025');
+  assert.equal(made?.status, 'verified');
+  assert.equal(made?.seriesKind, 'festival');
+  assert.deepEqual(made?.weekends?.map((w) => [w.weekend, w.startDate]), [[1, '2025-09-05'], [2, '2025-09-12']]);
+  const zedd = made?.performances.find((p) => p.name === 'Zedd');
+  assert.equal(zedd?.billing, 'headliner');
+  assert.equal(made?.performances.find((p) => p.name === 'Grey')?.billing, undefined, 'lineup acts are not billed');
+  assert.equal((await store.listTourLinks('zedd-in-the-park')).length, 0, 'a festival upload writes no tour links');
+  assert.equal((await store.getSeries('zedd-in-the-park'))?.kind, 'festival');
+});
+
+test('a festival upload in rounds: the second weekend joins the edition the first round made', async () => {
+  const store = await freshStore();
+  await festivalRound(store, FESTIVAL_CSV, [3]);
+  const second = await festivalRound(store, FESTIVAL_CSV, [4]);
+  assert.deepEqual(second.committedLines, [4]);
+  const y2025 = (await store.listEditionHeaders({ limit: 100 })).filter((e) => e.year === 2025);
+  assert.equal(y2025.length, 1);
+  assert.deepEqual((await store.getEdition(y2025[0].id))?.weekends?.map((w) => w.weekend), [1, 2]);
+});

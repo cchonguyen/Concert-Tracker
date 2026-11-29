@@ -5,7 +5,7 @@ import type { CanonicalVenue, Edition, EditionHeader } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
 import { editionCoversDate, matchEdition, type MatchResult } from '../canon/match';
-import type { ParsedTour, TourRow, TourWarning } from './csv';
+import type { ImportKind, ParsedTour, TourRow, TourWarning } from './csv';
 import { SIMILAR_NAME_THRESHOLD, trigramSimilarity } from './names';
 
 export type DryRunOutcome =
@@ -115,7 +115,7 @@ export async function dryRunTourImport(
   parsed: ParsedTour,
   target: SeriesTarget,
   catalog: TourCatalog,
-  opts?: { onlyLines?: Set<number>; skipVenueCheck?: boolean },
+  opts?: { onlyLines?: Set<number>; skipVenueCheck?: boolean; kind?: ImportKind },
 ): Promise<DryRunResult> {
   const counts = emptyCounts();
   const rows: DryRunRow[] = [];
@@ -178,6 +178,8 @@ export async function dryRunTourImport(
 
   const claimedFestival = new Map<string, number>();
   const placeholderFirst = new Map<string, number>();
+  // Festival upload: the first row of each edition in this file (festival name or event name, and year).
+  const fileEdition = new Map<string, { line: number; editionId?: string }>();
 
   for (const row of parsed.rows) {
     const inScope = !opts?.onlyLines || opts.onlyLines.has(row.line);
@@ -186,6 +188,71 @@ export async function dryRunTourImport(
       for (const act of row.headlinerSets.flat()) artistCheck(act, row.line);
       for (const act of row.lineupActs) artistCheck(act, row.line);
       if (row.venue && !opts?.skipVenueCheck) await venueCheck(row.venue, row.line);
+    }
+
+    if (opts?.kind === 'festival') {
+      // One row is one edition of the festival (docs/specs/festival-import-v1.md). An edition of this series that
+      // covers the date matches first; a festival edition elsewhere matches only with its name or venue as well.
+      const eventNorm = normalizeName(row.eventName ?? '');
+      const venueNorm = normalizeName(row.venue);
+      const covering = catalog.editions.filter((e) => e.status !== 'draft' && isFestival(e) && rowCoversEdition(e, row));
+      const own = covering.filter((e) => targetSlugOrNull !== null && e.seriesSlug === targetSlugOrNull);
+      let candidates = own.length > 0 ? own : covering.filter((e) =>
+        (eventNorm !== '' && normalizeName(e.name) === eventNorm) ||
+        normalizeName(e.seriesName ?? '') === normalizeName(target.name) ||
+        (venueNorm !== '' && normalizeName(e.venue ?? '') === venueNorm));
+      // A "Weekend N" row belongs to that year's edition of this series even when its dates are not on it yet.
+      if (candidates.length === 0 && row.weekend !== undefined && targetSlugOrNull !== null) {
+        const year = Number(row.date.slice(0, 4));
+        candidates = catalog.editions.filter((e) => e.status !== 'draft' && e.seriesSlug === targetSlugOrNull && e.year === year);
+      }
+      const fileKey = `${row.eventName ? eventNorm : normalizeName(target.name)}|${row.date.slice(0, 4)}`;
+      if (candidates.length === 0) {
+        const first = fileEdition.get(fileKey);
+        if (first !== undefined) {
+          rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', editionId: first.editionId, collapsedIntoLine: first.line, weekend: row.weekend, reason: 'Same edition as an earlier row in this file.' });
+          counts.collapse_festival_duplicate++;
+        } else {
+          fileEdition.set(fileKey, { line: row.line });
+          rows.push({ line: row.line, outcome: 'create_edition_and_link', weekend: row.weekend });
+          counts.create_edition_and_link++;
+        }
+      } else if (candidates.length === 1) {
+        const hit = candidates[0];
+        const first = claimedFestival.get(hit.id);
+        if (first !== undefined) {
+          rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', editionId: hit.id, collapsedIntoLine: first, weekend: row.weekend, reason: 'Same edition as an earlier row in this file.' });
+          counts.collapse_festival_duplicate++;
+        } else {
+          claimedFestival.set(hit.id, row.line);
+          if (!fileEdition.has(fileKey)) fileEdition.set(fileKey, { line: row.line, editionId: hit.id });
+          const blank: string[] = [];
+          if (!hit.venue && row.venue) blank.push('venue');
+          if (!hit.city && row.city) blank.push('city');
+          if (!hit.region && row.region) blank.push('region');
+          if (!hit.country && row.country) blank.push('country');
+          const r: DryRunRow = { line: row.line, outcome: 'enrich_existing_edition', editionId: hit.id, blankFieldsToFill: blank, weekend: row.weekend };
+          if (hit.seriesSlug && hit.seriesSlug !== targetSlugOrNull) {
+            r.seriesChoice = {
+              currentSeriesSlug: hit.seriesSlug,
+              currentSeriesName: hit.seriesName ?? hit.seriesSlug,
+              targetSeriesSlug: targetSlugOrNull,
+              targetSeriesName: target.name,
+            };
+          }
+          rows.push(r);
+          counts.enrich_existing_edition++;
+        }
+      } else {
+        rows.push({
+          line: row.line,
+          outcome: 'enrich_existing_edition',
+          candidateEditionIds: candidates.map((c) => c.id),
+          reason: 'More than one edition covers these dates. Pick one.',
+        });
+        counts.enrich_existing_edition++;
+      }
+      continue;
     }
 
     if (row.stopType === 'festival_slot') {

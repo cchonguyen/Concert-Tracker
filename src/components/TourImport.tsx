@@ -4,7 +4,7 @@ import { Button } from './ui/Button';
 import { Notice } from './ui/Notice';
 import { normalizeName } from '../server/lineup/normalizeName';
 import { tourImportApi, type TourImportBody } from '../services/lineupApi';
-import { tourCsvTemplate, tourPrompt } from '../services/tourPrompt';
+import { festivalCsvTemplate, festivalPrompt, tourCsvTemplate, tourPrompt } from '../services/tourPrompt';
 import type { CommitDecisions, CommitSummary } from '../server/tours/commit';
 import type { DryRunResult } from '../server/tours/dryRun';
 
@@ -22,15 +22,25 @@ const OUTCOME_LABEL: Record<string, string> = {
   create_festival_placeholder: 'Festival placeholders',
   invalid_row: 'Rows that cannot import',
 };
+// A festival upload: one row is one edition or weekend (docs/specs/festival-import-v1.md).
+const FESTIVAL_LABEL: Record<string, string> = {
+  create_edition_and_link: 'New editions to add',
+  enrich_existing_edition: 'Editions already in the archive',
+  collapse_festival_duplicate: 'More rows for the same edition (merged)',
+  invalid_row: 'Rows that cannot import',
+};
 
 // Reads and checks a tour CSV, then commits it in chunks. Owner only. Every answer the dry run asks for is required
 // before commit: nothing is decided by default.
 export const TourImport: React.FC<{
+  kind?: 'tour' | 'festival';
   seriesSlug: string | null;
   seriesName: string;
   onClose: () => void;
   onDone: () => void;
-}> = ({ seriesSlug, seriesName, onClose, onDone }) => {
+}> = ({ kind = 'tour', seriesSlug, seriesName, onClose, onDone }) => {
+  const festival = kind === 'festival';
+  const labels = festival ? FESTIVAL_LABEL : OUTCOME_LABEL;
   const [csv, setCsv] = useState<string | null>(null);
   const [filename, setFilename] = useState<string | null>(null);
   const [name, setName] = useState(seriesName);
@@ -50,7 +60,8 @@ export const TourImport: React.FC<{
     ...(filename ? { filename } : {}),
     seriesSlug,
     seriesName: name.trim(),
-    primaryArtists: artists.filter((a) => a.name.trim()).map((a) => ({ name: a.name.trim(), role: a.role })),
+    primaryArtists: festival ? [] : artists.filter((a) => a.name.trim()).map((a) => ({ name: a.name.trim(), role: a.role })),
+    ...(festival ? { kind: 'festival' as const } : {}),
   });
 
   // Every question the dry run raised has an answer.
@@ -157,7 +168,7 @@ export const TourImport: React.FC<{
 
   const copyPrompt = async () => {
     try {
-      await navigator.clipboard.writeText(tourPrompt(artists[0]?.name ?? '', name));
+      await navigator.clipboard.writeText(festival ? festivalPrompt(name) : tourPrompt(artists[0]?.name ?? '', name));
       setCopied(true);
     } catch {
       setError('Could not copy. Select the template text and copy it by hand.');
@@ -165,20 +176,20 @@ export const TourImport: React.FC<{
   };
 
   const downloadTemplate = () => {
-    const blob = new Blob([tourCsvTemplate()], { type: 'text/csv' });
+    const blob = new Blob([festival ? festivalCsvTemplate() : tourCsvTemplate()], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'tour-template.csv';
+    a.download = festival ? 'festival-template.csv' : 'tour-template.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <Dialog title="Import a tour" onClose={onClose}>
+    <Dialog title={festival ? 'Import a festival' : 'Import a tour'} onClose={onClose}>
       <div className="space-y-4">
         <label className="block text-sm">
-          <span className="text-text-muted">Tour name</span>
+          <span className="text-text-muted">{festival ? 'Festival name' : 'Tour name'}</span>
           <input
             className="mt-1 w-full rounded border border-border bg-surface px-2 py-1"
             value={name}
@@ -186,7 +197,7 @@ export const TourImport: React.FC<{
           />
         </label>
 
-        <fieldset className="space-y-2">
+        {!festival && <fieldset className="space-y-2">
           <legend className="text-sm text-text-muted">Primary artists and their role</legend>
           {artists.map((a, i) => (
             <div key={i} className="flex flex-wrap gap-2">
@@ -211,7 +222,7 @@ export const TourImport: React.FC<{
           <Button variant="ghost" onClick={() => setArtists([...artists, { name: '', role: 'co_headliner' }])}>
             Add an artist
           </Button>
-        </fieldset>
+        </fieldset>}
 
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={copyPrompt}>
@@ -223,7 +234,7 @@ export const TourImport: React.FC<{
         </div>
 
         <label className="block text-sm">
-          <span className="text-text-muted">Tour CSV file</span>
+          <span className="text-text-muted">{festival ? 'Festival CSV file' : 'Tour CSV file'}</span>
           <input type="file" accept=".csv,text/csv" className="mt-1 block w-full text-sm" onChange={(e) => pickFile(e.target.files?.[0])} />
         </label>
 
@@ -240,14 +251,14 @@ export const TourImport: React.FC<{
               {dry.rowCount} rows read.{' '}
               {Object.entries(dry.counts)
                 .filter(([, n]) => n > 0)
-                .map(([k, n]) => `${n} ${OUTCOME_LABEL[k]?.toLowerCase() ?? k}`)
+                .map(([k, n]) => `${n} ${labels[k]?.toLowerCase() ?? k}`)
                 .join(', ')}
               .
             </p>
 
             {[...grouped.entries()].map(([outcome, rows]) => (
               <section key={outcome} className="space-y-1">
-                <h4 className="text-sm font-medium">{OUTCOME_LABEL[outcome] ?? outcome}</h4>
+                <h4 className="text-sm font-medium">{labels[outcome] ?? outcome}</h4>
                 <ul className="space-y-1 text-sm">
                   {rows.map((r) => (
                     <li key={r.line} className="flex flex-wrap items-center gap-2">
@@ -338,7 +349,9 @@ export const TourImport: React.FC<{
 
             {result ? (
               <Notice tone="success">
-                Saved: {result.links} stops linked, {result.editions} new nights, {result.artists} artists credited
+                {festival
+                  ? `Saved: ${result.editions} new editions`
+                  : `Saved: ${result.links} stops linked, ${result.editions} new nights, ${result.artists} artists credited`}
                 {result.skipped > 0 ? `, ${result.skipped} rows skipped` : ''}.
               </Notice>
             ) : (

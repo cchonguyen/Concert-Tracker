@@ -13,7 +13,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [auto-verify-spec.md](auto-verify-spec.md) | Built (slices 2 to 5). `AGENTS.md` links its rules here. |
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
 | [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Draft for Charlie's approval (2026-11-28): tour CSV import, artist and place matching, tour ledger. Plan `.spec/plans/tour-ingestion-v1.md`, slices 54.1 to 54.11. Not built. |
-| [specs/festival-import-v1.md](specs/festival-import-v1.md) | Draft for Charlie's approval (2026-11-29): festival series upload through the tour import. Plan `.spec/plans/festival-import-v1.md`, slices 55.1 to 55.3. Not built. |
+| [specs/festival-import-v1.md](specs/festival-import-v1.md) | Approved by Charlie 2026-11-29: festival series upload through the tour import. Plan `.spec/plans/festival-import-v1.md`, slices 56.1 to 56.3. Building. |
 | [specs/who-i-saw-lineup.md](specs/who-i-saw-lineup.md) | Built 2026-11-28 (Slices 52.1 to 52.3, auto-link fixes 52.1217 to 52.1225). The draft-edition catch-up is still running. |
 | [specs/canonical-genres.md](specs/canonical-genres.md) | Built (Slices 35.1 to 35.12, migration 0059). `AGENTS.md` links its rules here. |
 | [specs/genre-taxonomy-phase-a.md](specs/genre-taxonomy-phase-a.md) | Built (Slices 39.1 to 39.10, migration 0063). `AGENTS.md` links its rules here. |
