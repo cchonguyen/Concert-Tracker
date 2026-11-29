@@ -10,9 +10,14 @@
   // Express, supabase-js and node:crypto need the Node.js APIs; this also
   // fills process.env from the vars and secrets below.
   "compatibility_flags": ["nodejs_compat"],
-  // Needs charliechonguyen.com to be a zone on the same Cloudflare account;
-  // the DNS record and certificate are created on deploy.
-  "routes": [{ "pattern": "concert.charliechonguyen.com", "custom_domain": true }],
+  // Needs each zone on the same Cloudflare account; the DNS records and
+  // certificates are created on deploy. stubsets.com is the site. The other
+  // two only forward to it (MOVED_HOSTS in src/server/site/publicPaths.ts).
+  "routes": [
+    { "pattern": "stubsets.com", "custom_domain": true },
+    { "pattern": "www.stubsets.com", "custom_domain": true },
+    { "pattern": "concert.charliechonguyen.com", "custom_domain": true }
+  ],
   // Builds the frontend first, so a bare `wrangler deploy` (or Workers Builds
   // from GitHub) always ships a fresh dist/.
   "build": { "command": "npm run build" },
@@ -21,10 +26,11 @@
     // Unknown addresses get public/404.html (dist/404.html), not the app.
     "not_found_handling": "404-page",
     // The Worker's ASSETS binding serves the pages it lets through (see
-    // worker/index.ts). The share page (/s/<code>) and the old app addresses
+    // worker/index.ts). Every page is listed so an old address forwards to
+    // stubsets.com before any file is served. The share page (/s/<code>) and the old app addresses
     // are answered by the Worker before any static file, in either case of "s".
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/index.html", "/app", "/app.html", "/demo", "/unsubscribe", "/robots.txt", "/sitemap.xml", "/api/*", "/s", "/s/*", "/S", "/S/*"]
+    "run_worker_first": ["/", "/index.html", "/app", "/app.html", "/demo", "/privacy", "/privacy.html", "/terms", "/terms.html", "/unsubscribe", "/robots.txt", "/sitemap.xml", "/api/*", "/s", "/s/*", "/S", "/S/*"]
   },
   // ACCESS_TEAM_DOMAIN (https://<team>.cloudflareaccess.com) and ACCESS_AUD
   // (the Access application's audience tag) turn on the Worker's own check of
@@ -42,7 +48,7 @@
     "SOURCE_CACHE": "on",
     "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}",
     // Where Google sends you back after "Connect Gmail".
-    "APP_URL": "https://concert.charliechonguyen.com"
+    "APP_URL": "https://stubsets.com"
   },
   // Secrets (wrangler secret put): GEMINI_API_KEY, SUPABASE_URL,
   // SUPABASE_SERVICE_ROLE_KEY, CONTACT_EMAIL, TICKETMASTER_API_KEY,
