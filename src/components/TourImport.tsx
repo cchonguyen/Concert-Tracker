@@ -11,6 +11,8 @@ import type { DryRunResult } from '../server/tours/dryRun';
 type Role = 'headliner' | 'co_headliner' | 'leg_partner';
 type Dry = DryRunResult & { seriesSlug: string; rowCount: number };
 
+// Three rows a request: the server classifies and writes each row inside one 50-call Worker request, and hands back
+// any row it could not reach (pendingLines).
 const CHUNK = 3;
 const OUTCOME_LABEL: Record<string, string> = {
   create_edition_and_link: 'New nights to add',
@@ -109,9 +111,23 @@ export const TourImport: React.FC<{
     const lines = dry.rows.filter((r) => r.outcome !== 'invalid_row').map((r) => r.line);
     const totals = { links: 0, artists: 0, editions: 0, skipped: 0 };
     try {
-      for (let i = 0; i < lines.length; i += CHUNK) {
-        const chunk = lines.slice(i, i + CHUNK);
-        setProgress(`Saving rows ${i + 1} to ${Math.min(i + CHUNK, lines.length)} of ${lines.length}`);
+      // A round saves what fits in one request; rows it did not reach come back as pendingLines and go first next round.
+      // A festival row that repeats an earlier one travels with it, so its weekend joins that row's link.
+      const firstOf = new Map(dry.rows.filter((r) => r.collapsedIntoLine !== undefined).map((r) => [r.line, r.collapsedIntoLine as number]));
+      const queue = [...lines];
+      const takeChunk = (): number[] => {
+        const chunk = queue.splice(0, CHUNK);
+        for (let i = queue.length - 1; i >= 0; i--) {
+          const first = firstOf.get(queue[i]);
+          if (first !== undefined && chunk.includes(first)) chunk.push(...queue.splice(i, 1));
+        }
+        chunk.sort((x, y) => x - y);
+        if (chunk.length > 10) queue.unshift(...chunk.splice(10)); // the server takes at most 10 rows a request
+        return chunk;
+      };
+      while (queue.length > 0) {
+        const chunk = takeChunk();
+        setProgress(`Saving rows: ${lines.length - queue.length - chunk.length} of ${lines.length} done`);
         const res: CommitSummary = await tourImportApi.commit({
           ...body(),
           batchId,
@@ -122,6 +138,11 @@ export const TourImport: React.FC<{
         totals.artists += res.counts.artists;
         totals.editions += res.counts.editionsCreated;
         totals.skipped += res.skipped.length;
+        const pending = res.pendingLines ?? [];
+        if (pending.length >= chunk.length) {
+          throw new Error('A row is too big to save in one request, so the import stopped. The rows before it are saved. Try again. If it stops at the same place, that row is too large to save.');
+        }
+        queue.unshift(...pending);
       }
       setResult(totals);
       setProgress(null);
