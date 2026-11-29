@@ -21,7 +21,7 @@ Charlie decided these on 2026-11-28 (thread "Audit the tour import spec"):
 
 | # | Decision |
 | --- | --- |
-| D1 | Acts from a tour CSV carry the owner's curation source (`extractor: 'admin_curation'`, `src/server/lineup/canonicalIngest.ts`) with the batch id and the row's `source_url`. New editions start `provisional`. They become `verified` only by the existing rules (`docs/auto-verify-spec.md`). |
+| D1 | Acts from a tour CSV carry the owner's curation source (`extractor: 'admin_curation'`, `src/server/lineup/canonicalIngest.ts`) with the batch id and the row's `source_url`. New editions are saved `verified`, and a matched `provisional` night is promoted to `verified`: the owner reviewed the list and its sources, so it is the owner's word, as an owner confirm in canonical ingest is (Charlie, 2026-11-28, replacing the first answer of provisional). A verified night stays as it is. |
 | D2 | When a member picks a date that is not on the tour, the owner gets a `review_queue` row (kind `tour_stop`) holding the series, date and venue text only. No member id. `review_queue.event_id` may point at the member's event, so the event can be linked once the night is added. |
 | D3 | A residency is a tour series (`event_series.kind = 'tour'`). Its nights are marked `stop_type = 'residency'`. `kind` gains no new value. |
 | D4 | Whether two runs of shows are one tour is the owner's call, not a rule. The upload lets the owner pick or create the target series. An existing edition that belongs to another series is shown in the dry run with a per-edition choice, "Move into this tour" or "Link only". For Max Styler, "Max Styler 2026 World Tour" is its own series. The 2026-10-03 Shrine night moves into it, and the 2025-06-26 Sound Nightclub show stays in "Max Styler". |
@@ -176,7 +176,7 @@ Parsing uses `parseCsv` (`src/services/listImport.ts`), with no new dependency. 
 | Outcome | When |
 | --- | --- |
 | `create_edition_and_link` | A `headline_stop`, `residency` or `support_slot` with no matching edition. |
-| `enrich_existing_edition` | `matchEdition` (`src/server/canon/match.ts`) finds the same occurrence: same date, same venue (by alias), same subject. Shows the blank fields it would fill, and whether the edition belongs to another series (the D4 choice). |
+| `enrich_existing_edition` | `matchEdition` (`src/server/canon/match.ts`) finds the same occurrence: same date, same venue (by alias), same subject. When it finds nothing, a shared night on that date at a close venue also matches: one name is the other with words added, so "Exposition Park" matches "Exposition Park South Lawn" (Charlie, 2026-11-28). The headliner's own night wins when several fit, and two or more left go to the owner to pick. Shows the blank fields it would fill, and whether the edition belongs to another series (the D4 choice). |
 | `link_existing_festival` | A `festival_slot` whose event name or venue matches a festival edition, and whose date (or date range) falls inside that edition's dates or weekends (`editionCoversDate`). A name match alone never links. |
 | `collapse_festival_duplicate` | A second row resolving to the same festival edition in the same file. Its notes are merged and its weekend is added to `weekends`. |
 | `create_festival_placeholder` | An unmatched `festival_slot`, stored with `edition_id` empty. |

@@ -4,7 +4,7 @@
 import type { CanonicalVenue, Edition, EditionHeader } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
-import { editionCoversDate, matchEdition } from '../canon/match';
+import { editionCoversDate, matchEdition, type MatchResult } from '../canon/match';
 import type { ParsedTour, TourRow, TourWarning } from './csv';
 import { SIMILAR_NAME_THRESHOLD, trigramSimilarity } from './names';
 
@@ -243,11 +243,22 @@ export async function dryRunTourImport(
     if (!inScope) continue;
 
     // headline_stop, residency, support_slot: one occurrence, matched by date, venue and subject.
-    const match = await matchEdition(catalog.store, {
+    let match: MatchResult = await matchEdition(catalog.store, {
       startDate: row.date,
       venue: row.venue,
       subjectKey: headlinerKey,
     });
+    // Same date and a close venue is the same night (Charlie, 2026-11-28): "Exposition Park" matches "Exposition Park
+    // South Lawn". The headliner's own night wins when several fit; two or more left go to the owner to pick.
+    if (match.kind === 'none' || match.kind === 'suggest') {
+      const close = closeVenueNights(catalog.editions, row.date, row.venue, headlinerKey);
+      if (close.length === 1) {
+        const full = await catalog.store.getEdition(close[0].id);
+        if (full) match = { kind: 'same', edition: full, via: 'date_venue_subject' };
+      } else if (close.length > 1) {
+        match = { kind: 'ambiguous', editions: close };
+      }
+    }
     if (match.kind === 'same') {
       const e: Edition = match.edition;
       const blank: string[] = [];
@@ -314,4 +325,27 @@ export async function dryRunTourImport(
     warnings,
     errors: parsed.errors,
   };
+}
+
+// One venue name is the other with words added ("Exposition Park" in "Exposition Park South Lawn"), ignoring a
+// leading "the". Different places that share one word ("Park", "Hall") are not close.
+export function venuesClose(a: string, b: string): boolean {
+  const words = (v: string) => normalizeName(v).replace(/^the\s+/, '').split(' ').filter(Boolean);
+  const wa = words(a);
+  const wb = words(b);
+  if (wa.length === 0 || wb.length === 0) return false;
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (short.length === 1 && long.length > 1) return long[0] === short[0] && short[0].length >= 5;
+  const set = new Set(long);
+  return short.every((w) => set.has(w));
+}
+
+// Shared nights on this date at a close venue. When the headliner has one of them, only theirs count.
+export function closeVenueNights(editions: EditionHeader[], date: string, venue: string, headlinerKey: string): EditionHeader[] {
+  if (!venue.trim()) return [];
+  const close = editions.filter(
+    (e) => e.status !== 'draft' && e.venue && venuesClose(venue, e.venue) && editionCoversDate(e, date).matched,
+  );
+  const theirs = close.filter((e) => e.subjectKey === headlinerKey);
+  return theirs.length > 0 ? theirs : close;
 }
