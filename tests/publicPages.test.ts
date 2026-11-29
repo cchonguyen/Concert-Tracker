@@ -118,3 +118,11 @@ test('every moved address is a custom domain in wrangler.jsonc, and every page r
   const first = wrangler.match(/"run_worker_first":\s*(\[[^\]]*\])/)?.[1] ?? '[]';
   for (const page of ['/', '/app', '/demo', '/privacy', '/terms', '/s/*', '/api/*']) assert.ok(first.includes(`"${page}"`), page);
 });
+
+test('the Worker forwards moved addresses before anything else', () => {
+  const worker = readFileSync(new URL('../worker/index.ts', import.meta.url), 'utf8');
+  const fetchBody = worker.slice(worker.indexOf('async fetch(request, env, ctx) {'));
+  const forward = fetchBody.indexOf('movedHostRedirect(new URL(request.url), request.method)');
+  assert.ok(forward > 0, 'fetch calls movedHostRedirect');
+  assert.ok(forward < fetchBody.indexOf('frontDoor('), 'before the front door');
+});
