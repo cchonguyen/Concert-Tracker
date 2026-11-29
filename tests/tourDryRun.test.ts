@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { CanonicalVenue, Edition, EditionHeader } from '../src/server/lineup/types.ts';
 import type { LineupStore } from '../src/server/lineup/store/types.ts';
 import { parseTourCsv } from '../src/server/tours/csv.ts';
-import { dryRunTourImport, type TourCatalog } from '../src/server/tours/dryRun.ts';
+import { dryRunTourImport, venuesClose, type TourCatalog } from '../src/server/tours/dryRun.ts';
 import { trigramSimilarity } from '../src/server/tours/names.ts';
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/tours/${name}`, 'utf8');
@@ -221,4 +221,34 @@ test('two venue records for one name are a warning', async () => {
   ];
   const result = await dryRunTourImport(parsed, { slug: 't', name: 'T' }, catalogFor([], { venues, aliases: {} }));
   assert.ok(result.warnings.some((w) => w.kind === 'two_venue_records' && w.venueIds.length === 2));
+});
+
+test('a tour row on the same date at a close venue matches the night already there (Exposition Park in Exposition Park South Lawn)', async () => {
+  const lawn = header({
+    id: 'ed-gryffin-lawn',
+    name: 'Gryffin at Exposition Park South Lawn',
+    startDate: '2026-10-24',
+    year: 2026,
+    venue: 'Exposition Park South Lawn',
+    city: 'Los Angeles',
+    subjectKey: 'gryffin',
+    status: 'provisional',
+  });
+  const csv = [
+    'tour_name,leg_name,headliner,date,end_date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+    '10 Years of Gryffin,,Gryffin,2026-10-24,,Exposition Park,Los Angeles,CA,USA,headline_stop,,scheduled,https://example.com/gryffin,',
+  ].join('\n');
+  const parsed = parseTourCsv(csv, '10 Years of Gryffin');
+  const result = await dryRunTourImport(parsed, { slug: '10-years-of-gryffin', name: '10 Years of Gryffin' }, catalogFor([lawn]));
+  const row = result.rows.find((r) => r.line === 2);
+  assert.equal(row?.outcome, 'enrich_existing_edition');
+  assert.equal(row?.editionId, 'ed-gryffin-lawn');
+});
+
+test('close venues: one name inside the other matches, a shared common word does not', () => {
+  assert.ok(venuesClose('Exposition Park', 'Exposition Park South Lawn'));
+  assert.ok(venuesClose('The Shrine', 'Shrine Expo Hall'));
+  assert.ok(!venuesClose('Echo Park', 'Exposition Park'));
+  assert.ok(!venuesClose('Park', 'Park MGM'));
+  assert.ok(!venuesClose('Hollywood Bowl', 'Hollywood Palladium'));
 });

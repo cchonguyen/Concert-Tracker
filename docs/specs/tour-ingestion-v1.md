@@ -176,7 +176,7 @@ Parsing uses `parseCsv` (`src/services/listImport.ts`), with no new dependency. 
 | Outcome | When |
 | --- | --- |
 | `create_edition_and_link` | A `headline_stop`, `residency` or `support_slot` with no matching edition. |
-| `enrich_existing_edition` | `matchEdition` (`src/server/canon/match.ts`) finds the same occurrence: same date, same venue (by alias), same subject. Shows the blank fields it would fill, and whether the edition belongs to another series (the D4 choice). |
+| `enrich_existing_edition` | `matchEdition` (`src/server/canon/match.ts`) finds the same occurrence: same date, same venue (by alias), same subject. When it finds nothing, a shared night on that date at a close venue also matches: one name is the other with words added, so "Exposition Park" matches "Exposition Park South Lawn" (Charlie, 2026-11-28). The headliner's own night wins when several fit, and two or more left go to the owner to pick. Shows the blank fields it would fill, and whether the edition belongs to another series (the D4 choice). |
 | `link_existing_festival` | A `festival_slot` whose event name or venue matches a festival edition, and whose date (or date range) falls inside that edition's dates or weekends (`editionCoversDate`). A name match alone never links. |
 | `collapse_festival_duplicate` | A second row resolving to the same festival edition in the same file. Its notes are merged and its weekend is added to `weekends`. |
 | `create_festival_placeholder` | An unmatched `festival_slot`, stored with `edition_id` empty. |
