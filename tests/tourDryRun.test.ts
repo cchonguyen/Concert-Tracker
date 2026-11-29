@@ -29,6 +29,7 @@ function fakeStore(editions: EditionHeader[], venues: CanonicalVenue[], aliases:
   const store = {
     listEditionHeaders: async () => editions,
     getEdition: async (id: string) => byId.get(id) ?? null,
+    getEditions: async (ids: string[]) => ids.map((id) => byId.get(id)).filter(Boolean),
     listEditionArtistRefs: async (opts: { editionIds?: string[] } = {}) => {
       calls.refReads = (calls.refReads ?? 0) + 1;
       return [...byId.values()]
@@ -39,6 +40,14 @@ function fakeStore(editions: EditionHeader[], venues: CanonicalVenue[], aliases:
     findVenueByAlias: async (n: string) => {
       const id = aliases[n];
       return id ? venues.find((v) => v.id === id) ?? null : null;
+    },
+    findVenuesByAliases: async (names: string[]) => {
+      const out = new Map<string, CanonicalVenue>();
+      for (const n of names) {
+        const v = aliases[n] ? venues.find((x) => x.id === aliases[n]) : undefined;
+        if (v) out.set(n, v);
+      }
+      return out;
     },
   };
   return store as unknown as LineupStore;
@@ -296,4 +305,39 @@ test('a tour file is still refused without stop_type, and a festival file needs 
   const csv = 'tour_name,leg_name,headliner,date,venue,city,region,country,lineup,status,source_url,notes\nFest,,A,2026-05-01,Park,LA,CA,US,,,,';
   assert.throws(() => parseTourCsv(csv), /stop_type/);
   assert.equal(parseTourCsv(csv, 'Fest', 'festival').rows.length, 1);
+});
+
+// Charlie's 14-row file ran the check out of its 50-subrequest budget (46 used before it failed). Each store read is
+// costed as the Supabase store pays it: a full edition or a venue alias is two requests, a list is one.
+test('a 14-night tour check stays well inside one request\'s subrequest budget', async () => {
+  const venues: CanonicalVenue[] = [];
+  const aliases: Record<string, string> = {};
+  const editions: EditionHeader[] = [];
+  const lines = ['tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes'];
+  for (let i = 1; i <= 14; i++) {
+    const day = String(i).padStart(2, '0');
+    venues.push({ id: `v-${i}`, name: `Hall ${i}`, city: `City ${i}`, region: 'CA', country: 'US', createdAt: '2024-01-01' });
+    aliases[`hall ${i}`] = `v-${i}`;
+    editions.push(header({
+      id: `ed-${i}`, name: `Gryffin at Hall ${i}`, startDate: `2026-03-${day}`, venue: `Hall ${i}`, venueId: `v-${i}`,
+      subjectKey: 'gryffin', city: `City ${i}`, year: 2026,
+    }));
+    lines.push(`Gryffin Tour,Leg 1,Gryffin,2026-03-${day},Hall ${i},City ${i},CA,US,headline_stop,,,poster,`);
+  }
+  const inner = fakeStore(editions, venues, aliases) as any;
+  const cost: Record<string, number> = { getEdition: 2, getEditions: 2, findVenueByAlias: 2, findVenuesByAliases: 2, listEditionHeaders: 1, listEditionArtistRefs: 1, findEditionByExternalId: 1 };
+  let used = 0;
+  const counted = new Proxy(inner, {
+    get(t, prop: string) {
+      const v = t[prop];
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) => { used += cost[prop] ?? 1; return v(...args); };
+    },
+  });
+  const catalog: TourCatalog = { store: counted, editions, venues, artists: [...ARTISTS, { key: 'gryffin', name: 'Gryffin' }], artistAliases: new Map() };
+  const parsed = parseTourCsv(lines.join('\n'), 'Gryffin Tour');
+  const result = await dryRunTourImport(parsed, { slug: 'gryffin-tour', name: 'Gryffin Tour' }, catalog);
+  assert.equal(result.counts.enrich_existing_edition, 14);
+  // The route also spends about four requests loading the catalog. One read per row used to cost 6 or more each.
+  assert.ok(used <= 10, `dry run used ${used} subrequests`);
 });

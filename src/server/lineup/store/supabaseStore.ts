@@ -2260,6 +2260,39 @@ export class SupabaseLineupStore implements LineupStore {
     return row ? rowToVenue(row) : null;
   }
 
+  // Aliases go in the URL 100 at a time, then one read of the venues they point to.
+  async findVenuesByAliases(aliasesNormalized: string[]): Promise<Map<string, CanonicalVenue>> {
+    const names = [...new Set(aliasesNormalized.filter(Boolean))];
+    const idsByAlias = new Map<string, Set<string>>();
+    for (let i = 0; i < names.length; i += 100) {
+      const hits = this.check(
+        await this.db.from('venue_aliases').select('alias_normalized, venue_id').in('alias_normalized', names.slice(i, i + 100)),
+        'findVenuesByAliases (apply 0041_shared_occurrences.sql)',
+      ) as any[] | null;
+      for (const h of hits ?? []) {
+        const set = idsByAlias.get(h.alias_normalized) ?? new Set<string>();
+        set.add(h.venue_id);
+        idsByAlias.set(h.alias_normalized, set);
+      }
+    }
+    const single = [...idsByAlias].filter(([, ids]) => ids.size === 1).map(([alias, ids]) => [alias, [...ids][0]] as const);
+    const out = new Map<string, CanonicalVenue>();
+    const venueIds = [...new Set(single.map(([, id]) => id))];
+    const byId = new Map<string, CanonicalVenue>();
+    for (let i = 0; i < venueIds.length; i += 100) {
+      const rows = this.check(
+        await this.db.from('canonical_venues').select('*').in('id', venueIds.slice(i, i + 100)),
+        'findVenuesByAliases',
+      ) as any[] | null;
+      for (const r of rows ?? []) byId.set(r.id, rowToVenue(r));
+    }
+    for (const [alias, id] of single) {
+      const v = byId.get(id);
+      if (v) out.set(alias, v);
+    }
+    return out;
+  }
+
   async addVenueAlias(venueId: string, aliasNormalized: string, source?: string, externalId?: string): Promise<void> {
     if (source && externalId) {
       const held = this.check(await this.db.from('venue_aliases').select('venue_id').eq('source', source).eq('external_id', externalId).maybeSingle(), 'addVenueAlias') as any;
