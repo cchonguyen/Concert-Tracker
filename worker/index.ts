@@ -333,6 +333,9 @@ async function runCron(env: Env): Promise<void> {
 
 export default {
   async fetch(request, env, ctx) {
+    // Old addresses forward to stubsets.com before anything else runs.
+    const forwarded = movedHostRedirect(new URL(request.url), request.method);
+    if (forwarded) return forwarded;
     const settings = workerSettings(env as unknown as Record<string, unknown>, process.env);
     const access = accessConfigFromEnv(settings);
     const answered = await frontDoor(request, {
