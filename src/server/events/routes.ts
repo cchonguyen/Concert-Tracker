@@ -6,9 +6,9 @@ import { DetailFinder, defaultFinders, dismissNearMatches, pickCandidate, resear
 import { geminiReader, type ReaderInference } from './detailsGemini';
 import { cityPoint, citySuggestions, placeGuess } from './place';
 import { applyLinkedPatch, editionPlaceValue, ensureCaptured, recordOverrides, resolveEvent, resolveEvents, unlinkEvent } from './inherit';
-import { applyPatch, clashfinderChoices, EventPatch, lineupSummary, newEvent, newEventFromEdition, sortEvents, startBulkLookups, startLineupLookup } from './service';
+import { applyPatch, clashfinderChoices, EventPatch, lineupSummary, newEvent, newEventFromEdition, sortEvents, withTypedArtist, startBulkLookups, startLineupLookup } from './service';
 import { enterTourOutcome, placeKey } from '../tours/match';
-import { tourStopChoices } from '../lineup/routes';
+import { tourStopChoices, typedArtistKey } from '../lineup/routes';
 import { DetailCandidate, EVENT_FIELDS, EventField, LineupSummary, LoggedEvent } from './types';
 import { isVerifiedStatus } from '../lineup/store/types';
 import { recordWhoISawTicks } from '../canon/memberTick';
@@ -160,13 +160,16 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
         const draft = ensureCaptured(newEvent(text, deps.now()));
         const parsed = parseEventInput(draft.input);
         // Tour stops first (docs/specs/tour-ingestion-v1.md): one stop links at once, several are choices, none falls through.
-        const tourStops = (await tourStopChoices(deps.store, draft.input, [])).tourStops;
+        const choices = await tourStopChoices(deps.store, draft.input, []);
+        const tourStops = choices.tourStops;
         const tourOutcome = enterTourOutcome(tourStops);
         if (tourOutcome === 'link') {
           const edition = await deps.store.getEdition(tourStops[0].editionId);
           if (edition) {
             const inferredWeekend = parsed.weekend ?? (parsed.startDate ? editionCoversDate(edition, parsed.startDate).weekend : undefined);
-            const linked = await saveEvent(newEventFromEdition(text, edition, deps.now(), inferredWeekend));
+            const linked = await saveEvent(
+              withTypedArtist(newEventFromEdition(text, edition, deps.now(), inferredWeekend), edition, choices.artistKey),
+            );
             const { event: shown, job } = await completeEditionLink(linked, edition);
             return res.status(201).json(job ? { event: shown, job } : { event: shown });
           }
@@ -243,7 +246,8 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       const pickable = edition && (isVerifiedStatus(edition.status) || (edition.seriesKind === 'tour' && edition.status !== 'draft'));
       if (!edition || !pickable) return res.status(404).json({ error: 'Edition not found.' });
       const weekendOpt = typeof req.body?.weekend === 'number' ? req.body.weekend : undefined;
-      const event = await saveEvent(newEventFromEdition(text, edition, deps.now(), weekendOpt));
+      const typedKey = edition.seriesKind === 'tour' ? await typedArtistKey(deps.store, text) : null;
+      const event = await saveEvent(withTypedArtist(newEventFromEdition(text, edition, deps.now(), weekendOpt), edition, typedKey));
       const { event: shown, job } = await completeEditionLink(event, edition);
       return res.status(201).json(job ? { event: shown, job } : { event: shown });
     } catch (err) {

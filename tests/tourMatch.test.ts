@@ -117,3 +117,20 @@ test('Enter links one tour stop at once, offers several as choices, and falls th
   assert.equal(enterTourOutcome([stop]), 'link', 'one stop links at once');
   assert.equal(enterTourOutcome([stop, { ...stop, editionId: 'ed-2' }]), 'choose', 'several stops are choices, never a link');
 });
+
+test('a show linked to a tour night credits only the typed artist, as the night bills it', async () => {
+  const { withTypedArtist, newEventFromEdition } = await import('../src/server/events/service.ts');
+  const night = {
+    id: 'ed-n', key: 'k', seriesSlug: 'max-tour', seriesKind: 'tour', year: 2026, name: 'Max Styler at Shrine Expo Hall',
+    startDate: '2026-10-03', venue: 'Shrine Expo Hall', status: 'verified', updatedAt: '2026-11-01T00:00:00.000Z',
+    performances: [
+      { artistKey: 'max styler', name: 'Max Styler', days: [], stages: [], status: 'billed', confidence: 1, sources: [] },
+      { artistKey: 'mesto', name: 'Mesto', days: [], stages: [], status: 'billed', confidence: 1, sources: [] },
+    ],
+  } as unknown as Edition;
+  const event = newEventFromEdition('max styler at shrine 2026-10-03', night, new Date('2026-11-29T00:00:00Z'));
+  const linked = withTypedArtist(event, night, 'max styler');
+  assert.deepEqual(linked.seen, [{ key: 'max styler', name: 'Max Styler', from: 'you' }], 'only the typed artist, never Mesto');
+  assert.deepEqual(withTypedArtist(event, night, 'someone else').seen, [], 'an artist not on the night adds nothing');
+  assert.deepEqual(withTypedArtist(event, night, null).seen, []);
+});

@@ -327,3 +327,13 @@ export function sortEvents(events: LoggedEvent[]): LoggedEvent[] {
   const when = (e: LoggedEvent) => e.startDate ?? (e.year ? `${e.year}-${String(e.month ?? 12).padStart(2, '0')}-99` : '9999');
   return [...events].sort((a, b) => when(b).localeCompare(when(a)) || b.createdAt.localeCompare(a.createdAt));
 }
+
+// A show linked to a tour night credits only the artist the person typed (docs/specs/tour-ingestion-v1.md): it goes
+// into seen as their own entry, named as the night bills it. The night's other acts stay offers ("+ Add"), never
+// ticked for them. Nothing is added when the typed artist is unknown or is not on that night.
+export function withTypedArtist(event: LoggedEvent, edition: Edition | EditionHeader, artistKey: string | null | undefined): LoggedEvent {
+  if (!artistKey || event.seen.length > 0) return event;
+  const act = 'performances' in edition ? edition.performances.find((p) => p.artistKey === artistKey) : undefined;
+  if (!act) return event;
+  return { ...event, seen: [{ key: normalizeName(act.name), name: act.name, from: 'you' }] };
+}
