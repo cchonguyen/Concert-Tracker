@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createEmailNotifier, isDigestTime } from '../src/server/email/notifier.ts';
-import { resendFromEnv, type EmailMessage, type EmailSender } from '../src/server/email/sender.ts';
+import { DEFAULT_EMAIL_FROM, resendFromEnv, type EmailMessage, type EmailSender } from '../src/server/email/sender.ts';
+import { readFileSync } from 'node:fs';
 import { memoryEmailPreferences } from '../src/server/email/store.ts';
 import { signUnsubscribe, verifyUnsubscribe } from '../src/server/email/unsubscribe.ts';
 import { clearMemberCache, resolveMember, type MemberDirectory } from '../src/server/auth/members.ts';
@@ -429,3 +430,9 @@ test('routes: POST /members sends invite email, PUT /access-requests/:email send
   assert.ok(putPref.body.optedOutAt);
 });
 
+
+test('emails come from the stubsets.com sender, in code and in wrangler.jsonc', () => {
+  assert.equal(DEFAULT_EMAIL_FROM, 'StubSets <notifications@stubsets.com>');
+  const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  assert.equal(wrangler.match(/"EMAIL_FROM":\s*"([^"]+)"/)?.[1], DEFAULT_EMAIL_FROM);
+});
