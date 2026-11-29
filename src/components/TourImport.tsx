@@ -198,7 +198,8 @@ export const TourImport: React.FC<{
 
   return (
     <Dialog title={festival ? 'Import a festival' : 'Import a tour'} onClose={onClose}>
-      <div className="space-y-4">
+      {/* The panel body scrolls and the confirm bar sticks to its bottom, so a long file never hides the Import button. */}
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5">
         <label className="block text-sm">
           <span className="text-text-muted">{festival ? 'Festival name' : 'Tour name'}</span>
           <input
@@ -374,7 +375,7 @@ export const TourImport: React.FC<{
                 {result.skipped > 0 ? `, ${result.skipped} rows skipped` : ''}.
               </Notice>
             ) : (
-              <div className="space-y-2">
+              <div className="sticky -bottom-5 -mx-5 -mb-5 space-y-2 border-t border-line bg-page px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
                 {unanswered.length > 0 && (
                   <ul className="text-sm text-text-muted">
                     {unanswered.slice(0, 5).map((u) => (
