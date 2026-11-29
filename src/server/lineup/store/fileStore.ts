@@ -2145,6 +2145,15 @@ export class FileLineupStore implements LineupStore {
     return venue ? clone(venue) : null;
   }
 
+  async findVenuesByAliases(aliasesNormalized: string[]) {
+    const out = new Map<string, CanonicalVenue>();
+    for (const alias of new Set(aliasesNormalized)) {
+      const venue = await this.findVenueByAlias(alias);
+      if (venue) out.set(alias, venue);
+    }
+    return out;
+  }
+
   // Tour tables. Mirrors tour_commit: a row whose key already exists is skipped; tour_changes only grows.
   async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
     const state = await this.load();

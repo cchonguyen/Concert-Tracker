@@ -221,7 +221,8 @@ test('scoped commit dry-run skips DB venue/edition lookups for rows outside only
     onlyLines: new Set([2, 3]),
     skipVenueCheck: true,
   });
-  assert.equal(venueLookups, 2, 'only the 2 scoped rows should query venue aliases, not all 11 CSV rows');
+  // Both scoped rows are at Sphere, so the batched read looks the name up once.
+  assert.ok(venueLookups >= 1 && venueLookups <= 2, `only the 2 scoped rows should query venue aliases, not all 11 CSV rows (got ${venueLookups})`);
   assert.equal(dry.rows.length, 2);
   assert.ok(editionLookups <= 2, `expected at most 2 edition lookups for 2 scoped rows, got ${editionLookups}`);
 });

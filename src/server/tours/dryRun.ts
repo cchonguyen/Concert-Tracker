@@ -125,6 +125,53 @@ export function artistKeyOf(name: string, catalog: Pick<TourCatalog, 'artists' |
   return exact ? exact.key : null;
 }
 
+// The dry run's reads, kept inside one Worker request's subrequest budget (docs/architecture/16-hosting.md). Without
+// this every row paid for its own edition list, venue alias lookup and full edition read, so a 14-row file ran out.
+// Edition headers come from the catalog already loaded, and every typed venue name and every edition on a row's date
+// is read in one batch up front. Anything else goes to the store as it is.
+export function dryRunReads(store: LineupStore, catalog: TourCatalog, rows: TourRow[]): {
+  store: LineupStore;
+  prefetch: () => Promise<void>;
+} {
+  const venues = new Map<string, Promise<CanonicalVenue | null>>();
+  const full = new Map<string, Edition | null>();
+  const overrides: Partial<LineupStore> = {
+    listEditionHeaders: (async (opts?: Parameters<LineupStore['listEditionHeaders']>[0]) => {
+      const o = typeof opts === 'number' ? { limit: opts } : (opts ?? {});
+      const filtered = o.startDate || o.seriesSlug || o.year !== undefined || (o.status && o.status !== 'all');
+      if (filtered) return store.listEditionHeaders(opts);
+      return o.limit !== undefined ? catalog.editions.slice(0, o.limit) : catalog.editions;
+    }) as LineupStore['listEditionHeaders'],
+    findVenueByAlias: (async (alias: string) => {
+      if (!venues.has(alias)) venues.set(alias, store.findVenueByAlias(alias));
+      return venues.get(alias)!;
+    }) as LineupStore['findVenueByAlias'],
+    getEdition: (async (id: string) => {
+      if (!full.has(id)) full.set(id, await store.getEdition(id));
+      return full.get(id) ?? null;
+    }) as LineupStore['getEdition'],
+  };
+  const wrapped = new Proxy(store, {
+    get(target, prop, receiver) {
+      if (prop in overrides) return (overrides as any)[prop];
+      const v = Reflect.get(target, prop, receiver);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+  const prefetch = async () => {
+    const names = [...new Set(rows.map((r) => normalizeName(r.venue)).filter(Boolean))];
+    if (names.length > 0) {
+      const found = await store.findVenuesByAliases(names);
+      for (const n of names) venues.set(n, Promise.resolve(found.get(n) ?? null));
+    }
+    const ids = catalog.editions.filter((e) => rows.some((r) => rowCoversEdition(e, r))).map((e) => e.id);
+    if (ids.length === 0) return;
+    for (const id of ids) full.set(id, null);
+    for (const e of await store.getEditions(ids)) full.set(e.id, e);
+  };
+  return { store: wrapped, prefetch };
+}
+
 export async function dryRunTourImport(
   parsed: ParsedTour,
   target: SeriesTarget,
@@ -133,6 +180,10 @@ export async function dryRunTourImport(
 ): Promise<DryRunResult> {
   const counts = emptyCounts();
   const rows: DryRunRow[] = [];
+  const inScopeRows = parsed.rows.filter((r) => !opts?.onlyLines || opts.onlyLines.has(r.line));
+  const reads = dryRunReads(catalog.store, catalog, inScopeRows);
+  await reads.prefetch();
+  const store = reads.store;
 
   const targetSlugOrNull = target.slug;
 
@@ -162,7 +213,7 @@ export async function dryRunTourImport(
   const venueMatch = async (typed: string): Promise<string | null> => {
     const key = normalizeName(typed);
     if (venueCache.has(key)) return venueCache.get(key)!;
-    const alias = await catalog.store.findVenueByAlias(key);
+    const alias = await store.findVenueByAlias(key);
     if (alias) {
       venueCache.set(key, alias.id);
       return alias.id;
@@ -324,7 +375,7 @@ export async function dryRunTourImport(
     if (!inScope) continue;
 
     // headline_stop, residency, support_slot: one occurrence, matched by date, venue and subject.
-    let match: MatchResult = await matchEdition(catalog.store, {
+    let match: MatchResult = await matchEdition(store, {
       startDate: row.date,
       venue: row.venue,
       subjectKey: headlinerKey,
@@ -334,7 +385,7 @@ export async function dryRunTourImport(
     if (match.kind === 'none' || match.kind === 'suggest') {
       const close = closeVenueNights(catalog.editions, row.date, row.venue, headlinerKey);
       if (close.length === 1) {
-        const full = await catalog.store.getEdition(close[0].id);
+        const full = await store.getEdition(close[0].id);
         if (full) match = { kind: 'same', edition: full, via: 'date_venue_subject' };
       } else if (close.length > 1) {
         match = { kind: 'ambiguous', editions: close };
@@ -387,7 +438,7 @@ export async function dryRunTourImport(
   if (!opts?.skipVenueCheck && candidateIds.length > 0) {
     try {
       for (const id of candidateIds) actCount.set(id, 0);
-      for (const ref of await catalog.store.listEditionArtistRefs({ editionIds: candidateIds })) {
+      for (const ref of await store.listEditionArtistRefs({ editionIds: candidateIds })) {
         actCount.set(ref.editionId, (actCount.get(ref.editionId) ?? 0) + 1);
       }
     } catch {

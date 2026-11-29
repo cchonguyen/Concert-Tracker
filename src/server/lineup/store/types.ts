@@ -567,6 +567,8 @@ export interface LineupStore {
   upsertVenue(v: { name: string; city?: string; region?: string; country?: string }): Promise<CanonicalVenue>;
   // The one venue holding this normalized alias; null when none, or when more than one venue holds it (never guessed).
   findVenueByAlias(aliasNormalized: string): Promise<CanonicalVenue | null>;
+  // findVenueByAlias for many names in a few requests (tour import check). Only names held by exactly one venue appear.
+  findVenuesByAliases(aliasesNormalized: string[]): Promise<Map<string, CanonicalVenue>>;
   // Tour import (migration 0065, docs/specs/tour-ingestion-v1.md). Writes go through tour_commit in one transaction.
   commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts>;
   listTourLinks(seriesSlug: string): Promise<TourLinkRow[]>;
