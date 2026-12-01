@@ -2487,12 +2487,21 @@ export class FileLineupStore implements LineupStore {
     let eventsMoved = 0;
     for (const e of Object.values(state.events)) if (e.editionId === dropId) { e.editionId = keepId; eventsMoved++; }
     const slot = (p: { artistKey: string; slotId?: string }) => `${p.artistKey}|${p.slotId ?? ''}`;
+    const isSolo = (p: { b2b?: string[] }) => !p.b2b || p.b2b.length === 0;
+    const soloKey = (p: { artistKey: string; name: string }) => normalizeName(p.artistKey) || normalizeName(p.name) || p.artistKey.trim().toLowerCase();
     const have = new Set(keep.performances.map(slot));
+    const haveSolo = new Set(keep.performances.filter(isSolo).map(soloKey));
     let dup = 0;
     let moved = 0;
     for (const p of drop.performances) {
-      if (have.has(slot(p))) dup++;
-      else { keep.performances.push(p); have.add(slot(p)); moved++; }
+      const sKey = isSolo(p) ? soloKey(p) : null;
+      if (have.has(slot(p)) || (sKey !== null && haveSolo.has(sKey))) dup++;
+      else {
+        keep.performances.push(p);
+        have.add(slot(p));
+        if (sKey !== null) haveSolo.add(sKey);
+        moved++;
+      }
     }
     let ext = 0;
     for (const r of state.editionExternalIds ?? []) if (r.editionId === dropId) { r.editionId = keepId; ext++; }

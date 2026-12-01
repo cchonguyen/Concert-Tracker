@@ -13,7 +13,7 @@ import { canonReviewRouter } from '../src/server/canon/reviewRoutes.ts';
 import { lineupRouter } from '../src/server/lineup/routes.ts';
 import { runAsMember } from '../src/server/auth/requestScope.ts';
 import { writeEdition } from '../src/server/canon/editions.ts';
-import { mergeCanonicalEditions } from '../src/server/lineup/canonicalIngest.ts';
+import { mergeCanonicalEditions, dedupeSoloPerformances } from '../src/server/lineup/canonicalIngest.ts';
 import { runCanonBackfill } from '../src/server/canon/backfill.ts';
 import type { Edition, EditionPerformance, LookupJob } from '../src/server/lineup/types.ts';
 import { newEvent } from '../src/server/events/service.ts';
@@ -564,4 +564,90 @@ test('runCanonBackfill auto-merges instead of enqueuing merge_suggestion when a 
     const cursor = (await store.getSetting<any>('canon_backfill'))!;
     assert.ok(cursor.done.includes('edition:e1'));
   });
+});
+
+test('mergeCanonicalEditions deduplicates solo artists across artistKey casing and slotId while keeping B2B sets', async () => {
+  await withFileStore(async (store) => {
+    await store.upsertEdition(ed('k1', 'Fest Keep', 2026, {
+      startDate: '2026-06-01',
+      venue: 'Park',
+      performances: [
+        {
+          ...perf('Ninajirachi', 'Ninajirachi'),
+          slotId: 'slot-1',
+          days: ['2026-06-01'],
+          stages: ['Main'],
+          confidence: 0.4,
+          verification: 'candidate',
+          sources: [{ sourceType: 'user', sourceUrl: 'u1', quotedSpan: 'Ninajirachi', evidence: 'billed', extractor: 'user' }],
+        },
+        {
+          ...perf('porter robinson', 'Porter Robinson'),
+          slotId: 'b2b-1',
+          b2b: ['madeon'],
+          days: ['2026-06-01'],
+          stages: ['Main'],
+          confidence: 0.9,
+          verification: 'verified',
+        },
+      ],
+    }));
+
+    await store.upsertEdition(ed('d1', 'Fest Drop', 2026, {
+      startDate: '2026-06-01',
+      venue: 'Park',
+      performances: [
+        {
+          ...perf('ninajirachi', 'Ninajirachi'),
+          slotId: 'slot-2',
+          days: ['2026-06-02'],
+          stages: ['Tent'],
+          confidence: 0.85,
+          verification: 'verified',
+          billing: 'headliner',
+          sources: [{ sourceType: 'promoter', sourceUrl: 'https://fest.example', quotedSpan: 'Ninajirachi', evidence: 'billed', extractor: 'promoter' }],
+        },
+        {
+          ...perf('porter robinson', 'Porter Robinson'),
+          days: ['2026-06-02'],
+          stages: ['Tent'],
+          confidence: 0.8,
+          verification: 'verified',
+        },
+      ],
+    }));
+
+    const res = await mergeCanonicalEditions(store, { keepId: 'k1', dropIds: ['d1'] });
+    const perfs = res.edition.performances;
+    // Expect 1 solo Ninajirachi, 1 B2B Porter Robinson, 1 solo Porter Robinson
+    assert.equal(perfs.length, 3);
+
+    const nina = perfs.filter((p) => p.name === 'Ninajirachi');
+    assert.equal(nina.length, 1);
+    assert.equal(nina[0].artistKey, 'ninajirachi');
+    assert.equal(nina[0].verification, 'verified');
+    assert.equal(nina[0].confidence, 0.85);
+    assert.equal(nina[0].billing, 'headliner');
+    assert.deepEqual(nina[0].days, ['2026-06-01', '2026-06-02']);
+    assert.deepEqual(nina[0].stages, ['Main', 'Tent']);
+    assert.equal(nina[0].sources.length, 2);
+
+    const porterRows = perfs.filter((p) => p.artistKey === 'porter robinson');
+    assert.equal(porterRows.length, 2);
+    assert.ok(porterRows.some((p) => Array.isArray(p.b2b) && p.b2b.includes('madeon')));
+    assert.ok(porterRows.some((p) => !p.b2b || p.b2b.length === 0));
+  });
+});
+
+test('dedupeSoloPerformances merges duplicate solo entries in a single list without collapsing B2Bs', () => {
+  const result = dedupeSoloPerformances([
+    { ...perf('Armin Van Buuren', 'Armin Van Buuren'), days: ['2026-01-01'], stages: ['A'], confidence: 0.5, verification: 'candidate' },
+    { ...perf('armin van buuren', 'Armin van Buuren'), days: ['2026-01-02'], stages: ['B'], confidence: 0.9, verification: 'verified' },
+    { ...perf('armin van buuren', 'Armin van Buuren'), b2b: ['ferry corsten'], slotId: 's1', days: ['2026-01-02'], stages: ['B'], confidence: 0.9, verification: 'verified' },
+  ]);
+  assert.equal(result.length, 2);
+  assert.equal(result[0].artistKey, 'armin van buuren');
+  assert.deepEqual(result[0].days, ['2026-01-01', '2026-01-02']);
+  assert.equal(result[0].verification, 'verified');
+  assert.deepEqual(result[1].b2b, ['ferry corsten']);
 });

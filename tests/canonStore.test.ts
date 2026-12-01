@@ -183,3 +183,18 @@ test('a failed merge says nothing changed, and names 0066 only for the tour link
   const { db: db2 } = fakeDb({ 'rpc:merge_editions': { data: null, error: { message: 'merge_editions: edition k not found' } } });
   await assert.rejects(new SupabaseLineupStore(db2 as any).mergeEditions('k', 'd', 'owner'), (e: Error) => !/apply/.test(e.message));
 });
+
+test('FileLineupStore.mergeEditions deduplicates solo artists across artistKey casing and slotId', async () => {
+  const store = await fresh();
+  await store.upsertEdition(edition('keep', [perf('armin van buuren'), perf('porter robinson', 's1')]));
+  await store.upsertEdition(edition('drop', [perf('Armin Van Buuren', 's2'), perf('tiesto')]));
+  const summary = await store.mergeEditions('keep', 'drop', 'owner', 'dedupe');
+  assert.equal(summary.performances_duplicate_dropped, 1);
+  assert.equal(summary.performances_moved, 1);
+  const kept = await store.getEdition('keep');
+  assert.equal(kept?.performances.length, 3);
+  assert.deepEqual(
+    kept?.performances.map((p) => p.artistKey),
+    ['armin van buuren', 'porter robinson', 'tiesto'],
+  );
+});
