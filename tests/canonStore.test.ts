@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -197,4 +198,12 @@ test('FileLineupStore.mergeEditions deduplicates solo artists across artistKey c
     kept?.performances.map((p) => p.artistKey),
     ['armin van buuren', 'porter robinson', 'tiesto'],
   );
+});
+
+test('migration 0070 uses grouped norm_key in solo_dups and grants merge_editions to service_role only', () => {
+  const sql = readFileSync('supabase/migrations/0070_dedupe_solo_performances_cleanup.sql', 'utf8');
+  assert.match(sql, /create or replace function public\.merge_editions/);
+  assert.match(sql, /with dup_groups as/);
+  assert.match(sql, /lower\(trim\(p2\.artist_key\)\) = dg\.norm_key/);
+  assert.match(sql, /grant execute on function public\.merge_editions\(text, text, text, text\) to service_role/);
 });
