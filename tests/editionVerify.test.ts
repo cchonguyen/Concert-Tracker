@@ -9,7 +9,8 @@ import { entitiesRouter } from '../src/server/entities/routes.ts';
 import { canonReviewRouter } from '../src/server/canon/reviewRoutes.ts';
 import { runAsMember } from '../src/server/auth/requestScope.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
-import type { Edition } from '../src/server/lineup/types.ts';
+import { undoEditionChange } from '../src/server/canon/editions.ts';
+import type { Edition, EditionPerformance } from '../src/server/lineup/types.ts';
 
 // Owner verify of a provisional shared edition (slice 12.4). Owner only; goes through writeEdition so undo works.
 
@@ -81,4 +82,88 @@ test('a non-owner gets 403 and nothing changes', async () => {
   assert.match(((await res.json()) as any).error, /Only the owner/);
   assert.equal((await store.getEdition('e1'))?.status, 'provisional');
   assert.equal((await store.listEditionChanges('e1')).length, 0);
+});
+
+const perf = (artistKey: string, name: string, verification: EditionPerformance['verification']): EditionPerformance => ({
+  artistKey,
+  name,
+  days: [],
+  stages: [],
+  status: 'billed',
+  confidence: 1,
+  sources: [],
+  verification,
+});
+
+test('owner verify promotes candidate acts too, records verifiedActs, and undo reverts both', async () => {
+  const { store, post } = await setup();
+  await store.upsertEdition(
+    ed('e2', {
+      performances: [
+        perf('alpha', 'Alpha', 'candidate'),
+        perf('beta', 'Beta', 'verified'),
+        perf('gamma', 'Gamma', 'candidate'),
+      ],
+    }),
+  );
+  const res = await post('/manage/canonical/editions/e2/verify');
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as any;
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.verifiedActs, ['alpha', 'gamma']);
+
+  const saved = await store.getEdition('e2');
+  assert.equal(saved?.status, 'verified');
+  assert.deepEqual(
+    saved?.performances.map((p) => [p.artistKey, p.verification]),
+    [
+      ['alpha', 'verified'],
+      ['beta', 'verified'],
+      ['gamma', 'verified'],
+    ],
+  );
+
+  const changes = await store.listEditionChanges('e2');
+  assert.deepEqual((changes[0].after as any)?.verifiedActs, ['alpha', 'gamma']);
+
+  const undo = await post(`/canon/changes/${body.changeId}/undo`, { editionId: 'e2' });
+  assert.equal(undo.status, 200);
+  const reverted = await store.getEdition('e2');
+  assert.equal(reverted?.status, 'provisional');
+  assert.deepEqual(
+    reverted?.performances.map((p) => [p.artistKey, p.verification]),
+    [
+      ['alpha', 'candidate'],
+      ['beta', 'verified'],
+      ['gamma', 'candidate'],
+    ],
+  );
+});
+
+test('undo reverts an acts-only backfill change back to candidate', async () => {
+  const { store } = await setup();
+  await store.upsertEdition(
+    ed('e3', {
+      status: 'verified',
+      performances: [perf('alpha', 'Alpha', 'verified'), perf('beta', 'Beta', 'verified')],
+    }),
+  );
+  const change = await store.recordEditionChange({
+    editionId: 'e3',
+    actor: 'owner',
+    reason: 'backfill: verify candidate acts on verified editions',
+    before: { verifiedActs: ['alpha'] },
+    after: { verifiedActs: ['alpha'] },
+  });
+  const res = await undoEditionChange(store, 'e3', change.id, 'owner');
+  assert.equal(res.ok, true);
+  const reverted = await store.getEdition('e3');
+  assert.equal(reverted?.status, 'verified');
+  assert.deepEqual(
+    reverted?.performances.map((p) => [p.artistKey, p.verification]),
+    [
+      ['alpha', 'candidate'],
+      ['beta', 'verified'],
+    ],
+  );
 });

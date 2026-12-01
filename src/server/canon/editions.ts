@@ -224,15 +224,34 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
   if (typeof addedAct === 'string') return undoLineupAct(store, edition, change, addedAct, actor);
   const tickAct = (change.after as Snapshot | null)?.[MEMBER_TICK_KEY];
   if (typeof tickAct === 'string') return undoMemberTick(store, edition, change, tickAct, actor);
+  const rawVerifiedActs = (change.after as Snapshot | null)?.[OWNER_VERIFIED_ACTS_KEY];
+  const verifiedActs = Array.isArray(rawVerifiedActs)
+    ? rawVerifiedActs.filter((k): k is string => typeof k === 'string')
+    : [];
   // weather is recorded with the field edits. It is restored to null when the change had none.
   const fields = Object.keys(change.after ?? {}).filter((k): k is Field | 'weather' => (FIELDS as readonly string[]).includes(k) || k === 'weather');
   const before = change.before ?? {};
   // The edition's first write (name was empty before) and summary-only changes cannot be rolled back as a field edit.
-  if (fields.length === 0 || ('name' in before && before.name == null)) return { ok: false, reason: 'not_undoable' };
+  if ((fields.length === 0 && verifiedActs.length === 0) || ('name' in before && before.name == null)) return { ok: false, reason: 'not_undoable' };
   const current = snapshot(edition);
   // A later change touched these fields when the edition no longer holds what this change wrote.
   if (fields.some((f) => !sameValue(current[f], (change.after as Snapshot)[f]))) return { ok: false, reason: 'stale' };
+  if (verifiedActs.length > 0) {
+    const byKey = new Map(edition.performances.map((p) => [p.artistKey, p]));
+    if (verifiedActs.some((k) => {
+      const act = byKey.get(k);
+      return !act || (act.verification ?? 'verified') !== 'verified';
+    })) {
+      return { ok: false, reason: 'stale' };
+    }
+  }
   const restored = { ...edition, updatedAt: new Date().toISOString() } as Edition;
+  if (verifiedActs.length > 0) {
+    const revertKeys = new Set(verifiedActs);
+    restored.performances = edition.performances.map((p) =>
+      revertKeys.has(p.artistKey) ? { ...p, verification: 'candidate' as const } : p,
+    );
+  }
   for (const f of fields) {
     if (f === 'weekends') {
       restored.weekends = Array.isArray(before[f]) ? normalizeWeekends(before[f] as EditionWeekend[]) ?? undefined : undefined;
@@ -257,7 +276,14 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
       (restored as any)[f] = before[f] ?? undefined;
     }
   }
-  const written = await writeEdition(store, { edition: restored, actor, reason: `undo of ${changeId}` });
+  const written = await writeEdition(store, {
+    edition: restored,
+    actor,
+    reason: `undo of ${changeId}`,
+    ...(verifiedActs.length > 0
+      ? { extra: { before: { [OWNER_VERIFIED_ACTS_KEY]: verifiedActs }, after: { [OWNER_VERIFIED_ACTS_KEY]: null } } }
+      : {}),
+  });
   await store.markChangeUndone(changeId);
   const confirmed = (change.after as Snapshot | null)?.[INFERENCE_CONFIRMED_KEY];
   if (typeof confirmed === 'string') await reactivateConfirmed(store, editionId, confirmed, actor, changeId);
@@ -459,4 +485,45 @@ async function undoAutoEdition(store: LineupStore, edition: Edition, change: Edi
   });
   await store.markChangeUndone(change.id);
   return { ok: true, change: written.change ?? change };
+}
+
+// Owner verification ("Verify for everyone" or review queue): sets a provisional edition to verified
+// and promotes all candidate acts on its lineup to verified in the same audited change.
+export const OWNER_VERIFIED_ACTS_KEY = 'verifiedActs';
+
+export type OwnerVerifyEditionResult =
+  | { ok: true; edition: Edition; changeId: string | null; verifiedActs: string[] }
+  | { ok: false; reason: 'unknown' | 'not_provisional' };
+
+export async function ownerVerifyEdition(
+  store: LineupStore,
+  input: { editionId: string; actor: string; reason: string },
+): Promise<OwnerVerifyEditionResult> {
+  const edition = await store.getEdition(input.editionId);
+  if (!edition) return { ok: false, reason: 'unknown' };
+  if (edition.status !== 'provisional') return { ok: false, reason: 'not_provisional' };
+  const verifiedActs = edition.performances.filter((p) => p.verification === 'candidate').map((p) => p.artistKey);
+  const next: Edition = {
+    ...edition,
+    status: 'verified',
+    performances:
+      verifiedActs.length > 0
+        ? edition.performances.map((p) => (p.verification === 'candidate' ? { ...p, verification: 'verified' as const } : p))
+        : edition.performances,
+    updatedAt: new Date().toISOString(),
+  };
+  const written = await writeEdition(store, {
+    edition: next,
+    actor: input.actor,
+    reason: input.reason,
+    ...(verifiedActs.length > 0
+      ? {
+          extra: {
+            before: { [OWNER_VERIFIED_ACTS_KEY]: verifiedActs },
+            after: { [OWNER_VERIFIED_ACTS_KEY]: verifiedActs },
+          },
+        }
+      : {}),
+  });
+  return { ok: true, edition: next, changeId: written.change?.id ?? null, verifiedActs };
 }

@@ -6,7 +6,7 @@ import { isOwner } from '../entities/canonicalManage';
 import { EditionOccurrenceConflictError, isVerifiedStatus, LineupStore } from '../lineup/store/types';
 import { logServerError } from '../lineup/http';
 import type { Edition, ReviewQueueItem, ReviewQueueKind } from '../lineup/types';
-import { undoEditionChange, writeEdition } from './editions';
+import { ownerVerifyEdition, undoEditionChange, writeEdition } from './editions';
 
 const KINDS: ReviewQueueKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'lineup_proposal', 'tour_stop'];
 const STATUSES = ['open', 'resolved', 'dismissed', 'promoted', 'verified', 'merged'];
@@ -121,12 +121,17 @@ export function canonReviewRouter(store: LineupStore): Router {
   router.post('/canon/review/:id/verify', guard(async (req, res) => {
     const item = await openItem(req.params.id, 'provisional');
     const edition = await editionOf(item);
-    const next: Edition = { ...edition, status: 'verified', updatedAt: new Date().toISOString() };
-    const written = isVerifiedStatus(edition.status)
-      ? { change: undefined }
-      : await writeEdition(store, { edition: next, actor: 'owner', reason: 'verified by owner' });
+    let changeId: string | null = null;
+    let updated = edition;
+    if (!isVerifiedStatus(edition.status)) {
+      const result = await ownerVerifyEdition(store, { editionId: edition.id, actor: 'owner', reason: 'verified by owner' });
+      if (result.ok) {
+        changeId = result.changeId;
+        updated = result.edition;
+      }
+    }
     await close(item.id, 'verified');
-    res.json({ ok: true, changeId: written.change?.id ?? null, edition: publicEdition(next) });
+    res.json({ ok: true, changeId, edition: publicEdition(updated) });
   }));
 
   router.post('/canon/review/:id/merge', guard(async (req, res) => {

@@ -909,9 +909,9 @@ export const canonicalApi = {
       signal ? { signal } : undefined,
     ),
   edition: (id: string) => request<{ edition: Edition }>(`/api/manage/canonical/editions/${encodeURIComponent(id)}`),
-  // Owner only: turn a provisional (member-entered) edition into a verified one. Undo with inboxApi.undo(changeId, id).
+  // Owner only: turn a provisional (member-entered) edition and its candidate acts into verified. Undo with inboxApi.undo(changeId, id).
   verifyEdition: (id: string) =>
-    request<{ ok: boolean; changeId: string | null; edition: { id: string; name: string; status: string } }>(
+    request<{ ok: boolean; changeId: string | null; verifiedActs?: string[]; edition: { id: string; name: string; status: string } }>(
       `/api/manage/canonical/editions/${encodeURIComponent(id)}/verify`,
       post({}),
     ),
