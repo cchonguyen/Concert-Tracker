@@ -75,3 +75,30 @@ test('nothing outside editions.ts and the stores calls store.upsertEdition', asy
   await walk(root);
   assert.deepEqual(bad, []);
 });
+
+test('writeEdition closes stale needs_review lookup_jobs when an edition becomes verified with a lineup', async () => {
+  const s = await fresh();
+  let closed: Array<{ editionId: string; editionKey: string }> = [];
+  s.closeStaleReviewJobs = async (editionId: string, editionKey: string) => {
+    closed.push({ editionId, editionKey });
+    return 1;
+  };
+  const { writeEdition } = await import('../src/server/canon/editions.ts');
+  await writeEdition(s, {
+    before: null,
+    actor: 'owner:test',
+    reason: 'Verify with lineup',
+    edition: {
+      id: 'ed-stale-1',
+      key: 'test-fest/2026-06-01',
+      name: 'Test Fest',
+      year: 2026,
+      startDate: '2026-06-01',
+      status: 'verified',
+      hasLineup: true,
+      performances: [],
+      updatedAt: '2026-12-01T00:00:00Z',
+    },
+  });
+  assert.deepEqual(closed, [{ editionId: 'ed-stale-1', editionKey: 'test-fest/2026-06-01' }]);
+});

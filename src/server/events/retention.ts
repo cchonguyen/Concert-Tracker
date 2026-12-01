@@ -20,11 +20,13 @@ export function retentionCutoffs(now: Date): { trashBefore: string; logBefore: s
 export interface RetentionStore {
   purgeDeletedEvents(olderThan: string): Promise<number>;
   purgeActivity(olderThan: string): Promise<number>;
+  purgeCachedResponses?(olderThan: string): Promise<number>;
 }
 
-export async function runRetention(store: RetentionStore, now: Date): Promise<{ events: number; activity: number }> {
+export async function runRetention(store: RetentionStore, now: Date): Promise<{ events: number; activity: number; cache: number }> {
   const cutoffs = retentionCutoffs(now);
   const events = await store.purgeDeletedEvents(cutoffs.trashBefore);
   const activity = await store.purgeActivity(cutoffs.logBefore);
-  return { events, activity };
+  const cache = store.purgeCachedResponses ? await store.purgeCachedResponses(now.toISOString()) : 0;
+  return { events, activity, cache };
 }

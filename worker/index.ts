@@ -131,13 +131,13 @@ async function runCron(env: Env): Promise<void> {
   if (isRetentionTime(now)) {
     try {
       const purged = await runRetention(deps.store, now);
-      console.log(`Retention: ${purged.events} deleted shows, ${purged.activity} log rows erased.`);
+      console.log(`Retention: ${purged.events} deleted shows, ${purged.activity} log rows, ${purged.cache} cached responses erased.`);
     } catch (err) {
       console.error('Retention failed:', err instanceof Error ? err.message : String(err));
     }
   }
-  // Every 10 minutes (minute 6): re-check a few provisional editions for verification, owner only (docs/specs/verify-by-default.md).
-  if (now.getUTCMinutes() % 10 === 6) {
+  // Hourly (minute 30): re-check a few provisional editions for verification, owner only (docs/specs/verify-by-default.md).
+  if (now.getUTCMinutes() === 30) {
     try {
       let store: typeof deps.store | null = deps.store;
       if (multiUserFromEnv(workerSettings(env as unknown as Record<string, unknown>, process.env))) {
@@ -188,9 +188,8 @@ async function runCron(env: Env): Promise<void> {
   // Backfill provisional shared editions from members' existing dated events (accepted notice v2 only),
   // a few per run, cursor per member in that member's settings. Multi-user only; counts are all that is logged.
   try {
-    // Every fifth minute (minute 1): a finished member still costs two settings reads, so the idle cost stays low.
-    // Staggered after canon backfill (minute 0).
-    const db = multiUserFromEnv(settings) && now.getUTCMinutes() % 5 === 1 ? getSupabaseClient() : null;
+    // Hourly (minute 10): staggered from other maintenance sweeps to keep idle DB load minimal.
+    const db = multiUserFromEnv(settings) && now.getUTCMinutes() === 10 ? getSupabaseClient() : null;
     if (db) {
       const members = await supabaseMemberDirectory(db).listMembers();
       const trace = startTrace('backfill');
@@ -234,11 +233,11 @@ async function runCron(env: Env): Promise<void> {
       // Best effort: the budget may be spent.
     }
   }
-  // Minutes 3 and 4 of every 5 (3, 4, 8, 9 ...), which no other cron job uses: link each member's events (owner included) that match exactly one
+  // Hourly (minute 40): link each member's events (owner included) that match exactly one
   // verified edition by date, name and venue, then give a draft shared edition to the rest (docs/specs/series-sync.md).
   // Each link is recorded on the event and undone by Unlink.
   try {
-    const db = multiUserFromEnv(settings) && now.getUTCMinutes() % 5 >= 3 ? getSupabaseClient() : null;
+    const db = multiUserFromEnv(settings) && now.getUTCMinutes() === 40 ? getSupabaseClient() : null;
     if (db) {
       const members = await supabaseMemberDirectory(db).listMembers();
       const report = await runAutoLink(deps.store, members, { now });
@@ -247,10 +246,8 @@ async function runCron(env: Env): Promise<void> {
   } catch (err) {
     console.error('Auto-link failed:', err instanceof Error ? err.message : String(err));
   }
-  // Backfill shared editions from the owner's events and email imports, up to 20 a run (fewer when
-  // the subrequest budget is short). Owner only: with multi-user on it reads the owner's scoped store.
-  // Throttled to every 5 minutes to keep idle cost low.
-  if (now.getUTCMinutes() % 5 === 0) {
+  // Hourly (minute 20): backfill shared editions from the owner's events and email imports.
+  if (now.getUTCMinutes() === 20) {
     try {
       let store: typeof deps.store | null = deps.store;
       if (multiUserFromEnv(settings)) {
@@ -274,8 +271,8 @@ async function runCron(env: Env): Promise<void> {
   }
   // Research up to 5 events still 'pending' (rungs 1 and 2, no Brave, no reader), owner only, as many
   // as the subrequest budget allows (worst case 3 + 5 * 25 = 128; backfillResearch.ts).
-  // Throttled to every 5 minutes (minute 2) to stagger subrequest budget against backfills.
-  if (now.getUTCMinutes() % 5 === 2) {
+  // Throttled to every 15 minutes (minute 2, 17, 32, 47) to keep idle DB load low.
+  if (now.getUTCMinutes() % 15 === 2) {
     const pendingUsers =
       typeof deps.store.listPendingResearchUserIds === 'function'
         ? new Set(await deps.store.listPendingResearchUserIds())

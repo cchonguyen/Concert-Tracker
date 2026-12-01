@@ -118,6 +118,20 @@ export async function writeEdition(store: LineupStore, rawInput: WriteEditionInp
   // a spent budget must not leave a saved change without its history row.
   const change = await recordChange(store, rec);
   await healAfterWrite(store, input.edition, existing, input.actor);
+  const nowVerifiedWithLineup =
+    (input.edition.status === 'verified' || input.edition.status === 'confirmed') &&
+    (input.edition.hasLineup === true || (input.edition.performances?.length ?? 0) > 0);
+  const wasVerifiedWithLineup =
+    !!existing &&
+    (existing.status === 'verified' || existing.status === 'confirmed') &&
+    (existing.hasLineup === true || (existing.performances?.length ?? 0) > 0);
+  if (nowVerifiedWithLineup && !wasVerifiedWithLineup && store.closeStaleReviewJobs) {
+    try {
+      await store.closeStaleReviewJobs(input.edition.id, input.edition.key, input.edition.updatedAt || new Date().toISOString());
+    } catch {
+      // Non-fatal: stale review job cleanup never blocks a verified edition save.
+    }
+  }
   return { changed: true, change };
 }
 

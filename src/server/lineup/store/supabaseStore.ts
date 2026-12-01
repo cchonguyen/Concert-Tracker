@@ -207,6 +207,20 @@ export class SupabaseLineupStore implements LineupStore {
     this.check(await this.own('lookup_jobs').upsert(this.stamp(this.jobToRow(job))), 'updateJob');
   }
 
+  async closeStaleReviewJobs(editionId: string, editionKey: string, nowIso: string): Promise<number> {
+    if (this.scope) return 0;
+    const orFilter = `edition_id.eq.${editionId},edition_key.eq.${editionKey}`;
+    const { data, error } = await this.db
+      .from('lookup_jobs')
+      .update({ status: 'confirmed', stage: 'done', edition_id: editionId, updated_at: nowIso })
+      .eq('status', 'needs_review')
+      .is('event_id', null)
+      .or(orFilter)
+      .select('id');
+    if (error) throw new Error(`Supabase closeStaleReviewJobs failed: ${error.message}`);
+    return (data ?? []).length;
+  }
+
   async listJobs(limit: number) {
     const data = this.check(
       await this.mine(this.own('lookup_jobs').select('*')).order('created_at', { ascending: false }).limit(limit),
@@ -1157,6 +1171,45 @@ export class SupabaseLineupStore implements LineupStore {
     return (rows ?? []).map((r: any) => this.rowToEvent(r));
   }
 
+  async latestAutoLinkWatermark(): Promise<{ editionUpdatedAt: string | null; eventUpdatedAt: string | null }> {
+    const [edRes, evRes] = await Promise.all([
+      this.db.from('event_editions').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+      this.db.from('logged_events').select('updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (edRes.error) throw new Error(`Supabase latestAutoLinkWatermark editions failed: ${edRes.error.message}`);
+    if (evRes.error) throw new Error(`Supabase latestAutoLinkWatermark events failed: ${evRes.error.message}`);
+    return {
+      editionUpdatedAt: (edRes.data as any)?.updated_at ?? null,
+      eventUpdatedAt: (evRes.data as any)?.updated_at ?? null,
+    };
+  }
+
+  async listAllActiveEventsByUser(): Promise<Map<string, LoggedEvent[]>> {
+    if (this.scope) return new Map();
+    const out = new Map<string, LoggedEvent[]>();
+    const PAGE = 1000;
+    for (let from = 0; ; from += PAGE) {
+      const rows = this.check(
+        await this.db
+          .from('logged_events')
+          .select('*')
+          .is('deleted_at', null)
+          .order('id', { ascending: true })
+          .range(from, from + PAGE - 1),
+        'listAllActiveEventsByUser',
+      );
+      for (const r of rows ?? []) {
+        const uid = (r as any).user_id as string | null;
+        if (!uid) continue;
+        const list = out.get(uid) ?? [];
+        list.push(this.rowToEvent(r));
+        out.set(uid, list);
+      }
+      if (!rows || rows.length < PAGE) break;
+    }
+    return out;
+  }
+
   async listPendingResearchEvents(limit = 50): Promise<LoggedEvent[]> {
     const rows = this.check(
       await this.mine(
@@ -2017,11 +2070,16 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async putCachedResponse(e: CachedResponse) {
-    // Expired rows are removed as new ones arrive, so the table stays small.
-    await this.db.from('source_response_cache').delete().lt('expires_at', e.fetchedAt);
     await this.db.from('source_response_cache').upsert({
       key: e.key, source_type: e.sourceType, status: e.status, body: e.body, fetched_at: e.fetchedAt, expires_at: e.expiresAt,
     });
+  }
+
+  async purgeCachedResponses(olderThan: string): Promise<number> {
+    if (this.scope) return 0;
+    const { data, error } = await this.db.from('source_response_cache').delete().lt('expires_at', olderThan).select('key');
+    if (error) return 0;
+    return (data ?? []).length;
   }
 
   // share_links (0015) is optional: only the share page needs it.

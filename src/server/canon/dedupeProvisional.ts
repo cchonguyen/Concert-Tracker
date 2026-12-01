@@ -17,7 +17,7 @@ import { editionsMatch, subjectOf } from './match';
 
 const SCAN_LIMIT = 5000;
 export const DEDUPE_MERGE_LIMIT = 40;
-const MERGE_COST = 2;
+const MERGE_COST = 8;
 export const DEDUPE_ACTOR = 'system:dedupe';
 export const DEDUPE_REASON = 'Duplicate provisional edition from the member backfill (same name, date and venue)';
 
