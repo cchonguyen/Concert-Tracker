@@ -92,16 +92,24 @@ test('promote closes an override the edition already holds, with no new change',
   assert.match(((await stale.json()) as any).error, /now says "Comfort In Chaos Tour"/);
 });
 
-test('verify sets the edition to verified; wrong kind and unknown id are 4xx', async () => {
+test('verify sets the edition to verified and promotes candidate acts; wrong kind and unknown id are 4xx', async () => {
   const { store, post } = await setup();
-  await store.upsertEdition(ed('e1'));
+  await store.upsertEdition(
+    ed('e1', {
+      performances: [
+        { artistKey: 'a1', name: 'Act One', days: [], stages: [], status: 'billed', confidence: 1, sources: [], verification: 'candidate' },
+      ],
+    }),
+  );
   const prov = await store.addReviewItem({ kind: 'provisional', editionId: 'e1', payload: {} });
   const ov = await store.addReviewItem({ kind: 'override', editionId: 'e1', payload: { field: 'city', old: null, new: 'X' } });
   assert.equal((await post(`/canon/review/${ov.id}/verify`)).status, 400);
   assert.equal((await post('/canon/review/nope/verify')).status, 404);
   assert.equal((await post('/canon/review/bad id!/verify')).status, 400);
   assert.equal((await post(`/canon/review/${prov.id}/verify`)).status, 200);
-  assert.equal((await store.getEdition('e1'))?.status, 'verified');
+  const updated = await store.getEdition('e1');
+  assert.equal(updated?.status, 'verified');
+  assert.equal(updated?.performances[0].verification, 'verified');
   assert.equal((await store.listEditionChanges('e1'))[0].reason, 'verified by owner');
 });
 

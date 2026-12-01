@@ -23,7 +23,7 @@ A lineup act is verified in code when an external source has its name and date, 
 
 These rules change, so AGENTS.md and ARCHITECTURE.md change first, in the same PR.
 
-- **Shared-edition verification (AGENTS.md).** Today an edition becomes `verified` by the owner's tap, a verified ticket email, or a canonical ingest. Add: an edition also becomes `verified` in code when its name, act, location, venue and date are all filled from verified sources. The owner's tap stays available and is still logged.
+- **Shared-edition verification (AGENTS.md).** Today an edition becomes `verified` by the owner's tap ("Verify for everyone" or the Review Queue), a verified ticket email, or a canonical ingest. The owner's tap also promotes any `candidate` acts on that edition's lineup to `verified` in the same logged, undoable change. Add: an edition also becomes `verified` in code when its name, act, location, venue and date are all filled from verified sources. The owner's tap stays available and is still logged.
 - **Act status.** A shared act carries a status: `candidate` or `verified`. Members see verified acts only of a verified edition. Owners see both.
 - **Source rule (AGENTS.md, "every stored act").** A member's own tick is stored with source type `your entry`, the typed text as the quoted span, and no user id in the shared row. Its audit record lives in `edition_changes` (owner only).
 - **Sources that verify.** Anything in `docs/architecture/08-sources.md` that returns a name and date for an act counts, as long as the terms in that document allow storing what is needed (see Conflicts).

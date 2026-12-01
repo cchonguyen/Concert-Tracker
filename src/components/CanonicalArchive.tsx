@@ -1871,14 +1871,24 @@ const EditionDetail: React.FC<{
   const [editingFacts, setEditingFacts] = useState(false);
   const [verifying, setVerifying] = useState(false);
   // The last verify or undo result, kept with its edition id so it never shows on another edition.
-  const [verifyNote, setVerifyNote] = useState<{ editionId: string; text: string; changeId?: string } | null>(null);
+  const [verifyNote, setVerifyNote] = useState<{ editionId: string; text: string; changeId?: string; verifiedActs?: string[] } | null>(null);
   const verifyError = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
   const verifyEdition = async () => {
     setVerifying(true);
     try {
       const r = await canonicalApi.verifyEdition(edition.id);
-      setVerifyNote({ editionId: edition.id, text: 'Verified. Members can now see it.', changeId: r.changeId ?? undefined });
-      onFactsSaved({ ...edition, status: 'verified' });
+      const verifiedActs = r.verifiedActs ?? edition.performances.filter((p) => p.verification === 'candidate').map((p) => p.artistKey);
+      const actKeys = new Set(verifiedActs);
+      const performances =
+        actKeys.size > 0
+          ? edition.performances.map((p) => (actKeys.has(p.artistKey) ? { ...p, verification: 'verified' as const } : p))
+          : edition.performances;
+      const text =
+        verifiedActs.length > 0
+          ? `Verified edition and ${verifiedActs.length} ${verifiedActs.length === 1 ? 'act' : 'acts'}. Members can now see them.`
+          : 'Verified. Members can now see it.';
+      setVerifyNote({ editionId: edition.id, text, changeId: r.changeId ?? undefined, verifiedActs });
+      onFactsSaved({ ...edition, status: 'verified', performances });
     } catch (e) {
       setVerifyNote({ editionId: edition.id, text: `Could not verify. ${verifyError(e)}` });
     } finally {
@@ -1889,8 +1899,13 @@ const EditionDetail: React.FC<{
     setVerifying(true);
     try {
       await inboxApi.undo(changeId, edition.id);
+      const revertKeys = new Set(verifyNote?.editionId === edition.id ? (verifyNote.verifiedActs ?? []) : []);
+      const performances =
+        revertKeys.size > 0
+          ? edition.performances.map((p) => (revertKeys.has(p.artistKey) ? { ...p, verification: 'candidate' as const } : p))
+          : edition.performances;
       setVerifyNote({ editionId: edition.id, text: 'Undone. The edition is provisional again.' });
-      onFactsSaved({ ...edition, status: 'provisional' });
+      onFactsSaved({ ...edition, status: 'provisional', performances });
     } catch (e) {
       // Keep the change id so Undo can be tried again.
       setVerifyNote({ editionId: edition.id, text: `Could not undo. ${verifyError(e)}`, changeId });

@@ -42,7 +42,7 @@ import {
 } from '../lineup/canonicalIngest';
 import { seriesSlugFor } from '../lineup/text';
 import type { Edition, SeriesKind, SeriesRecord, SourceType } from '../lineup/types';
-import { addEditionAct, writeEdition } from '../canon/editions';
+import { addEditionAct, ownerVerifyEdition, writeEdition } from '../canon/editions';
 import { venueLocation } from '../canon/venueLocation';
 import { suggestVenueNames } from '../canon/venueSuggest';
 import { applyVenueFill, inferVenuePlaces, planVenueFill } from '../canon/venueFill';
@@ -496,12 +496,21 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
 
   router.post('/manage/canonical/editions/:id/verify', ownerOnly as any, async (req, res) => {
     try {
-      const edition = await store.getEdition(String(req.params.id));
-      if (!edition) return res.status(404).json({ error: 'Edition not found.' });
-      if (edition.status !== 'provisional') return res.status(409).json({ error: 'Only a provisional edition can be verified here.' });
-      const next: Edition = { ...edition, status: 'verified', updatedAt: new Date().toISOString() };
-      const written = await writeEdition(store, { edition: next, actor: 'owner', reason: 'verified by owner' });
-      res.json({ ok: true, changeId: written.change?.id ?? null, edition: { id: next.id, name: next.name, status: next.status } });
+      const result = await ownerVerifyEdition(store, {
+        editionId: String(req.params.id),
+        actor: 'owner',
+        reason: 'verified by owner',
+      });
+      if (!result.ok) {
+        if (result.reason === 'unknown') return res.status(404).json({ error: 'Edition not found.' });
+        return res.status(409).json({ error: 'Only a provisional edition can be verified here.' });
+      }
+      res.json({
+        ok: true,
+        changeId: result.changeId,
+        verifiedActs: result.verifiedActs,
+        edition: { id: result.edition.id, name: result.edition.name, status: result.edition.status },
+      });
     } catch (err) {
       if (sendOccurrenceConflict(res, err)) return;
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
