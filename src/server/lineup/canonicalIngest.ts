@@ -421,6 +421,89 @@ export interface MergeCanonicalEditionsResult {
 type MergeFactField = 'name' | 'startDate' | 'endDate' | 'venue' | 'city' | 'region' | 'country' | 'seriesSlug';
 const MERGE_FACT_FIELDS: MergeFactField[] = ['name', 'startDate', 'endDate', 'venue', 'city', 'region', 'country', 'seriesSlug'];
 
+const STATUS_RANK: Record<EditionPerformance['status'], number> = {
+  cancelled: 0,
+  billed: 1,
+  performed: 2,
+};
+
+function isSoloPerformance(p: EditionPerformance): boolean {
+  return !p.b2b || p.b2b.length === 0;
+}
+
+function soloDedupeKey(p: EditionPerformance): string {
+  return normalizeName(p.artistKey) || normalizeName(p.name) || p.artistKey.trim().toLowerCase();
+}
+
+function mergeSources(
+  a: EditionPerformance['sources'],
+  b: EditionPerformance['sources'],
+): EditionPerformance['sources'] {
+  const seen = new Set<string>();
+  const out: EditionPerformance['sources'] = [];
+  for (const s of [...a, ...b]) {
+    const key = `${s.sourceType}|${s.sourceUrl}|${s.quotedSpan}|${s.extractor ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
+}
+
+/** Deduplicate solo artists across artistKey casing/punctuation and slotId while keeping B2B sets distinct. */
+export function dedupeSoloPerformances(performances: readonly EditionPerformance[]): EditionPerformance[] {
+  const out: EditionPerformance[] = [];
+  const soloIndex = new Map<string, number>();
+
+  for (const p of performances) {
+    if (!isSoloPerformance(p)) {
+      out.push(p);
+      continue;
+    }
+    const key = soloDedupeKey(p);
+    const existingIdx = soloIndex.get(key);
+    if (existingIdx === undefined) {
+      soloIndex.set(key, out.length);
+      out.push({
+        ...p,
+        days: [...p.days],
+        stages: [...p.stages],
+        sources: [...p.sources],
+      });
+      continue;
+    }
+    const existing = out[existingIdx];
+    const normExisting = normalizeName(existing.artistKey);
+    const normCandidate = normalizeName(p.artistKey);
+    const artistKey =
+      existing.artistKey !== normExisting && p.artistKey === normCandidate ? p.artistKey : existing.artistKey;
+    const verification: EditionPerformance['verification'] =
+      (existing.verification ?? 'verified') === 'verified' || (p.verification ?? 'verified') === 'verified'
+        ? 'verified'
+        : 'candidate';
+    const status = STATUS_RANK[p.status] > STATUS_RANK[existing.status] ? p.status : existing.status;
+
+    out[existingIdx] = {
+      ...existing,
+      artistKey,
+      name: existing.name || p.name,
+      days: [...new Set([...existing.days, ...p.days])].sort(),
+      stages: [...new Set([...existing.stages, ...p.stages])],
+      sources: mergeSources(existing.sources, p.sources),
+      confidence: Math.max(existing.confidence, p.confidence),
+      verification,
+      status,
+      billing: existing.billing ?? p.billing,
+      set: existing.set ?? p.set,
+      alias: existing.alias ?? p.alias,
+      mbid: existing.mbid ?? p.mbid,
+      oneAct: existing.oneAct || p.oneAct ? true : undefined,
+      slotId: existing.slotId ?? p.slotId,
+    };
+  }
+  return out;
+}
+
 export async function mergeCanonicalEditions(
   store: LineupStore,
   input: MergeCanonicalEditionsInput,
@@ -601,9 +684,14 @@ export async function mergeCanonicalEditions(
     merged.push(await store.mergeEditions(keepId, dropId, actor, reason));
   }
 
-  const currentKeep = await store.getEdition(keepId);
-  if (currentKeep) {
-    next.performances = currentKeep.performances;
+  const combinedPerformances = [...keep.performances, ...drops.flatMap((d) => d.performances)];
+  if (combinedPerformances.length > 0) {
+    next.performances = dedupeSoloPerformances(combinedPerformances);
+  } else {
+    const currentKeep = await store.getEdition(keepId);
+    if (currentKeep) {
+      next.performances = dedupeSoloPerformances(currentKeep.performances);
+    }
   }
   if ((next.performances && next.performances.length > 0) || keep.hasLineup || drops.some((d) => d.hasLineup)) {
     next.hasLineup = true;
