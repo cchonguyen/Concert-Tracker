@@ -323,10 +323,11 @@ async function applyLineupLinks(store: LineupStore): Promise<{ preview: LineupLi
 // /api/artist-genres: genres of the acts you saw (see ARCHITECTURE.md, Artist genres).
 export function genresRouter(deps: PipelineDeps): Router {
   const router = Router();
-  const fail = (res: any, err: unknown) =>
-    res
-      .status(err instanceof ManageError ? err.status : err instanceof InputError ? 400 : 500)
-      .json({ error: err instanceof Error ? err.message : String(err) });
+  const fail = (res: any, err: unknown) => {
+    const status = err instanceof ManageError ? err.status : err instanceof InputError ? 400 : 500;
+    if (status >= 500) console.error('genresRouter:', err instanceof Error ? err.stack ?? err.message : String(err));
+    return res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+  };
 
   // Every scope gets the vocabulary and the genre map. Only the owner gets the
   // vocabulary's change log and the spellings that collide: a member's

@@ -25,7 +25,7 @@ import { makeDocument } from './adapters/common';
 import { pastedAdapter } from './adapters/pasted';
 import { MusicBrainzUnavailableError, resolveArtist } from './musicbrainz';
 import { redactSecrets } from './http';
-import { currentBudget } from './budget';
+import { currentBudget, runReserved } from './budget';
 import { isReaderExtractor } from './learning';
 import { isEventDomain, LineupSearch, pageMentionsEvent } from './search';
 
@@ -706,9 +706,8 @@ export async function runJob(
     }
   }
   job.updatedAt = deps.now().toISOString();
-  // The final save may use the budget's reserve, so a spent budget cannot lose the job's state.
-  currentBudget()?.take(1, { reserved: true });
-  await deps.store.updateJob(job);
+  // The final save runs inside the budget's reserve, so a spent ordinary budget cannot lose the job's state.
+  await runReserved(() => deps.store.updateJob(job));
   return job;
 }
 

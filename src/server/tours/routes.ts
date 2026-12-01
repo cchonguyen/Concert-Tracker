@@ -113,10 +113,13 @@ async function catalogFor(store: LineupStore): Promise<TourCatalog> {
   };
 }
 
+import { logServerError } from '../lineup/http';
+
 export function tourRouter(store: LineupStore): Router {
   const router = Router();
   const fail = (res: any, err: unknown) => {
     const status = err instanceof RouteError ? 400 : 500;
+    if (status === 500) logServerError('tourRouter', err);
     res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
   };
   const ownerOnly = (res: any): boolean => {

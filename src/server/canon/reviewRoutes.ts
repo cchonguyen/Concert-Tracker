@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
 import { EditionOccurrenceConflictError, isVerifiedStatus, LineupStore } from '../lineup/store/types';
+import { logServerError } from '../lineup/http';
 import type { Edition, ReviewQueueItem, ReviewQueueKind } from '../lineup/types';
 import { undoEditionChange, writeEdition } from './editions';
 
@@ -43,6 +44,7 @@ export function canonReviewRouter(store: LineupStore): Router {
         const conflictingEdition = (err as EditionOccurrenceConflictError).conflictingEdition;
         return res.status(409).json({ error: err.message, ...(conflictingEdition ? { conflictingEdition } : {}) });
       }
+      logServerError('canonReviewRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   };

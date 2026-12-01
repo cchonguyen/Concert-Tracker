@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BudgetExhausted, countingFetch, currentBudget, makeBudget, runWithBudget } from '../src/server/lineup/budget.ts';
+import { BudgetExhausted, countingFetch, currentBudget, makeBudget, runReserved, runWithBudget } from '../src/server/lineup/budget.ts';
 import { createRateLimitedFetcher } from '../src/server/lineup/http.ts';
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -172,4 +172,16 @@ test('a hold keeps its calls free from ordinary and reserved calls alike', () =>
   b.hold = 0;
   b.take(4, { reserved: true });
   assert.equal(b.used, b.limit - 2);
+});
+
+test('runReserved: countingFetch uses reserve once at ordinary ceiling without double-charging', async (t) => {
+  stubFetch(t, () => new Response('[]', { status: 200 }));
+  const b = makeBudget();
+  b.used = b.limit - b.reserve; // ordinary ceiling reached (46/50)
+  await runWithBudget(b, async () => {
+    assert.throws(() => countingFetch('https://example.supabase.co/rest/v1/lookup_jobs'), BudgetExhausted);
+    const res = await runReserved(() => countingFetch('https://example.supabase.co/rest/v1/lookup_jobs'));
+    assert.equal(res.status, 200);
+  });
+  assert.equal(b.used, b.limit - b.reserve + 1);
 });

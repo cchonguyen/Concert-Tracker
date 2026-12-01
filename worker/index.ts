@@ -26,7 +26,7 @@ import { defaultFinders, researchCatalogFor, runQueuedResearch } from '../src/se
 import { membersResearchOn, RESEARCH_MEMBERS_SETTING, runResearchBackfill } from '../src/server/events/backfillResearch';
 import { loadRefusals, refusalFetcher, saveRefusals } from '../src/server/events/refusedHosts';
 import { rung4Urls, runReaderPage } from '../src/server/events/detailsGemini';
-import { currentBudget, makeBudget, runWithBudget } from '../src/server/lineup/budget';
+import { currentBudget, makeBudget, runReserved, runWithBudget } from '../src/server/lineup/budget';
 import { runAutoLink } from '../src/server/canon/autoLink';
 
 // Cloudflare Worker entry. Static files are served from ./dist by Workers
@@ -327,8 +327,12 @@ async function runCron(env: Env): Promise<void> {
       console.error('Member research backfill failed:', redactSecrets(err instanceof Error ? err.message : String(err)));
     }
   }
-  const due = await deps.store.dueJobs(deps.now(), 5);
-  if (due.length) await env.LOOKUP_QUEUE?.sendBatch(due.map((job) => ({ body: { jobId: job.id } })));
+  try {
+    const due = await runReserved(() => deps.store.dueJobs(deps.now(), 5));
+    if (due.length) await env.LOOKUP_QUEUE?.sendBatch(due.map((job) => ({ body: { jobId: job.id } })));
+  } catch (err) {
+    console.error('Due jobs dispatch failed:', redactSecrets(err instanceof Error ? err.message : String(err)));
+  }
 }
 
 export default {
@@ -463,27 +467,28 @@ export default {
           const messageText = redactSecrets(err instanceof Error ? err.message : String(err));
           console.error(`Queue job ${jobId} unhandled failure (attempt ${message.attempts}):`, messageText);
           try {
-            // The error path may use the budget's reserve, so the job's state can still be saved.
-            budget.take(1, { reserved: true });
-            const current = await deps.store.getJob(jobId);
+            // The error path runs inside the budget's reserve, so the job's state can still be saved.
+            const current = await runReserved(() => deps.store.getJob(jobId));
             if (current && current.status === 'running') {
               // attempts starts at 1; with max_retries = 3, attempt >= 4 is the final delivery attempt
               if (message.attempts >= 4) {
-                budget.take(1, { reserved: true });
-                await deps.store.updateJob({
-                  ...current,
-                  status: 'failed',
-                  lastError: `Queue delivery failed after ${message.attempts} attempts: ${messageText}`,
-                  updatedAt: deps.now().toISOString(),
-                });
+                await runReserved(() =>
+                  deps.store.updateJob({
+                    ...current,
+                    status: 'failed',
+                    lastError: `Queue delivery failed after ${message.attempts} attempts: ${messageText}`,
+                    updatedAt: deps.now().toISOString(),
+                  }),
+                );
               } else {
-                budget.take(1, { reserved: true });
-                await deps.store.updateJob({
-                  ...current,
-                  status: 'queued',
-                  nextAttemptAt: new Date(deps.now().getTime() + 60_000).toISOString(),
-                  updatedAt: deps.now().toISOString(),
-                });
+                await runReserved(() =>
+                  deps.store.updateJob({
+                    ...current,
+                    status: 'queued',
+                    nextAttemptAt: new Date(deps.now().getTime() + 60_000).toISOString(),
+                    updatedAt: deps.now().toISOString(),
+                  }),
+                );
               }
             }
           } catch (storeErr) {

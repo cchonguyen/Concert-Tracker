@@ -4,6 +4,8 @@
   "name": "concert-tracker",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
+  // Execute the Worker near Supabase (us-east-1) to cut sequential PostgREST RTT.
+  "placement": { "mode": "smart" },
   // Without this, every deploy erases plain-text variables set in the
   // dashboard (MULTI_USER, ACCESS_TEAM_DOMAIN, ACCESS_AUD). Keep them.
   "keep_vars": true,
@@ -46,6 +48,7 @@
     // returns 429). Turn on once billing is enabled for the Gemini project.
     "GEMINI_SEARCH_DISCOVERY": "off",
     "SOURCE_CACHE": "on",
+    "SUBREQUEST_LIMIT": "200",
     "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}",
     // Where Google sends you back after "Connect Gmail".
     "APP_URL": "https://stubsets.com",
@@ -84,6 +87,7 @@
       "GEMINI_DAILY_LIMIT": "50",
       "GEMINI_PER_MINUTE": "10",
       "GEMINI_SEARCH_DISCOVERY": "off",
+      "SUBREQUEST_LIMIT": "200",
       "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}"
     }
   },

@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { NewEditionInference } from '../src/server/lineup/types.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
+import { writeEdition } from '../src/server/canon/editions.ts';
 
 const fresh = async () => new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'inf-')));
 const inf = (over: Partial<NewEditionInference> = {}): NewEditionInference => ({
@@ -87,4 +88,31 @@ test('the migration holds the checks, the partial unique index and row level sec
   assert.match(sql, /create unique index if not exists edition_inferences_active_uidx\s+on public\.edition_inferences \(edition_id, field\) where status = 'active'/);
   assert.match(sql, /alter table public\.edition_inferences enable row level security/);
   assert.match(sql, /create policy "owner_read" on public\.edition_inferences for select to authenticated/);
+});
+
+test('writeEdition skips listEditionInferences when creating a brand-new edition (before: null)', async () => {
+  const s = await fresh();
+  let infCalls = 0;
+  const origList = s.listEditionInferences.bind(s);
+  s.listEditionInferences = async (editionId: string) => {
+    infCalls++;
+    return origList(editionId);
+  };
+  await writeEdition(s, {
+    before: null,
+    actor: 'owner:test',
+    reason: 'New edition test',
+    edition: {
+      id: 'new-ed-1',
+      key: 'test-show/2026-01-01',
+      name: 'Test Show',
+      year: 2026,
+      startDate: '2026-01-01',
+      city: 'Los Angeles',
+      status: 'verified',
+      performances: [],
+      updatedAt: new Date().toISOString(),
+    },
+  });
+  assert.equal(infCalls, 0);
 });

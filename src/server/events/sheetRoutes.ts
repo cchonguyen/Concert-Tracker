@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
+import { logServerError } from '../lineup/http';
 import { currentMember } from '../auth/requestScope';
 import { openToken, sealToken } from '../auth/tokenBox';
 import {
@@ -55,7 +56,9 @@ export function sheetsRouter(deps: PipelineDeps, sheets: SheetsApi | null): Rout
   const fail = (res: any, err: unknown) => {
     const message = err instanceof Error ? err.message : String(err);
     if (err instanceof SheetsAuthError) return res.status(409).json({ error: message, connect: true });
-    res.status(err instanceof InputError || err instanceof SheetsError ? 400 : 500).json({ error: message });
+    const status = err instanceof InputError || err instanceof SheetsError ? 400 : 500;
+    if (status === 500) logServerError('sheetsRouter', err);
+    res.status(status).json({ error: message });
   };
   // A member's refresh token is sealed at rest under SHEETS_TOKEN_ENC_KEY with
   // their user id as associated data; the owner's stays as it has always been.

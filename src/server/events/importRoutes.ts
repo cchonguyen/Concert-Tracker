@@ -2,6 +2,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
 import { listResolvedEvents } from './inherit';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
+import { logServerError } from '../lineup/http';
 import { eventFromImport, findLogged, mergeImports, mergeIntoEvent, pricesFromImports, readEmails, reviewList, unmergeFromEvent } from './email/imports';
 import { GmailApi, GmailAuthError, GmailBusy } from './email/gmail';
 import { ticketFactsFor } from './email/ticketFacts';
@@ -50,8 +51,11 @@ const ids = (body: any): Set<string> => new Set(Array.isArray(body?.ids) ? body.
 
 export function importsRouter(deps: PipelineDeps, gmail: GmailApi | null = null): Router {
   const router = Router();
-  const fail = (res: any, err: unknown) =>
-    res.status(err instanceof InputError ? 400 : 500).json({ error: err instanceof Error ? err.message : String(err) });
+  const fail = (res: any, err: unknown) => {
+    const status = err instanceof InputError ? 400 : 500;
+    if (status === 500) logServerError('importsRouter', err);
+    return res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+  };
 
   router.post('/imports/email', async (req, res) => {
     const token = process.env.IMPORT_TOKEN;

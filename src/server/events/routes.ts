@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { startTrace } from '../telemetry/trace';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
+import { logServerError } from '../lineup/http';
 import { JobRunner } from '../lineup/service';
 import { DetailFinder, defaultFinders, dismissNearMatches, pickCandidate, researchCatalogFor, researchEvent } from './details';
 import { geminiReader, type ReaderInference } from './detailsGemini';
@@ -56,8 +57,11 @@ export type EventsRunner = JobRunner & { kickResearch?(eventId: string, actor?: 
 // stage 2 starts a lineup lookup from a saved event.
 export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: DetailFinder[] = defaultFinders()): Router {
   const router = Router();
-  const fail = (res: any, err: unknown) =>
-    res.status(err instanceof InputError ? 400 : 500).json({ error: err instanceof Error ? err.message : String(err) });
+  const fail = (res: any, err: unknown) => {
+    const status = err instanceof InputError ? 400 : 500;
+    if (status === 500) logServerError('eventsRouter', err);
+    return res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+  };
   const load = async (id: string, res: any) => {
     const event = await deps.store.getEvent(id);
     if (!event) res.status(404).json({ error: 'Event not found.' });

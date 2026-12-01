@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Response } from 'express';
 import type { LineupStore } from '../lineup/store/types';
+import { logServerError } from '../lineup/http';
 import { isCiphertext, VAULT_SETTING } from '../auth/vault';
 import { EntityIntegrityError } from './integrity';
 import type { Entity, EntityAlias, HistoryEntry } from './types';
@@ -53,6 +54,7 @@ export function peopleRouter(store: LineupStore): Router {
       } catch (err) {
         if (err instanceof PeopleError) return res.status(err.status).json({ error: err.message });
         if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+        logServerError('peopleRouter', err);
         res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
       }
     };
