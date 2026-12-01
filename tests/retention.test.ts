@@ -42,7 +42,33 @@ test('the nightly run erases old trash and old Log rows, and keeps the rest', as
   const purged = await runRetention(store, now);
   assert.equal(purged.events, 1);
   assert.equal(purged.activity, logRows);
+  assert.equal(purged.cache, 0);
   assert.equal((await store.listActivity(100)).length, 0);
   const trash = await store.listDeletedEvents();
   assert.deepEqual(trash.map((e) => e.id), [recentDelete.id]);
+});
+
+test('retention: purges expired source_response_cache rows while keeping valid ones', async () => {
+  const store = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'retention-cache-')));
+  const now = new Date('2026-10-01T03:00:00Z');
+  await store.putCachedResponse({
+    key: 'expired-key',
+    sourceType: 'musicbrainz',
+    status: 200,
+    body: '{}',
+    fetchedAt: '2026-09-01T00:00:00Z',
+    expiresAt: '2026-09-08T00:00:00Z',
+  });
+  await store.putCachedResponse({
+    key: 'fresh-key',
+    sourceType: 'musicbrainz',
+    status: 200,
+    body: '{"ok":true}',
+    fetchedAt: '2026-09-30T00:00:00Z',
+    expiresAt: '2026-10-07T00:00:00Z',
+  });
+  const purged = await runRetention(store, now);
+  assert.equal(purged.cache, 1);
+  assert.equal(await store.getCachedResponse('expired-key', now), null);
+  assert.ok(await store.getCachedResponse('fresh-key', now));
 });

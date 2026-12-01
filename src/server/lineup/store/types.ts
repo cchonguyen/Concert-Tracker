@@ -348,9 +348,10 @@ export interface CanonicalUndoResult {
 export interface LineupStore {
   readonly kind: 'file' | 'supabase';
 
-  // Raw upstream responses kept 24 hours (responseCache.ts); only for hosts whose terms allow it.
+  // Raw upstream responses kept (responseCache.ts); only for hosts whose terms allow it.
   getCachedResponse?(key: string, now: Date): Promise<CachedResponse | null>;
   putCachedResponse?(entry: CachedResponse): Promise<void>;
+  purgeCachedResponses?(olderThan: string): Promise<number>;
 
   // The owner's user id (multi-user mode), for the owner's quota reserve.
   ownerUserId?(): Promise<string | null>;
@@ -365,6 +366,8 @@ export interface LineupStore {
   // Jobs with no saved event (the owner's canonical ingest), newest first.
   listCanonicalJobs(limit: number): Promise<LookupJob[]>;
   getJobs(ids: string[]): Promise<LookupJob[]>;
+  // Close stale needs_review jobs once an edition is verified with a lineup.
+  closeStaleReviewJobs?(editionId: string, editionKey: string, nowIso: string): Promise<number>;
   // Queued or waiting jobs whose nextAttemptAt (if any) has passed.
   dueJobs(now: Date, limit: number): Promise<LookupJob[]>;
 
@@ -439,6 +442,9 @@ export interface LineupStore {
   restoreEvent(id: string): Promise<boolean>;
   listDeletedEvents(): Promise<LoggedEvent[]>;
   purgeDeletedEvents(olderThan: string): Promise<number>;
+  // Unscoped cron helpers for auto-link watermark & single-query batching.
+  latestAutoLinkWatermark?(): Promise<{ editionUpdatedAt: string | null; eventUpdatedAt: string | null }>;
+  listAllActiveEventsByUser?(): Promise<Map<string, LoggedEvent[]>>;
   // Delete permanently: one show in Recently deleted, or all of it. Only trashed rows are touched.
   eraseDeletedEvent(id: string): Promise<boolean>;
   emptyTrash(): Promise<number>;

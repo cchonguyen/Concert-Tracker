@@ -191,3 +191,44 @@ test('two different members ticking the same act verify it; one member alone doe
   assert.equal(r3, null);
   assert.deepEqual(f.edition().performances.map((p: any) => p.verification), ['candidate']);
 });
+
+test('runAutoLink: skips edition and event scans when watermark matches last completed sweep', async () => {
+  const members = [{ userId: 'owner', role: 'owner' as const }, { userId: 'm1', role: 'member' as const }];
+  const f = fakeService({ owner: [ev()], m1: [] }, ed());
+  let headerReads = 0;
+  let listEventCalls = 0;
+  const origHeaders = f.service.listEditionHeaders.bind(f.service);
+  f.service.listEditionHeaders = async (opts: any) => {
+    headerReads++;
+    return origHeaders(opts);
+  };
+  const origForUser = f.service.forUser!.bind(f.service);
+  f.service.forUser = (scope: any) => {
+    const s = origForUser(scope);
+    const origList = s.listEvents.bind(s);
+    s.listEvents = async () => {
+      listEventCalls++;
+      return origList();
+    };
+    return s;
+  };
+  const settings = new Map<string, unknown>();
+  f.service.getSetting = async (key: string) => settings.get(key) ?? null;
+  f.service.putSetting = async (key: string, val: unknown) => {
+    settings.set(key, val);
+  };
+  f.service.latestAutoLinkWatermark = async () => ({
+    editionUpdatedAt: '2026-12-01T00:00:00Z',
+    eventUpdatedAt: '2026-12-01T00:00:00Z',
+  });
+  await runAutoLink(f.service, members, { now });
+  assert.equal(headerReads, 1);
+  assert.ok(listEventCalls > 0);
+  // Second run with identical watermark exits immediately with 0 header or event reads.
+  headerReads = 0;
+  listEventCalls = 0;
+  const r2 = await runAutoLink(f.service, members, { now });
+  assert.equal(r2, null);
+  assert.equal(headerReads, 0);
+  assert.equal(listEventCalls, 0);
+});

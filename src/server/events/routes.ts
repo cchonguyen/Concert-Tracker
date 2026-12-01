@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { startTrace } from '../telemetry/trace';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
 import { logServerError } from '../lineup/http';
+import { MusicBrainzUnavailableError } from '../lineup/musicbrainz';
 import { JobRunner } from '../lineup/service';
 import { DetailFinder, defaultFinders, dismissNearMatches, pickCandidate, researchCatalogFor, researchEvent } from './details';
 import { geminiReader, type ReaderInference } from './detailsGemini';
@@ -792,6 +793,9 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       if (!event) return;
       res.json({ suggestions: await nameArtistSuggestions(event, deps.fetcher) });
     } catch (err) {
+      if (err instanceof MusicBrainzUnavailableError) {
+        return res.status(200).json({ suggestions: [], unavailable: true });
+      }
       fail(res, err);
     }
   });

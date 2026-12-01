@@ -143,7 +143,7 @@ export interface ContributeReport {
 }
 
 // Cost of one event, worst case: the edition read and one write per new act, plus a fill.
-const contributeCost = (e: LoggedEvent) => 4 + 3 * (e.seen ?? []).filter((s) => s.from === 'you').length;
+const contributeCost = (e: LoggedEvent) => 7 + 3 * (e.seen ?? []).filter((s) => s.from === 'you').length;
 
 export async function contributeBack(
   service: LineupStore,
@@ -161,7 +161,7 @@ export async function contributeBack(
       const fresh = added.length ? await service.getEdition(edition.id) : edition;
       const filled = fresh && editionFilledFrom(fresh, event);
       if (filled) {
-        await writeEdition(service, { edition: { ...filled, updatedAt: now.toISOString() }, actor: AUTO_LINK_ACTOR, reason: CONTRIBUTE_REASON });
+        await writeEdition(service, { edition: { ...filled, updatedAt: now.toISOString() }, actor: AUTO_LINK_ACTOR, reason: CONTRIBUTE_REASON, before: fresh });
         report.filled++;
       }
     }
@@ -251,6 +251,12 @@ async function hasNotice(scoped: LineupStore, userId: string | null, noticed: Se
 // Events with a seen act the person ticked come first (0), then the rest (1).
 const youRank = (e: LoggedEvent) => ((e.seen ?? []).some((s) => s.from === 'you') ? 0 : 1);
 
+const AUTOLINK_WATERMARK_SETTING = 'autolink_watermark';
+interface AutoLinkWatermark {
+  editionUpdatedAt: string | null;
+  eventUpdatedAt: string | null;
+}
+
 // Links every candidate event of each member (owner included) that matches exactly one verified edition.
 // Returns null when the run did nothing.
 export async function runAutoLink(service: LineupStore, members: AutoLinkMember[], opts: AutoLinkOptions): Promise<AutoLinkReport | null> {
@@ -258,6 +264,21 @@ export async function runAutoLink(service: LineupStore, members: AutoLinkMember[
   const maxPerMember = Math.max(1, opts.maxPerMember ?? 50);
   const report: AutoLinkReport = { members: 0, linked: 0, ambiguous: 0, contributed: { events: 0, acts: 0, filled: 0 }, verifiedByTicks: 0, drafted: 0 };
   if (budgetLeft() < 1 + MEMBER_COST) return null;
+
+  let currentWatermark: AutoLinkWatermark | null = null;
+  if (service.latestAutoLinkWatermark && service.getSetting) {
+    currentWatermark = await service.latestAutoLinkWatermark();
+    const prev = await service.getSetting<AutoLinkWatermark>(AUTOLINK_WATERMARK_SETTING);
+    if (
+      prev &&
+      prev.editionUpdatedAt === currentWatermark.editionUpdatedAt &&
+      prev.eventUpdatedAt === currentWatermark.eventUpdatedAt
+    ) {
+      return null;
+    }
+  }
+
+  const allEventsByUser = service.listAllActiveEventsByUser ? await service.listAllActiveEventsByUser() : null;
   const headers = (await service.listEditionHeaders({ limit: SCAN_LIMIT, status: 'verified' })).filter((e) => isVerifiedStatus(e.status));
   const series = withSeriesCache(service);
   const noticed = members.some((m) => m.role !== 'owner' && m.canDraft === undefined) ? await noticedUserIds(service) : null;
@@ -277,7 +298,7 @@ export async function runAutoLink(service: LineupStore, members: AutoLinkMember[
       report.members++;
       const changed: LoggedEvent[] = [];
       const unmatched: LoggedEvent[] = [];
-      const events = await scoped.listEvents();
+      const events = allEventsByUser ? (allEventsByUser.get(m.userId) ?? []) : await scoped.listEvents();
       for (const e of events) {
         if (changed.length >= maxPerMember) break;
         if (!isAutoLinkCandidate(e)) continue;
@@ -365,6 +386,13 @@ export async function runAutoLink(service: LineupStore, members: AutoLinkMember[
     if (budgetLeft() < 4) break;
     const [editionId, artistKey] = k.split(TICK_SEP);
     if (await verifyByMemberTicks(service, editionId, artistKey)) report.verifiedByTicks++;
+  }
+  if (!budgetOut && currentWatermark && service.putSetting) {
+    try {
+      await runReserved(() => service.putSetting!(AUTOLINK_WATERMARK_SETTING, currentWatermark));
+    } catch {
+      // Best effort: watermark failure simply re-runs next hour.
+    }
   }
   return report.linked || report.drafted || report.contributed.events || report.verifiedByTicks ? report : null;
 }

@@ -234,6 +234,22 @@ export class FileLineupStore implements LineupStore {
     await this.save();
   }
 
+  async closeStaleReviewJobs(editionId: string, editionKey: string, nowIso: string): Promise<number> {
+    const state = await this.load();
+    let closed = 0;
+    for (const job of Object.values(state.jobs)) {
+      if (job.status === 'needs_review' && !job.eventId && (job.editionId === editionId || job.editionKey === editionKey)) {
+        job.status = 'confirmed';
+        job.stage = 'done';
+        job.editionId = editionId;
+        job.updatedAt = nowIso;
+        closed++;
+      }
+    }
+    if (closed) await this.save();
+    return closed;
+  }
+
   async listJobs(limit: number) {
     const jobs = Object.values((await this.load()).jobs);
     return clone(jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
@@ -2048,9 +2064,25 @@ export class FileLineupStore implements LineupStore {
 
   async putCachedResponse(entry: CachedResponse) {
     const state = await this.load();
-    const kept = Object.fromEntries(Object.entries(state.responseCache ?? {}).filter(([, v]) => v.expiresAt > entry.fetchedAt));
-    state.responseCache = { ...kept, [entry.key]: clone(entry) };
+    state.responseCache = { ...(state.responseCache ?? {}), [entry.key]: clone(entry) };
     await this.save();
+  }
+
+  async purgeCachedResponses(olderThan: string): Promise<number> {
+    const state = await this.load();
+    const cache = state.responseCache ?? {};
+    let purged = 0;
+    for (const [k, v] of Object.entries(cache)) {
+      if (v.expiresAt < olderThan) {
+        delete cache[k];
+        purged++;
+      }
+    }
+    if (purged) {
+      state.responseCache = cache;
+      await this.save();
+    }
+    return purged;
   }
 
   async listShareLinks() {

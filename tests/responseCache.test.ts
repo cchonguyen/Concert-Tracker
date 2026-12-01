@@ -41,7 +41,7 @@ test('cache: a Ticketmaster response is reused for 24 hours, then fetched again'
 });
 
 test('cache: Brave Search and every other host are never stored', async () => {
-  assert.deepEqual([...CACHEABLE_HOSTS], ['app.ticketmaster.com']);
+  assert.deepEqual([...CACHEABLE_HOSTS], ['app.ticketmaster.com', 'musicbrainz.org']);
   const s = await store();
   const { calls, inner } = setup();
   const f = cachingFetcher(inner, s);
@@ -60,4 +60,17 @@ test('cache: errors and rate limits are not kept', async () => {
   await f.get(TM);
   await f.get(TM);
   assert.equal(calls.length, 2);
+});
+
+test('cache: musicbrainz.org 200 responses are cached for 7 days', async () => {
+  const s = await store();
+  const { calls, inner } = setup();
+  let t = new Date('2026-12-01T00:00:00Z');
+  const f = cachingFetcher(inner, s, () => t);
+  const mbUrl = 'https://musicbrainz.org/ws/2/artist/?query=artist%3A%22Tsha%22&fmt=json';
+  await f.get(mbUrl);
+  t = new Date('2026-12-03T00:00:00Z');
+  const hit = await f.get(mbUrl);
+  assert.equal(calls.length, 1);
+  assert.equal(hit.headers['x-cache'], 'hit');
 });

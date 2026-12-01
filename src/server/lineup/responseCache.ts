@@ -16,7 +16,8 @@ import type { LineupStore } from './store/types';
 // member, and no typed personal field is in a cache key: the key is the
 // request URL with the API key removed.
 export const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-export const CACHEABLE_HOSTS = new Set(['app.ticketmaster.com']);
+export const MB_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const CACHEABLE_HOSTS = new Set(['app.ticketmaster.com', 'musicbrainz.org']);
 const SECRET_PARAMS = ['apikey', 'api_key', 'key', 'token'];
 
 export interface CachedResponse {
@@ -54,13 +55,15 @@ export function cachingFetcher(inner: Fetcher, store: LineupStore, now: () => Da
       // Only a good answer is kept; an error or a rate limit is not.
       if (res.status === 200 && store.putCachedResponse) {
         const at = now();
+        const isMb = target.host === 'musicbrainz.org';
+        const ttl = isMb ? MB_CACHE_TTL_MS : CACHE_TTL_MS;
         await store.putCachedResponse({
           key: target.key,
-          sourceType: 'ticketmaster',
+          sourceType: isMb ? 'musicbrainz' : 'ticketmaster',
           status: res.status,
           body: res.body,
           fetchedAt: at.toISOString(),
-          expiresAt: new Date(at.getTime() + CACHE_TTL_MS).toISOString(),
+          expiresAt: new Date(at.getTime() + ttl).toISOString(),
         });
       }
       return res;
