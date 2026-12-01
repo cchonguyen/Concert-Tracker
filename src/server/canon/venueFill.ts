@@ -102,6 +102,13 @@ export async function planVenueFill(
     (e) => (!opts.editionIds || opts.editionIds.has(e.id)) && missing(placeOf(e)),
   );
   const looked = new Map<string, VenueLocationResult>();
+  if (store.listVenuesByAliases && budgetLeft() >= LOOKUP_COST) {
+    const keys = [...new Set(headers.map((e) => clean(e.venue)).filter((v): v is string => Boolean(v)).map((v) => normalizeName(v)))];
+    if (keys.length) {
+      const batched = await store.listVenuesByAliases(keys);
+      for (const k of keys) looked.set(k, venueLocationOf(batched.get(k) ?? []));
+    }
+  }
   const plan: VenueFillPlan = { fills: [], choices: [], unchecked: 0 };
   for (const e of headers) {
     const venue = clean(e.venue);

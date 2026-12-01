@@ -139,14 +139,15 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       const raw = await deps.store.listEvents();
       // A linked event shows its edition's value unless you overrode that field (inherit.ts).
       const linkedIds = [...new Set(raw.map((e) => e.editionId).filter((id): id is string => Boolean(id)))];
-      const events = sortEvents(linkedIds.length ? resolveEvents(raw, await deps.store.getEditionHeaders(linkedIds)) : raw);
-      const jobs = await deps.store.getJobs(events.map((e) => e.lineupJobId).filter((id): id is string => Boolean(id)));
+      const jobIds = raw.map((e) => e.lineupJobId).filter((id): id is string => Boolean(id));
+      const [headers, jobs, byEdition] = await Promise.all([
+        linkedIds.length ? deps.store.getEditionHeaders(linkedIds) : Promise.resolve([]),
+        deps.store.getJobs(jobIds),
+        deps.store.editionLineupFacts(linkedIds),
+      ]);
+      const events = sortEvents(linkedIds.length ? resolveEvents(raw, headers) : raw);
       const lineups: Record<string, LineupSummary> = {};
       for (const job of jobs) if (job.eventId) lineups[job.eventId] = lineupSummary(job);
-      // Size of each confirmed lineup, for Concert or Festival.
-      const byEdition = await deps.store.editionLineupFacts([
-        ...new Set(events.map((e) => e.editionId).filter((id): id is string => Boolean(id))),
-      ]);
       const editions: Record<string, LineupFacts> = {};
       for (const e of events) if (e.editionId && byEdition[e.editionId]) editions[e.id] = byEdition[e.editionId];
       res.json({ events, lineups, editions });

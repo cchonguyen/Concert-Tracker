@@ -1526,11 +1526,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
       setInferred(data.inferred ?? {});
       setInferredBilling(data.inferredBilling ?? {});
       setSuggestions(data.suggestions ?? []);
-      // Slower: parts of the name MusicBrainz knows as artists.
-      eventsApi
-        .nameArtists(event.id)
-        .then((more) => setSuggestions((list) => [...list, ...more.filter((m) => !list.some((s) => s.key === m.key))]))
-        .catch(() => undefined);
       if (data.event && data.event.details.status !== event.details.status) {
         onChangeRef.current(data.event);
       }
@@ -1542,6 +1537,23 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   useEffect(() => {
     void load();
   }, [load, event.lineupJobId, event.editionId, event.seen.length, event.details.status]);
+
+  // Slower: parts of the name MusicBrainz knows as artists. Only re-query when the event id or name changes,
+  // never on seen-act ticks.
+  useEffect(() => {
+    let cancelled = false;
+    eventsApi
+      .nameArtists(event.id)
+      .then((more) => {
+        if (!cancelled && more.length) {
+          setSuggestions((list) => [...list, ...more.filter((m) => !list.some((s) => s.key === m.key))]);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [event.id, event.name]);
 
   useEffect(() => {
     const isJobActive = isActive(job?.status);

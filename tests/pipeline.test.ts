@@ -550,3 +550,24 @@ test('a Clashfinder failure on a series with no known edition still builds from 
   assert.ok(out.log.some((l) => /clashfinder failed: Invalid JSON/.test(l.message)));
   assert.ok((await store.listPerformerClaims(job.id)).length > 0);
 });
+
+test('readerStatus reuses preloaded quota status without calling quota.status again', async () => {
+  const { deps } = await setup();
+  let statusCalls = 0;
+  const fakeQuota = {
+    status: async () => {
+      statusCalls++;
+      return { used: 3, limit: 50, remaining: 47, resetAt: '2026-12-02T08:00:00Z' };
+    },
+  };
+  const { readerStatus } = await import('../src/server/lineup/routes.ts');
+  const depsWithReader = {
+    ...deps,
+    quota: fakeQuota as any,
+    reader: { provider: 'gemini', model: 'gemini-flash-lite-latest' } as any,
+  };
+  const preloaded = await fakeQuota.status();
+  const rs = await readerStatus(depsWithReader, false, {}, preloaded);
+  assert.equal(statusCalls, 1);
+  assert.equal(rs?.callsToday, 3);
+});
