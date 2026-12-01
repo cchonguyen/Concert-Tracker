@@ -3,6 +3,7 @@ import { runSeriesCleanup } from './seriesCleanup';
 import { SERIES_CLEANUP_PLAN } from './seriesCleanupPlan';
 import { fixSeriesIssue, seriesHealth } from './seriesHealth';
 import { InputError, PipelineDeps } from '../lineup/pipeline';
+import { logServerError } from '../lineup/http';
 import { defaultFinders, DetailFinder, researchEditionFacts } from '../events/details';
 import { isLinking } from './linkingStore';
 import { nameIndex, possibleDuplicates } from './link';
@@ -180,6 +181,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const [entities, aliases] = await Promise.all([deps.store.listEntities(), deps.store.listEntityAliases()]);
       res.json({ names: nameIndex(entities, aliases, ['artist', 'person']) });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -196,7 +198,8 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       } catch (err) {
         if (err instanceof ManageError) return res.status(err.status).json({ error: err.message, conflict: err.conflict });
         if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+        logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
       }
     };
   const store = deps.store;
@@ -223,6 +226,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (err instanceof CanonicalInputError) return res.status(400).json({ error: err.message });
       if (sendOccurrenceConflict(res, err)) return;
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -237,6 +241,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (err instanceof EditionNotFoundError) return res.status(404).json({ error: err.message });
       if (sendOccurrenceConflict(res, err)) return;
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -272,6 +277,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof InputError) return res.status(400).json({ error: err.message });
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -345,6 +351,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (!current.includes(key)) await store.putSetting(NAME_GAPS_DISMISSED, [...current, key].slice(-NAME_GAPS_DISMISSED_MAX));
       res.json({ ok: true });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -374,6 +381,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       });
       res.json({ ok: true, duplicate: false, id: item.id });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -386,6 +394,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const name = String(req.query?.name ?? '').slice(0, 200);
       res.json(await venueLocation(store, name));
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -397,6 +406,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const q = String(req.query?.q ?? '').slice(0, 200);
       res.json({ names: suggestVenueNames(await store.listCanonicalVenues(), q) });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -416,6 +426,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const catalog = artists.map((a) => ({ key: a.key, name: a.name }));
       res.json({ offers: offersForEditions(editions, catalog, blocked) });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -450,6 +461,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       await store.resolveReviewItem(item.id, 'owner', 'promoted');
       res.json({ ok: true, changeId: result.changeId });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -477,6 +489,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       res.json({ ok: true, changeId: result.changeId });
     } catch (err) {
       if (sendOccurrenceConflict(res, err)) return;
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -492,6 +505,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (sendOccurrenceConflict(res, err)) return;
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -521,6 +535,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (err instanceof EditionNotFoundError) return res.status(404).json({ error: err.message });
       if (sendOccurrenceConflict(res, err)) return;
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -534,6 +549,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
       res.json({ series: await store.listSeries({ query, brand, limit }) });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -580,6 +596,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message, conflict: err.conflict });
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -657,6 +674,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message, conflict: err.conflict });
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -675,6 +693,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message, conflict: err.conflict });
       if (err instanceof EntityIntegrityError) return res.status(409).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -694,6 +713,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message });
       if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -704,6 +724,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message });
       if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -724,6 +745,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const results = await runSeriesCleanup(store, SERIES_CLEANUP_PLAN, { ...CLEANUP_BY, apply: false, ...batch });
       res.json({ total: SERIES_CLEANUP_PLAN.length, results });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -733,6 +755,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const results = await runSeriesCleanup(store, SERIES_CLEANUP_PLAN, { ...CLEANUP_BY, apply: true, ...batch });
       res.json({ total: SERIES_CLEANUP_PLAN.length, results });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -742,6 +765,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     try {
       res.json({ issues: await seriesHealth(store) });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -753,6 +777,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (!results) return res.status(409).json({ error: 'That issue is already fixed or has changed. Refresh to see the current list.' });
       res.json({ results });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -763,6 +788,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     try {
       res.json(await planVenueFill(store));
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -795,6 +821,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       }
       res.json({ ...result, inferred });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -815,6 +842,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       }));
       res.json({ inferences });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -825,6 +853,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (!r.ok) return res.status(409).json({ error: r.reason });
       res.json({ inference: r.inference });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -835,6 +864,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (!r.ok) return res.status(409).json({ error: r.reason });
       res.json({ rows: r.rows });
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -852,6 +882,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       res.json({ series, editions });
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message, conflict: err.conflict });
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -1024,6 +1055,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const { listCollaborations } = await import('./collaborations');
       res.json(await listCollaborations(store));
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
@@ -1042,6 +1074,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const { removeCollaboration } = await import('./collaborations');
       res.json(await removeCollaboration(store, req.params.alias));
     } catch (err) {
+      logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });

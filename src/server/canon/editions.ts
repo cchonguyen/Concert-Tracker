@@ -154,7 +154,8 @@ export async function recordEditionNote(store: LineupStore, input: EditionNoteIn
 // A value that lands on an empty inferred field re-checks the inferences on that field (docs/specs/inferred-values.md).
 // It is best-effort: a store without the inference methods, or a missing table, must never fail the save.
 async function healAfterWrite(store: LineupStore, edition: Edition, existing: Edition | null | undefined, actor: string): Promise<void> {
-  const filled = INFERENCE_FIELDS.some((f) => isEmptyValue(existing?.[f]) && !isEmptyValue(edition[f]));
+  if (!existing) return;
+  const filled = INFERENCE_FIELDS.some((f) => isEmptyValue(existing[f]) && !isEmptyValue(edition[f]));
   if (!filled) return;
   try {
     const { healEdition } = await import('./inferences');

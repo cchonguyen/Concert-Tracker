@@ -14,7 +14,7 @@ The `/api` routes live in `src/server/app.ts` and take a `JobRunner` that starts
 | Starting a job | `LookupWorker.kick` runs it in-process | A message on the `concert-tracker-lookups` Queue |
 | Due and parked jobs | `setInterval` every 20 s | Cron Trigger every minute sends `dueJobs` to the Queue; backfills are staggered across separate 5-minute slots (`runCanonBackfill` on `% 5 === 0`, `runMemberBackfill` on `% 5 === 1`, `runResearchBackfill` on `% 5 === 2`). `runResearchBackfill` checks `listPendingResearchUserIds()` first so idle ticks skip member loops, and cron backfill traces record `subrequests`. |
 | Store | Supabase, or the file store | Supabase only (`createStore({ requireSupabase: true })` constructs `withEntityLinks(new SupabaseLineupStore(client))` directly on cold starts without the 3 startup schema probes) |
-| Config | `.env` | `vars` in `wrangler.jsonc` plus `wrangler secret put` |
+| Config | `.env` | `vars` in `wrangler.jsonc` (`placement: smart`, `SUBREQUEST_LIMIT: 200`) plus `wrangler secret put` |
 
 Workers Builds (the GitHub-connected build) deploys pull requests with `wrangler preview`, which reads the `previews` block in `wrangler.jsonc`. Previews get the plain settings but no secrets, so their API answers "not configured" and they never touch the Supabase data or start jobs.
 

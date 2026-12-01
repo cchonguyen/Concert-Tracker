@@ -4,7 +4,7 @@ import { confirmLookup, confirmLookupForMember, ConfirmRequest } from './learnin
 import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
 import { configuredSources, JobRunner } from './service';
-import { redactSecrets } from './http';
+import { logServerError, redactSecrets } from './http';
 import { LookupJob } from './types';
 import { readReaderConfig } from '../reader/config';
 import { BREAKER_KEY, callsMonthKey, dayKey, monthKey } from '../reader/guard';
@@ -135,8 +135,11 @@ export async function readerStatus(deps: PipelineDeps, owner: boolean, env: Reco
 
 export function lineupRouter(deps: PipelineDeps, runner: JobRunner): Router {
   const router = Router();
-  const fail = (res: any, err: unknown, status = 500) =>
-    res.status(err instanceof InputError ? 400 : status).json({ error: err instanceof Error ? err.message : String(err) });
+  const fail = (res: any, err: unknown, status = 500) => {
+    const code = err instanceof InputError ? 400 : status;
+    if (code >= 500) logServerError('lineupRouter', err);
+    return res.status(code).json({ error: err instanceof Error ? err.message : String(err) });
+  };
 
   router.get('/lineup/status', async (_req, res) => {
     try {

@@ -241,3 +241,8 @@ export function parseJson<T>(res: FetchResponse): T {
     throw new HttpError(res.status, res.url, `Invalid JSON from ${redactUrl(res.url)}`);
   }
 }
+
+export function logServerError(label: string, err: unknown): void {
+  const detail = err instanceof Error ? err.stack ?? err.message : String(err);
+  console.error(`${label}:`, redactSecrets(detail));
+}

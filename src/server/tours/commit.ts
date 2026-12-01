@@ -360,6 +360,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           edition: next,
           actor,
           reason,
+          before: current,
         });
         if (w.changed) editionsEnriched++;
         const link = { ...base, edition_id: editionId };
@@ -413,7 +414,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           performances: acts,
           updatedAt: now,
         };
-        await writeEdition(store, { edition, actor, reason });
+        await writeEdition(store, { edition, actor, reason, before: null });
         editionsCreated++;
         if (festival) {
           madeByLine.set(d.line, id);

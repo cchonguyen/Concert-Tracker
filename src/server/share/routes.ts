@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { PipelineDeps } from '../lineup/pipeline';
+import { logServerError } from '../lineup/http';
 import { activeLink, createShareLink, readShareSettings, revokeShareLinks, ShareSettingsError, updateShareSettings } from './links';
 import { SHARE_HEADERS } from './page';
 import { sharePageHtml } from './door';
@@ -14,8 +15,11 @@ const linkView = (l: ShareLink) => ({ id: l.id, createdAt: l.createdAt, settings
 
 export function shareRouter(deps: PipelineDeps): Router {
   const router = Router();
-  const fail = (res: any, err: unknown) =>
-    res.status(err instanceof ShareSettingsError ? 400 : 500).json({ error: err instanceof Error ? err.message : String(err) });
+  const fail = (res: any, err: unknown) => {
+    const status = err instanceof ShareSettingsError ? 400 : 500;
+    if (status === 500) logServerError('shareRouter', err);
+    return res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+  };
 
   router.get('/share', async (_req, res) => {
     try {
