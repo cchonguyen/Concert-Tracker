@@ -860,28 +860,31 @@ export class SupabaseLineupStore implements LineupStore {
       return { editions: [], total: result.count, hasMore: false };
     }
     const ids = rows.map((row: any) => row.id as string);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
     const perfsByEdition = new Map<string, any[]>();
-    for (let i = 0; i < ids.length; i += 100) {
-      const chunk = ids.slice(i, i + 100);
-      for (let from = 0; ; from += 1000) {
-        const page = this.check(
-          await this.db
-            .from('performances')
-            .select('edition_id, artist_key, name, days, stages, status, billing, confidence')
-            .in('edition_id', chunk)
-            .order('edition_id')
-            .order('artist_key')
-            .range(from, from + 999),
-          'listCanonicalEditionsPage performances',
-        );
-        for (const p of page ?? []) {
-          const list = perfsByEdition.get(p.edition_id);
-          if (list) list.push(p);
-          else perfsByEdition.set(p.edition_id, [p]);
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        for (let from = 0; ; from += 1000) {
+          const page = this.check(
+            await this.db
+              .from('performances')
+              .select('edition_id, artist_key, name, days, stages, status, billing, confidence')
+              .in('edition_id', chunk)
+              .order('edition_id')
+              .order('artist_key')
+              .range(from, from + 999),
+            'listCanonicalEditionsPage performances',
+          );
+          for (const p of page ?? []) {
+            const list = perfsByEdition.get(p.edition_id);
+            if (list) list.push(p);
+            else perfsByEdition.set(p.edition_id, [p]);
+          }
+          if ((page ?? []).length < 1000) break;
         }
-        if ((page ?? []).length < 1000) break;
-      }
-    }
+      }),
+    );
     return {
       editions: rows.map((r: any) => this.toEdition(r, perfsByEdition.get(r.id) ?? [])),
       total: result.count,
@@ -2238,6 +2241,47 @@ export class SupabaseLineupStore implements LineupStore {
     if (!ids.length) return [];
     const rows = this.check(await this.db.from('canonical_venues').select('*').in('id', ids), 'listVenuesByAlias') as any[] | null;
     return (rows ?? []).map(rowToVenue);
+  }
+
+  async listVenuesByAliases(aliasesNormalized: string[]): Promise<Map<string, CanonicalVenue[]>> {
+    const out = new Map<string, CanonicalVenue[]>();
+    const unique = [...new Set(aliasesNormalized.filter(Boolean))];
+    if (!unique.length) return out;
+    const byAlias = new Map<string, Set<string>>();
+    const allIds = new Set<string>();
+    const CHUNK = 150;
+    for (let i = 0; i < unique.length; i += CHUNK) {
+      const hits = this.check(
+        await this.db.from('venue_aliases').select('alias_normalized, venue_id').in('alias_normalized', unique.slice(i, i + CHUNK)),
+        'listVenuesByAliases',
+      ) as any[] | null;
+      for (const h of hits ?? []) {
+        const alias = h.alias_normalized as string;
+        const vid = h.venue_id as string;
+        let set = byAlias.get(alias);
+        if (!set) byAlias.set(alias, (set = new Set()));
+        set.add(vid);
+        allIds.add(vid);
+      }
+    }
+    if (!allIds.size) return out;
+    const venuesById = new Map<string, CanonicalVenue>();
+    const idList = [...allIds];
+    for (let i = 0; i < idList.length; i += CHUNK) {
+      const rows = this.check(
+        await this.db.from('canonical_venues').select('*').in('id', idList.slice(i, i + CHUNK)),
+        'listVenuesByAliases venues',
+      ) as any[] | null;
+      for (const r of rows ?? []) {
+        const v = rowToVenue(r);
+        venuesById.set(v.id, v);
+      }
+    }
+    for (const [alias, ids] of byAlias) {
+      const list = [...ids].map((id) => venuesById.get(id)).filter((v): v is CanonicalVenue => Boolean(v));
+      if (list.length) out.set(alias, list);
+    }
+    return out;
   }
 
   async listCanonicalVenues(): Promise<CanonicalVenue[]> {

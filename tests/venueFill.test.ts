@@ -233,3 +233,29 @@ test('running the inference twice writes nothing the second time', async () => {
   assert.equal((await s.listEditionChanges('q1')).length, before);
   assert.equal((await s.listEditionInferences('q1')).length, 0);
 });
+
+test('planVenueFill uses batched listVenuesByAliases instead of per-venue listVenuesByAlias', async () => {
+  const s = await fresh();
+  await s.upsertVenue({ name: 'Shrine Expo Hall', city: 'Los Angeles', region: 'CA', country: 'United States' });
+  await s.upsertVenue({ name: 'The Fonda Theatre', city: 'Los Angeles', region: 'CA', country: 'United States' });
+  await s.upsertEdition({ id: 'v-ed-1', key: 'show-1/2026-01-01', name: 'Show 1', year: 2026, startDate: '2026-01-01', venue: 'Shrine Expo Hall', status: 'verified', performances: [], updatedAt: '2026-12-01T00:00:00Z' });
+  await s.upsertEdition({ id: 'v-ed-2', key: 'show-2/2026-01-02', name: 'Show 2', year: 2026, startDate: '2026-01-02', venue: 'The Fonda Theatre', status: 'verified', performances: [], updatedAt: '2026-12-01T00:00:00Z' });
+
+  let singleCalls = 0;
+  let batchCalls = 0;
+  const origSingle = s.listVenuesByAlias.bind(s);
+  const origBatch = s.listVenuesByAliases.bind(s);
+  s.listVenuesByAlias = async (k: string) => {
+    singleCalls++;
+    return origSingle(k);
+  };
+  s.listVenuesByAliases = async (keys: string[]) => {
+    batchCalls++;
+    return origBatch(keys);
+  };
+
+  const plan = await planVenueFill(s, { budgetLeft: () => 100 });
+  assert.equal(batchCalls, 1);
+  assert.equal(singleCalls, 0);
+  assert.equal(plan.fills.length, 2);
+});

@@ -142,29 +142,84 @@ function answerFromSample<T>(sample: SampleSource, method: string, url: string):
   return Promise.resolve().then(() => sample.answer(url) as T);
 }
 
+const GET_CACHE_TTLS: ReadonlyArray<[string, number]> = [
+  ['/api/artist-genres', 60_000],
+  ['/api/entities/history', 45_000],
+  ['/api/entities', 45_000],
+  ['/api/me/prefs', 60_000],
+  ['/api/me', 60_000],
+  ['/api/imports', 30_000],
+  ['/api/lineup/status', 15_000],
+  ['/api/events', 15_000],
+  ['/api/vault', 45_000],
+  ['/api/collaborations', 45_000],
+];
+
+const getCache = new Map<string, { data: unknown; expiresAt: number }>();
+const inFlightGets = new Map<string, Promise<unknown>>();
+
+export function clearApiCache(): void {
+  getCache.clear();
+  inFlightGets.clear();
+}
+
+function cacheTtlFor(url: string): number {
+  const parsed = new URL(url, 'http://localhost');
+  if (parsed.search) return 0;
+  for (const [path, ttl] of GET_CACHE_TTLS) {
+    if (parsed.pathname === path) return ttl;
+  }
+  return 0;
+}
+
 async function request<T>(url: string, rawInit?: RequestInit): Promise<T> {
   const method = (rawInit?.method ?? 'GET').toUpperCase();
   const sample = sampleSource();
   if (sample && !allowedInSample(method, new URL(url, 'http://localhost').pathname)) return answerFromSample<T>(sample, method, url);
-  const init = await outgoing(rawInit);
-  const res = await fetch(url, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  });
-  const data = await res.json().catch(() => ({}));
-  // `retry`: the server says to wait a moment and call again.
-  // `conflict`: a record that already has the name (Manage), to merge into.
-  // `not_invited` (403): the signed-in email has no tracker here; sample mode shows it in the request banner (SampleBanner.tsx).
-  if (!res.ok) {
-    throw Object.assign(new Error(data.error || `Request failed with HTTP ${res.status}`), {
-      status: res.status,
-      retry: data.retry === true,
-      conflict: data.conflict,
-      code: data.code,
-      email: data.email,
-    });
+
+  const ttl = method === 'GET' && rawInit?.cache !== 'no-store' ? cacheTtlFor(url) : 0;
+  if (ttl > 0) {
+    const cached = getCache.get(url);
+    if (cached && cached.expiresAt > Date.now()) return cached.data as T;
+    if (!rawInit?.signal) {
+      const pending = inFlightGets.get(url);
+      if (pending) return pending as Promise<T>;
+    }
   }
-  return incoming(data) as T;
+
+  const run = async (): Promise<T> => {
+    const init = await outgoing(rawInit);
+    const res = await fetch(url, {
+      ...init,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    });
+    const data = await res.json().catch(() => ({}));
+    // `retry`: the server says to wait a moment and call again.
+    // `conflict`: a record that already has the name (Manage), to merge into.
+    // `not_invited` (403): the signed-in email has no tracker here; sample mode shows it in the request banner (SampleBanner.tsx).
+    if (!res.ok) {
+      throw Object.assign(new Error(data.error || `Request failed with HTTP ${res.status}`), {
+        status: res.status,
+        retry: data.retry === true,
+        conflict: data.conflict,
+        code: data.code,
+        email: data.email,
+      });
+    }
+    const out = incoming(data) as T;
+    if (method !== 'GET') clearApiCache();
+    else if (ttl > 0) getCache.set(url, { data: out, expiresAt: Date.now() + ttl });
+    return out;
+  };
+
+  if (ttl > 0 && !rawInit?.signal) {
+    const p = run().finally(() => {
+      if (inFlightGets.get(url) === p) inFlightGets.delete(url);
+    });
+    inFlightGets.set(url, p);
+    return p;
+  }
+  return run();
 }
 
 const post = (body?: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body ?? {}) });
