@@ -116,13 +116,23 @@ function rowCoversEdition(e: EditionHeader, row: TourRow): boolean {
   return false;
 }
 
-export function artistKeyOf(name: string, catalog: Pick<TourCatalog, 'artists' | 'artistAliases'>): string | null {
+// Every artist a typed name can mean. An alias stores the artist's display name, so it is
+// normalized and matched like a typed name; it is never used as a key itself (that stored
+// "Martin Garrix" as a key). Two or more matches is ambiguous: the owner picks
+// (docs/specs/artist-data-hygiene.md).
+export function artistMatchesOf(name: string, catalog: Pick<TourCatalog, 'artists' | 'artistAliases'>): string[] {
   const n = normalizeName(name);
-  if (!n) return null;
+  if (!n) return [];
   const alias = catalog.artistAliases.get(n);
-  if (alias) return alias;
-  const exact = catalog.artists.find((a) => normalizeName(a.name) === n || a.key === n);
-  return exact ? exact.key : null;
+  const target = alias ? normalizeName(alias) || n : n;
+  const keys = catalog.artists.filter((a) => a.key === target || normalizeName(a.name) === target).map((a) => a.key);
+  return [...new Set(keys)];
+}
+
+// The one artist a typed name means, or null when it means none or more than one.
+export function artistKeyOf(name: string, catalog: Pick<TourCatalog, 'artists' | 'artistAliases'>): string | null {
+  const keys = artistMatchesOf(name, catalog);
+  return keys.length === 1 ? keys[0] : null;
 }
 
 // The dry run's reads, kept inside one Worker request's subrequest budget (docs/architecture/16-hosting.md). Without
@@ -193,12 +203,16 @@ export async function dryRunTourImport(
   const newVenues = new Set<string>();
 
   const artistCheck = (typed: string, line: number) => {
-    if (artistKeyOf(typed, catalog)) return;
-    const scored = catalog.artists
-      .map((a) => ({ id: a.key, name: a.name, score: trigramSimilarity(typed, a.name) }))
-      .filter((s) => s.score >= SIMILAR_NAME_THRESHOLD)
-      .sort((x, y) => y.score - x.score)
-      .slice(0, 3);
+    const matches = artistMatchesOf(typed, catalog);
+    if (matches.length === 1) return;
+    // Two artists answer to this name: list both, never pick the first.
+    const scored = matches.length > 1
+      ? catalog.artists.filter((a) => matches.includes(a.key)).map((a) => ({ id: a.key, name: a.name, score: 1 }))
+      : catalog.artists
+          .map((a) => ({ id: a.key, name: a.name, score: trigramSimilarity(typed, a.name) }))
+          .filter((s) => s.score >= SIMILAR_NAME_THRESHOLD)
+          .sort((x, y) => y.score - x.score)
+          .slice(0, 3);
     if (scored.length > 0) {
       const key = `artist|${normalizeName(typed)}`;
       const existing = nameChecks.get(key);

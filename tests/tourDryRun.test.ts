@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import type { CanonicalVenue, Edition, EditionHeader } from '../src/server/lineup/types.ts';
 import type { LineupStore } from '../src/server/lineup/store/types.ts';
 import { parseTourCsv } from '../src/server/tours/csv.ts';
-import { dryRunTourImport, venuesClose, type TourCatalog } from '../src/server/tours/dryRun.ts';
+import { artistKeyOf, artistMatchesOf, dryRunTourImport, venuesClose, type TourCatalog } from '../src/server/tours/dryRun.ts';
 import { trigramSimilarity } from '../src/server/tours/names.ts';
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/tours/${name}`, 'utf8');
@@ -340,4 +340,26 @@ test('a 14-night tour check stays well inside one request\'s subrequest budget',
   assert.equal(result.counts.enrich_existing_edition, 14);
   // The route also spends about four requests loading the catalog. One read per row used to cost 6 or more each.
   assert.ok(used <= 10, `dry run used ${used} subrequests`);
+});
+
+test('an alias resolves to the artist key, never to the stored display name', () => {
+  const catalog = {
+    artists: [{ key: 'martin garrix', name: 'Martin Garrix' }],
+    artistAliases: new Map([['garrix', 'Martin Garrix']]),
+  };
+  assert.equal(artistKeyOf('Garrix', catalog), 'martin garrix');
+  assert.equal(artistKeyOf('MARTIN GARRIX', catalog), 'martin garrix');
+  assert.equal(artistKeyOf('Unknown Act', catalog), null);
+});
+
+test('a name two artists answer to is ambiguous: no key, both listed', () => {
+  const catalog = {
+    artists: [
+      { key: 'ninajirachi', name: 'Ninajirachi' },
+      { key: 'Ninajirachi', name: 'Ninajirachi' },
+    ],
+    artistAliases: new Map<string, string>(),
+  };
+  assert.deepEqual(artistMatchesOf('Ninajirachi', catalog).sort(), ['Ninajirachi', 'ninajirachi']);
+  assert.equal(artistKeyOf('Ninajirachi', catalog), null);
 });
