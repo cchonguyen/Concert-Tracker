@@ -478,6 +478,13 @@ export interface LineupStore {
   undoCanonicalArtistChange(historyId: string): Promise<CanonicalUndoResult>;
   // Every canonical artist (canonical_artists), for the owner's Global Archive.
   listArtists(): Promise<ArtistIdentity[]>;
+  // "Same artist?" checks (migration 0074), owner and system only. Pairs come back as [artistKey, otherKey].
+  listArtistIdCollisions(): Promise<[string, string][]>;
+  // The lookup found mbid already on another artist: remember the pair in place of dropping it silently.
+  recordArtistIdCollision(artistKey: string, mbid: string): Promise<void>;
+  // Pairs the owner answered "Different", sorted (a < b).
+  listArtistNotSame(): Promise<[string, string][]>;
+  addArtistNotSame(pairs: [string, string][]): Promise<void>;
   // Removes canonical artists (a merged-away one). Only after its performances moved.
   deleteArtists(keys: string[]): Promise<void>;
   // Canonical artist portraits (migration 0071, docs/specs/artist-portraits.md).
