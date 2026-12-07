@@ -1,8 +1,8 @@
 # Docs index
 
-Specs, plans and backlogs for LiveArchive. What the app is for is in [REQUIREMENTS.md](../REQUIREMENTS.md), how it works is in [ARCHITECTURE.md](../ARCHITECTURE.md) (sections in [architecture/](architecture/)), and the rules are in [AGENTS.md](../AGENTS.md). Harness state is in `.spec/`.
+Specs, plans and backlogs for StubSets. What the app is for is in [REQUIREMENTS.md](../REQUIREMENTS.md), how it works is in [ARCHITECTURE.md](../ARCHITECTURE.md) (sections in [architecture/](architecture/)), and the rules are in [AGENTS.md](../AGENTS.md). Harness state is in `.spec/`.
 
-Statuses were checked against the code on 2026-11-28.
+Statuses were checked against the code on 2026-12-07.
 
 ## Current
 
@@ -12,11 +12,11 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | --- | --- |
 | [auto-verify-spec.md](auto-verify-spec.md) | Built (slices 2 to 5). `AGENTS.md` links its rules here. |
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
-| [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Draft for Charlie's approval (2026-11-28): tour CSV import, artist and place matching, tour ledger. Plan `.spec/plans/tour-ingestion-v1.md`, slices 54.1 to 54.11. Not built. |
-| [specs/festival-import-v1.md](specs/festival-import-v1.md) | Approved by Charlie 2026-11-29: festival series upload through the tour import. Plan `.spec/plans/festival-import-v1.md`, slices 56.1 to 56.3. Building. |
-| [specs/system-audit-optimizations.md](specs/system-audit-optimizations.md) | Approved 2026-12-01: 3-slice Cloudflare, Supabase, cron, and API/UI optimization plan (Slices 57.1 to 57.3). Building. |
-| [specs/artist-portraits.md](specs/artist-portraits.md) | Approved 2026-12-07 (Option B): canonical artist portraits via MusicBrainz `url-rels` and Spotify `GET /v1/artists/{id}` (Slices 59.1 to 59.6; Wikidata/Wikimedia fallbacks deferred). Building Slice 59.1 (pauses at sample audit). |
-| [specs/artist-data-hygiene.md](specs/artist-data-hygiene.md) | Scope approved by Charlie 2026-12-07: keep artist data clean (letter folding, " x " names, key guard, ambiguous matches, same-date editions, "Same artist?" list). Plan `.spec/plans/artist-data-hygiene.md`, slices 60.1 to 60.8. Building. |
+| [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Built (slices 54.1 to 54.17, 54.1276 to 54.1288; migration 0065). Named gap slices 54.12 to 54.14 unbuilt. |
+| [specs/festival-import-v1.md](specs/festival-import-v1.md) | Built (slices 56.1 to 56.3): festival series upload through the tour import. |
+| [specs/system-audit-optimizations.md](specs/system-audit-optimizations.md) | Built (slices 57.1 to 57.3): Cloudflare, Supabase, cron, and API/UI optimizations. |
+| [specs/artist-portraits.md](specs/artist-portraits.md) | Built (slices 59.1 to 59.8; migrations 0071, 0073): canonical artist portraits via MusicBrainz `url-rels` and Spotify `GET /v1/artists/{id}`. Wikidata/Wikimedia fallbacks and Ticket Stub Portraits deferred. |
+| [specs/artist-data-hygiene.md](specs/artist-data-hygiene.md) | Built (slices 60.1 to 60.8; migrations 0072, 0074): letter folding, `" x "` guard, key guard, ambiguous matches, same-date editions, "Same artist?" panel. |
 | [specs/spotlight-panel.md](specs/spotlight-panel.md) | Approved by Charlie 2026-12-07: rotating Spotlight panel replacing "Coming up" in Stats > Lately (Coming up tidied, On this day, streak or gap, most-seen artist, next milestone). Slices 61.1 to 61.4. Built. |
 | [specs/who-i-saw-lineup.md](specs/who-i-saw-lineup.md) | Built 2026-11-28 (Slices 52.1 to 52.3, auto-link fixes 52.1217 to 52.1225). The draft-edition catch-up is still running. |
 | [specs/canonical-genres.md](specs/canonical-genres.md) | Built (Slices 35.1 to 35.12, migration 0059). `AGENTS.md` links its rules here. |
