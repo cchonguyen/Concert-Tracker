@@ -3,13 +3,14 @@ import type { LoggedEvent } from '../services/lineupApi';
 import type { ArtistGenres } from '../services/genres';
 import {
   allGoneQuiet,
-  comingUp,
   cooling,
   rising,
   RISING_MIN_SETS,
 } from '../services/genreInsights';
+import { spotlightCards } from '../services/spotlight';
 import type { GenreVocabulary } from '../server/events/genreTypes';
 import { isModifiedClick } from '../services/manageNav';
+import { SpotlightPanel } from './SpotlightPanel';
 
 interface LatelyCardProps {
   events: LoggedEvent[];
@@ -42,18 +43,11 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
   const coolingItems = useMemo(() => cooling(events, byArtist, vocabulary, today), [events, byArtist, vocabulary, today]);
   const allQuiet = useMemo(() => allGoneQuiet(events, byArtist, vocabulary, today), [events, byArtist, vocabulary, today]);
   const quiet = allQuiet[0] ?? null;
-  const quietSince = useMemo(
-    () => new Map(allQuiet.filter((q) => q.lastDate).map((q) => [q.key, q.lastDate!])),
-    [allQuiet],
-  );
-  const upcoming = useMemo(
-    () => comingUp(events, byArtist, vocabulary, today, quietSince),
-    [events, byArtist, vocabulary, today, quietSince],
-  );
+  const cards = useMemo(() => spotlightCards({ events, byArtist, today }), [events, byArtist, today]);
 
   if (byArtist.size === 0) return null;
 
-  const hasRight = Boolean(quiet) || upcoming.length > 0;
+  const hasRight = Boolean(quiet) || cards.length > 0;
   const top = risingRes.items[0];
   const maxBar = Math.max(1, ...risingRes.items.flatMap((i) => [i.beforeSets, i.recentSets]));
 
@@ -165,36 +159,9 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
               </div>
             )}
 
-            {upcoming.length > 0 && (
-              <div className={`space-y-2 ${quiet ? 'border-t border-line pt-3' : ''}`}>
-                <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">Coming up</h3>
-                <ul className="space-y-2">
-                  {upcoming.map((item) => {
-                    const place = item.venue || item.eventName;
-                    const detail = `${item.actName} at ${place}${
-                      item.firstSince ? `, the first since ${formatMonthYear(item.firstSince)}` : ''
-                    }`;
-                    return (
-                      <li key={`${item.key}-${item.eventId}`} className="text-xs">
-                        <p className="font-medium text-text">Your next {item.name.toLowerCase()} set</p>
-                        {onOpenEvent ? (
-                          <button
-                            type="button"
-                            onClick={() => onOpenEvent(item.eventId)}
-                            className="inline-flex min-h-11 items-center text-left text-text-muted hover:text-accent sm:min-h-9"
-                          >
-                            {detail}
-                          </button>
-                        ) : (
-                          <p className="text-text-muted">{detail}</p>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="text-[11px] text-text-faint">
-                  From events you planned. They never count in your totals until you went.
-                </p>
+            {cards.length > 0 && (
+              <div className={quiet ? 'border-t border-line pt-3' : ''}>
+                <SpotlightPanel cards={cards} onOpenEvent={onOpenEvent} />
               </div>
             )}
           </div>
