@@ -29,6 +29,7 @@ export function createSampleSource(start: SampleStart): SampleSource {
     '/api/me/prefs': () => ({ tips: null, milestone: { shows: 0, artists: 0 } }),
     '/api/me/email-prefs': () => ({ email: start.email ?? 'sample@example.com', optedOut: false, optedOutAt: null, configured: false }),
     '/api/artist-genres': () => ({ genres: [], hasMap: false, known: [] }),
+    '/api/portraits': () => ({ portraits: {}, alterEgoOf: {}, aliases: {} }),
   };
 
   return {

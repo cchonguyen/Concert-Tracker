@@ -18,23 +18,37 @@ import { backfillEntities, backfillVenuePlaces } from './src/server/entities/lin
 import { oldAppLink } from './src/server/site/publicPaths';
 import { handlePortraitAssetRequest } from './src/server/portraits/routes';
 import { createDiskPortraitStorage } from './src/server/portraits/storage';
+import { parseDailyBudget } from './src/server/portraits/spotify';
 
 async function main() {
   const lineupStore = await createStore();
   await backfillEntities(lineupStore)
     .then(() => backfillVenuePlaces(lineupStore))
     .catch((err) => console.warn('Entity backfill failed:', err instanceof Error ? err.message : err));
-  const lineupDeps = createDeps(lineupStore);
+  const portraitStorage = createDiskPortraitStorage(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'));
+  const lineupDeps = {
+    ...createDeps(lineupStore),
+    portraitStorage,
+    portraitImages: null,
+    spotifyClientId: process.env.SPOTIFY_CLIENT_ID?.trim() || undefined,
+    spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET?.trim() || undefined,
+    spotifyDailyBudget: parseDailyBudget(process.env.SPOTIFY_PORTRAIT_DAILY_BUDGET),
+  };
   const worker = new LookupWorker(lineupDeps);
   // Who may use /api (src/server/auth/config.ts). Nothing is open by default.
   // LOCAL_DEV_OWNER=on (development only) lets this machine use /api without Access.
   const localOwner = localOwnerFromEnv(process.env);
   const gate = localOwner ? { kind: 'local' as const } : accessGateFromEnv(process.env, () => supabaseMemberStores(getSupabaseClient()!));
-  const app = createApiApp(lineupDeps, worker, gate);
+  const app = createApiApp(lineupDeps, worker, gate, undefined, {
+    portraitStorage,
+    portraitImages: null,
+    spotifyClientId: lineupDeps.spotifyClientId,
+    spotifyClientSecret: lineupDeps.spotifyClientSecret,
+    spotifyDailyBudget: lineupDeps.spotifyDailyBudget,
+    kickPortraits: (jobId) => worker.kick(jobId),
+  });
   worker.start();
   console.log(`Lineup store: ${lineupStore.kind}; Gemini: ${lineupDeps.gemini ? lineupDeps.gemini.model : 'not configured'}`);
-
-  const portraitStorage = createDiskPortraitStorage(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'));
 
   // Same-origin /portraits/* asset route mirroring worker/index.ts (public, no auth).
   app.use('/portraits', async (req, res, next) => {

@@ -11,6 +11,10 @@ import { sheetsRouter } from './events/sheetRoutes';
 import { sheetsFromEnv } from './events/sheets';
 import { genresRouter } from './events/genreRoutes';
 import { entitiesRouter } from './entities/routes';
+import { portraitAdminRouter } from './portraits/adminRoutes';
+import { portraitMemberRouter } from './portraits/memberRoutes';
+import type { PortraitImagesBinding } from './portraits/resize';
+import type { PortraitStorage } from './portraits/storage';
 import { shareRouter } from './share/routes';
 import type { AccessGate } from './auth/config';
 import { closedMiddleware, localOwnerMiddleware, ownerMiddleware } from './auth/gate';
@@ -30,6 +34,15 @@ import { unsubscribeSecretFromEnv } from './email/unsubscribe';
 // answers even when access is closed (config.ts).
 export const healthStatus = () => ({ status: 'ok', timestamp: new Date().toISOString() });
 
+export interface ApiAppPortraitOptions {
+  portraitStorage?: PortraitStorage | null;
+  portraitImages?: PortraitImagesBinding | null;
+  spotifyClientId?: string;
+  spotifyClientSecret?: string;
+  spotifyDailyBudget?: number;
+  kickPortraits?: (jobId: string) => Promise<void> | void;
+}
+
 // The /api routes, shared by the Node server (server.ts) and the Cloudflare
 // Worker (worker/index.ts). Static files and the job runner are wired by each host.
 // gate: who may use /api (config.ts). Every /api request after /api/health passes
@@ -39,6 +52,7 @@ export function createApiApp(
   runner: JobRunner,
   gate: AccessGate,
   emailNotifier?: EmailNotifier,
+  portraitOpts?: ApiAppPortraitOptions,
 ): express.Express {
   const app = express();
   // Every /api request has its own subrequest budget (src/server/lineup/budget.ts).
@@ -59,6 +73,18 @@ export function createApiApp(
   app.use('/api/artist-genres/relations', express.json({ limit: '5mb' }));
   app.use('/api/manage/canonical/artist-cleanup', express.json({ limit: '5mb' }));
   app.use('/api/manage/canonical/tours', express.json({ limit: '5mb' }));
+  // Owner custom portrait uploads accept up to 5 MiB binary images as base64 JSON (~6mb ceiling).
+  const uploadJson = express.json({ limit: '6mb' });
+  app.use(/^\/api\/manage\/canonical\/artists\/[^/]+\/portrait\/upload$/, (req, res, next) => {
+    uploadJson(req, res, (err) => {
+      if (!err) return next();
+      const status = (err as { status?: number }).status ?? 400;
+      if (status === 413 || (err as { type?: string }).type === 'entity.too.large') {
+        return res.status(413).json({ error: 'Image upload exceeds the 5 MiB limit.' });
+      }
+      return res.status(status).json({ error: err instanceof Error ? err.message : 'Invalid JSON payload.' });
+    });
+  });
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
@@ -146,6 +172,23 @@ export function createApiApp(
   app.use('/api', importsRouter(lineupDeps, gmailFromEnv()));
   // The records behind your events' names (src/server/entities/).
   app.use('/api', entitiesRouter(lineupDeps));
+  // Member portrait reads (docs/specs/artist-portraits.md §8.1): scoped to member's seen acts, edition, or ?keys=.
+  app.use('/api', portraitMemberRouter({ store: lineupDeps.store }));
+  // Owner portrait curation controls (docs/specs/artist-portraits.md §9).
+  app.use(
+    '/api',
+    portraitAdminRouter({
+      store: lineupDeps.store,
+      fetcher: lineupDeps.fetcher,
+      now: lineupDeps.now,
+      portraitStorage: portraitOpts?.portraitStorage !== undefined ? portraitOpts.portraitStorage : baseDeps.portraitStorage,
+      portraitImages: portraitOpts?.portraitImages !== undefined ? portraitOpts.portraitImages : baseDeps.portraitImages,
+      spotifyClientId: portraitOpts?.spotifyClientId ?? baseDeps.spotifyClientId,
+      spotifyClientSecret: portraitOpts?.spotifyClientSecret ?? baseDeps.spotifyClientSecret,
+      spotifyDailyBudget: portraitOpts?.spotifyDailyBudget ?? baseDeps.spotifyDailyBudget,
+      kickPortraits: portraitOpts?.kickPortraits ?? ((jobId) => runner.kick(jobId)),
+    }),
+  );
   // The owner's controls for the share page (src/server/share/).
   app.use('/api', shareRouter(lineupDeps));
   // Lineup lookup jobs and review (see ARCHITECTURE.md)

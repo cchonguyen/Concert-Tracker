@@ -30,6 +30,9 @@ import { currentBudget, makeBudget, runReserved, runWithBudget } from '../src/se
 import { runAutoLink } from '../src/server/canon/autoLink';
 import { handlePortraitAssetRequest, PORTRAITS_ROUTE_PREFIX } from '../src/server/portraits/routes';
 import { createR2PortraitStorage } from '../src/server/portraits/storage';
+import { enqueuePortraitResolution } from '../src/server/portraits/job';
+import { parseDailyBudget } from '../src/server/portraits/spotify';
+import type { PortraitImagesBinding } from '../src/server/portraits/resize';
 
 // Cloudflare Worker entry. Static files are served from ./dist by Workers
 // static assets (wrangler.jsonc); only /api/*, the share page (/s/*) and the
@@ -60,6 +63,9 @@ interface Env {
   ASSETS: Fetcher;
   PORTRAITS_BUCKET?: R2Bucket;
   IMAGES?: ImagesBinding;
+  SPOTIFY_CLIENT_ID?: string;
+  SPOTIFY_CLIENT_SECRET?: string;
+  SPOTIFY_PORTRAIT_DAILY_BUDGET?: string;
 }
 
 const PORT = 8080;
@@ -72,9 +78,18 @@ const PORT = 8080;
 const depsOnce = settledOnce(async (env: Env): Promise<PipelineDeps> => {
   const deps = await createDeps(await createStore({ requireSupabase: true }));
   const settings = workerSettings(env as unknown as Record<string, unknown>, process.env);
-  if (settings.MULTI_USER?.trim().toLowerCase() !== 'on') return deps;
+  const portraitDeps: Partial<PipelineDeps> = {
+    portraitStorage: env.PORTRAITS_BUCKET ? createR2PortraitStorage(env.PORTRAITS_BUCKET) : null,
+    portraitImages: (env.IMAGES as unknown as PortraitImagesBinding) ?? null,
+    spotifyClientId: (env.SPOTIFY_CLIENT_ID ?? settings.SPOTIFY_CLIENT_ID)?.trim() || undefined,
+    spotifyClientSecret: (env.SPOTIFY_CLIENT_SECRET ?? settings.SPOTIFY_CLIENT_SECRET)?.trim() || undefined,
+    spotifyDailyBudget: parseDailyBudget(env.SPOTIFY_PORTRAIT_DAILY_BUDGET ?? settings.SPOTIFY_PORTRAIT_DAILY_BUDGET),
+    // createDeps already wraps fetcher in cachingFetcher when SOURCE_CACHE=on.
+    portraitCacheResponses: process.env.SOURCE_CACHE !== 'on',
+  };
+  if (settings.MULTI_USER?.trim().toLowerCase() !== 'on') return { ...deps, ...portraitDeps };
   const members = supabaseMemberStores(getSupabaseClient()!);
-  return { ...deps, hasActiveUser: (userId: string) => members.hasActiveUser(userId) };
+  return { ...deps, ...portraitDeps, hasActiveUser: (userId: string) => members.hasActiveUser(userId) };
 });
 const getDeps = (env: Env): Promise<PipelineDeps> => depsOnce.get(env);
 
@@ -94,7 +109,16 @@ const serverOnce = settledOnce(async (env: Env): Promise<void> => {
         await env.LOOKUP_QUEUE?.send({ type: 'research', eventId, userId: actor?.userId, role: actor?.role });
       },
     };
-    const app = createApiApp(deps, runner, gate);
+    const app = createApiApp(deps, runner, gate, undefined, {
+      portraitStorage: deps.portraitStorage,
+      portraitImages: deps.portraitImages,
+      spotifyClientId: deps.spotifyClientId,
+      spotifyClientSecret: deps.spotifyClientSecret,
+      spotifyDailyBudget: deps.spotifyDailyBudget,
+      kickPortraits: async (jobId) => {
+        await env.LOOKUP_QUEUE?.send({ type: 'lookup', jobId });
+      },
+    });
     await new Promise<void>((resolve, reject) => {
       let started = false;
       const server = app.listen(PORT, () => {
@@ -328,6 +352,25 @@ async function runCron(env: Env): Promise<void> {
       console.error('Member research backfill failed:', redactSecrets(err instanceof Error ? err.message : String(err)));
     }
   }
+  // Hourly (minute 50): enqueue canonical artist portrait resolution when eligible artists exist (docs/specs/artist-portraits.md §7.2).
+  if (
+    now.getUTCMinutes() === 50 &&
+    env.PORTRAITS_BUCKET &&
+    deps.spotifyClientId &&
+    deps.spotifyClientSecret
+  ) {
+    try {
+      const needing = await deps.store.listArtistsNeedingPortraits(1, now);
+      if (needing.length > 0) {
+        const job = await enqueuePortraitResolution(deps.store, now);
+        if (job.status === 'queued' && !job.nextAttemptAt) {
+          await env.LOOKUP_QUEUE?.send({ type: 'lookup', jobId: job.id });
+        }
+      }
+    } catch (err) {
+      console.error('Portrait resolution sweep failed:', redactSecrets(err instanceof Error ? err.message : String(err)));
+    }
+  }
   try {
     const due = await runReserved(() => deps.store.dueJobs(deps.now(), 5));
     if (due.length) await env.LOOKUP_QUEUE?.sendBatch(due.map((job) => ({ body: { jobId: job.id } })));
@@ -462,7 +505,13 @@ export default {
           // One stage (or one page) per message: a whole lookup in one
           // invocation went past the 50-subrequest limit and was left "running".
           const job = await runJob(deps, jobId, { force, oneStep: true });
-          if (job?.status === 'queued' && !job.nextAttemptAt) await env.LOOKUP_QUEUE?.send({ jobId, force });
+          if (job?.status === 'queued' && !job.nextAttemptAt) {
+            if (job.kind === 'resolve_portraits') {
+              await env.LOOKUP_QUEUE?.send({ type: 'lookup', jobId });
+            } else {
+              await env.LOOKUP_QUEUE?.send({ jobId, force });
+            }
+          }
           const trace = startTrace('lookup', { jobId, eventId: job?.eventId });
           trace.step('lookup_step', { status: job?.status ?? 'missing' });
           trace.subrequests(budget.used);

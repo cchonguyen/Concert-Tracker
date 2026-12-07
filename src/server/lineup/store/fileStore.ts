@@ -34,15 +34,18 @@ import { ArtistOrbitError, checkOrbitActor, normalizeArtistOrbits, type ArtistOr
 import { diffEvent, type ActivityDraft, type ActivityEntry } from '../../events/activityLog';
 import { isCiphertext } from '../../auth/vault';
 import { ArtistAliasRow, ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityLink, HistoryEntry } from '../../entities/types';
-import type {
-  SqlActivityRow,
-  SqlArtistImage,
-  SqlCanonicalEntry,
-  SqlEntityImage,
-  SqlEventSeenImage,
-  SqlOwnerAliasImage,
-  SqlOwnerLinkImage,
-  SqlPerformanceImage,
+import {
+  pickMergedPortrait,
+  portraitsForCanonicalApply,
+  portraitsForCanonicalUndo,
+  type SqlActivityRow,
+  type SqlArtistImage,
+  type SqlCanonicalEntry,
+  type SqlEntityImage,
+  type SqlEventSeenImage,
+  type SqlOwnerAliasImage,
+  type SqlOwnerLinkImage,
+  type SqlPerformanceImage,
 } from '../../entities/canonicalManage';
 import { checkAliases, checkEntities, checkEventRefs, checkLinks } from '../../entities/integrity';
 import type { ShareLink } from '../../share/types';
@@ -136,8 +139,8 @@ interface FileState {
   owners?: Record<string, string>;
   userSettings?: Record<string, Record<string, unknown>>;
   // Canonical artist changes applied through applyCanonicalArtistChange, by history ID: the plan entry
-  // (the SQL manifest) kept for Undo, and when it was undone.
-  canonicalChanges?: Record<string, { entry: SqlCanonicalEntry; undoneAt?: string }>;
+  // (the SQL manifest) kept for Undo, when it was undone, and the pre-change portrait snapshot (§6.3).
+  canonicalChanges?: Record<string, { entry: SqlCanonicalEntry; undoneAt?: string; beforePortraits?: ArtistPortrait[] }>;
 }
 
 function emptyState(): FileState {
@@ -949,15 +952,27 @@ export class FileLineupStore implements LineupStore {
     if (cap === 0) return [];
     const state = await this.load();
     const portraits = state.artistPortraits;
-    const artists = Object.values(state.artists).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    const out: ArtistIdentity[] = [];
-    for (const a of artists) {
-      if (artistNeedsPortrait(a, lookup(portraits, a.key), now)) {
-        out.push(clone(a));
-        if (out.length >= cap) break;
+    const editionsByArtist = new Map<string, Set<string>>();
+    for (const ed of Object.values(state.editions)) {
+      for (const p of ed.performances ?? []) {
+        if (!p.artistKey) continue;
+        let ids = editionsByArtist.get(p.artistKey);
+        if (!ids) {
+          ids = new Set<string>();
+          editionsByArtist.set(p.artistKey, ids);
+        }
+        ids.add(ed.id);
       }
     }
-    return out;
+    const countOf = (key: string) => editionsByArtist.get(key)?.size ?? 0;
+    const eligible = Object.values(state.artists)
+      .filter((a) => artistNeedsPortrait(a, lookup(portraits, a.key), now))
+      .sort((a, b) => {
+        const diff = countOf(b.key) - countOf(a.key);
+        if (diff !== 0) return diff;
+        return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+      });
+    return eligible.slice(0, cap).map((a) => clone(a));
   }
 
   async portraitHealthCounts(): Promise<PortraitHealthCounts> {
@@ -1017,11 +1032,39 @@ export class FileLineupStore implements LineupStore {
       }
       if (lookup(state.canonicalChanges, entry.id)) throw new CanonicalStoreError('generic', 'That change is already recorded.');
       const c = entry.canonical;
+      const beforeKeys = c.artists.before.map((a) => a.key);
+      const afterKeys = c.artists.after.map((a) => a.key);
+      const portraitTouched = [...new Set([c.key, ...beforeKeys, ...afterKeys])];
+      const beforePortraits = portraitTouched
+        .map((k) => lookup(state.artistPortraits, k))
+        .filter((p): p is ArtistPortrait => Boolean(p))
+        .map((p) => clone(p));
       await this.mutateCanonical(state, () => {
         checkWritable(state, c, 'after');
         writeSide(state, c, 'before', 'after', entry.createdAt);
+        // Mirror Postgres 0037 ON DELETE CASCADE on deleted before keys, then restore/re-key per §6.3.
+        if (state.artistPortraits) {
+          for (const k of beforeKeys) delete state.artistPortraits[k];
+        }
+        if (beforePortraits.length > 0) {
+          const restored = portraitsForCanonicalApply({
+            operation: entry.operation,
+            key: c.key,
+            beforeKeys,
+            afterKeys,
+            beforePortraits,
+          });
+          state.artistPortraits ??= {};
+          for (const p of restored) state.artistPortraits[p.artistKey] = clone(p);
+        }
         pushActivity(state, c.activity, entry.createdAt);
-        state.canonicalChanges = { ...state.canonicalChanges, [entry.id]: { entry: clone(entry) } };
+        state.canonicalChanges = {
+          ...state.canonicalChanges,
+          [entry.id]: {
+            entry: clone(entry),
+            ...(beforePortraits.length > 0 ? { beforePortraits: clone(beforePortraits) } : {}),
+          },
+        };
       });
       return { id: entry.id, operation: entry.operation };
     });
@@ -1038,10 +1081,33 @@ export class FileLineupStore implements LineupStore {
       if (keyOf(currentImages(state, entry)) !== keyOf(planImages(entry, 'after'))) {
         throw new CanonicalStoreError('stale', 'Those records changed after this. Undo the later change first.');
       }
+      const beforeKeys = c.artists.before.map((a) => a.key);
+      const afterKeys = c.artists.after.map((a) => a.key);
+      const portraitTouched = [...new Set([c.key, ...beforeKeys, ...afterKeys])];
+      const currentPortraits = portraitTouched
+        .map((k) => lookup(state.artistPortraits, k))
+        .filter((p): p is ArtistPortrait => Boolean(p))
+        .map((p) => clone(p));
       const now = new Date().toISOString();
       await this.mutateCanonical(state, () => {
         checkWritable(state, c, 'before');
         writeSide(state, c, 'after', 'before', now);
+        // Mirror Postgres 0037 ON DELETE CASCADE on deleted after keys, then restore pre-change portraits per §6.3.
+        if (state.artistPortraits) {
+          for (const k of afterKeys) delete state.artistPortraits[k];
+        }
+        const restored = portraitsForCanonicalUndo({
+          operation: entry.operation,
+          key: c.key,
+          beforeKeys,
+          afterKeys,
+          currentPortraits,
+          savedBeforePortraits: stored.beforePortraits ? clone(stored.beforePortraits) : undefined,
+        });
+        if (restored.length > 0) {
+          state.artistPortraits ??= {};
+          for (const p of restored) state.artistPortraits[p.artistKey] = clone(p);
+        }
         pushActivity(state, undoActivity(c), now);
         stored.undoneAt = now;
       });
@@ -1512,6 +1578,7 @@ export class FileLineupStore implements LineupStore {
             for (const a of Object.values(state.artists)) {
               if (a.alterEgoOf === src.key) delete a.alterEgoOf;
             }
+            if (state.artistPortraits) delete state.artistPortraits[src.key];
             delete state.artists[src.key];
           }
           for (const ev of Object.values(state.events)) {
@@ -1590,6 +1657,11 @@ export class FileLineupStore implements LineupStore {
             for (const a of Object.values(state.artists)) {
               if (a.alterEgoOf === src.key) a.alterEgoOf = tgt.key;
             }
+            if (state.artistPortraits) {
+              const chosen = pickMergedPortrait(tgt.key, lookup(state.artistPortraits, src.key), lookup(state.artistPortraits, tgt.key));
+              delete state.artistPortraits[src.key];
+              if (chosen) state.artistPortraits[tgt.key] = clone(chosen);
+            }
             delete state.artists[src.key];
           }
           for (const ev of Object.values(state.events)) {
@@ -1663,6 +1735,7 @@ export class FileLineupStore implements LineupStore {
             for (const a of Object.values(state.artists)) {
               if (a.alterEgoOf === src.key) delete a.alterEgoOf;
             }
+            if (state.artistPortraits) delete state.artistPortraits[src.key];
             delete state.artists[src.key];
           }
           for (const ev of Object.values(state.events)) {
@@ -1805,6 +1878,11 @@ export class FileLineupStore implements LineupStore {
             recordGenreDelete(effectiveSrc.key, 'rename');
             for (const a of Object.values(state.artists)) {
               if (a.alterEgoOf === effectiveSrc.key) a.alterEgoOf = tgt.key;
+            }
+            if (state.artistPortraits) {
+              const chosen = pickMergedPortrait(tgt.key, lookup(state.artistPortraits, effectiveSrc.key), lookup(state.artistPortraits, tgt.key));
+              delete state.artistPortraits[effectiveSrc.key];
+              if (chosen) state.artistPortraits[tgt.key] = clone(chosen);
             }
             delete state.artists[effectiveSrc.key];
             finalArtist = tgt;

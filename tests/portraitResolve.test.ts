@@ -35,6 +35,8 @@ import {
   resolveArtistPortraitBatch,
   summarizeResolutionFunnel,
 } from '../src/server/portraits/resolve.ts';
+import { enqueuePortraitResolution, runResolvePortraits } from '../src/server/portraits/job.ts';
+import type { PortraitStorage } from '../src/server/portraits/storage.ts';
 import {
   parseCliArgs,
   renderAuditHtml,
@@ -45,7 +47,8 @@ import {
 // Minimal genuine magic-byte payloads (including high non-UTF8 bytes to verify zero TextDecoder corruption).
 const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x80, 0xfe, 0xff, 0xd9]);
 const VALID_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
-const VALID_WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x50, 0x42, 0x56, 0x50, 0x38, 0x20]);
+const VALID_WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+const INVALID_WEPB = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x50, 0x42, 0x56, 0x50, 0x38, 0x20]);
 
 const NO_WAIT = async () => {};
 
@@ -668,6 +671,7 @@ test('fetchBinary: validates JPEG/PNG/WebP magic bytes without TextDecoder corru
   assert.equal(detectImageMime(VALID_JPEG), 'image/jpeg');
   assert.equal(detectImageMime(VALID_PNG), 'image/png');
   assert.equal(detectImageMime(VALID_WEBP), 'image/webp');
+  assert.equal(detectImageMime(INVALID_WEPB), null);
   assert.equal(detectImageMime(new TextEncoder().encode('<html>error</html>')), null);
 
   // Valid JPEG, PNG, WebP pass with exact raw bytes intact
@@ -683,6 +687,16 @@ test('fetchBinary: validates JPEG/PNG/WebP magic bytes without TextDecoder corru
     assert.equal(res.contentType, mime);
     assert.deepEqual(res.bytes, bytes);
   }
+
+  // Transposed RIFF....WEPB magic bytes must be rejected as invalid_mime
+  await assert.rejects(
+    () =>
+      fetchBinary('https://i.scdn.co/image/invalid-wepb', {
+        waitTurn: NO_WAIT,
+        fetchImpl: async () => new Response(INVALID_WEPB, { status: 200, headers: { 'content-type': 'image/webp' } }),
+      }),
+    (err: unknown) => err instanceof BinaryFetchError && err.code === 'invalid_mime',
+  );
 
   // Spoofed MIME: HTML bytes with image/jpeg header -> invalid_mime
   await assert.rejects(
@@ -859,4 +873,156 @@ test('audit script: --fixture mode generates accurate funnel counts and self-con
     outPath: '.tmp/portrait-sample-audit.html',
   });
   assert.deepEqual(sampleDiverseRows([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 4), [0, 3, 6, 9]);
+});
+
+test('Stage B: strict workerd-style tokenFetch succeeds without Illegal invocation and job logs redacted failure detail', async () => {
+  clearSpotifyTokenCache();
+  const spId = makeSpotifyId(777);
+  let strictCalls = 0;
+
+  async function strictWorkerdFetch(this: unknown): Promise<Response> {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    strictCalls++;
+    return new Response(JSON.stringify({ access_token: 'tok-strict-ok', expires_in: 3600 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  const fetcher: Fetcher = {
+    async get(url): Promise<FetchResponse> {
+      if (url.includes('mbid-strict')) {
+        return {
+          url,
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            relations: [
+              {
+                type: 'free streaming',
+                'target-type': 'url',
+                url: { resource: `https://open.spotify.com/artist/${spId}` },
+              },
+            ],
+          }),
+        };
+      }
+      if (url === `https://api.spotify.com/v1/artists/${spId}`) {
+        return {
+          url,
+          status: 200,
+          headers: {},
+          body: JSON.stringify({
+            id: spId,
+            name: 'Strict Artist',
+            images: [{ url: 'https://i.scdn.co/image/strict320', width: 320, height: 320 }],
+          }),
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    },
+  };
+
+  const now = new Date('2026-12-07T18:00:00.000Z');
+  const direct = await fetchSpotifyArtistsBatch([spId], {
+    fetcher,
+    clientId: 'cid-strict',
+    clientSecret: 'csec-strict',
+    tokenFetch: strictWorkerdFetch as typeof fetch,
+    waitTurn: NO_WAIT,
+    now: () => now,
+  });
+  assert.equal(direct.status, 'ok');
+  assert.equal(strictCalls, 1);
+  assert.equal(direct.artists.get(spId)?.image?.url, 'https://i.scdn.co/image/strict320');
+
+  clearSpotifyTokenCache();
+  const batch = await resolveArtistPortraitBatch(
+    [{ key: 'strict-artist', name: 'Strict Artist', mbid: 'mbid-strict' }],
+    {
+      fetcher,
+      downloadImages: false,
+      spotifyClientId: 'cid-strict',
+      spotifyClientSecret: 'csec-strict',
+      tokenFetch: strictWorkerdFetch as typeof fetch,
+      waitTurn: NO_WAIT,
+      now: () => now,
+    },
+  );
+  assert.equal(strictCalls, 2);
+  assert.equal(batch.results[0].status, 'ready');
+  assert.equal(batch.results[0].imageUrl, 'https://i.scdn.co/image/strict320');
+
+  // Also verify defaultTokenFetch invokes globalThis.fetch with globalThis receiver when tokenFetch is omitted
+  clearSpotifyTokenCache();
+  const origGlobalFetch = globalThis.fetch;
+  let defaultReceiverOk = false;
+  try {
+    globalThis.fetch = (async function (this: unknown): Promise<Response> {
+      if (this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      defaultReceiverOk = true;
+      return new Response(JSON.stringify({ access_token: 'tok-default-ok', expires_in: 3600 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const viaDefault = await fetchSpotifyArtistsBatch([spId], {
+      fetcher,
+      clientId: 'cid-default-strict',
+      clientSecret: 'csec-default-strict',
+      waitTurn: NO_WAIT,
+      now: () => now,
+    });
+    assert.equal(viaDefault.status, 'ok');
+    assert.equal(defaultReceiverOk, true);
+  } finally {
+    globalThis.fetch = origGlobalFetch;
+  }
+
+  // Verify runResolvePortraits surfaces first redacted failure error/detail in job log when failedCount > 0
+  clearSpotifyTokenCache();
+  const prevSecret = process.env.SPOTIFY_CLIENT_SECRET;
+  const dir = await mkdtemp(path.join(tmpdir(), 'portrait-job-fail-log-'));
+  const store = new FileLineupStore(dir);
+  await store.upsertArtist({
+    key: 'strict-artist',
+    name: 'Strict Artist',
+    mbid: 'mbid-strict',
+  });
+  const stubStorage: PortraitStorage = {
+    get: async () => null,
+    put: async () => {},
+    delete: async () => {},
+  };
+  try {
+    process.env.SPOTIFY_CLIENT_SECRET = 'top-secret-spotify-token-xyz';
+    const job = await enqueuePortraitResolution(store, now);
+    const done = await runResolvePortraits(job, {
+      store,
+      fetcher,
+      now: () => now,
+      portraitStorage: stubStorage,
+      spotifyClientId: 'cid-fail-log',
+      spotifyClientSecret: 'top-secret-spotify-token-xyz',
+      tokenFetch: (async () => {
+        throw new Error('token boom top-secret-spotify-token-xyz');
+      }) as typeof fetch,
+      waitTurn: NO_WAIT,
+      useResponseCache: false,
+    });
+    const lastLog = done.log[done.log.length - 1]?.message ?? '';
+    assert.ok(
+      lastLog.includes('Resolved 0 portrait(s), 0 missing, 1 failed (spotify_error: Spotify token request failed: token boom REDACTED).'),
+      `Expected redacted failure detail in job log, got: ${lastLog}`,
+    );
+    assert.ok(!lastLog.includes('top-secret-spotify-token-xyz'));
+  } finally {
+    if (prevSecret === undefined) delete process.env.SPOTIFY_CLIENT_SECRET;
+    else process.env.SPOTIFY_CLIENT_SECRET = prevSecret;
+  }
 });

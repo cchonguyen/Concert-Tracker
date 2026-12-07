@@ -62,8 +62,15 @@ import {
   type UserScope,
 } from './types';
 import { normalizeName } from '../normalizeName';
-import type { SqlCanonicalEntry } from '../../entities/canonicalManage';
-import type { ArtistCleanupReport, ArtistCleanupRow } from '../../entities/artistCleanupCsv';
+import { runReserved } from '../budget';
+import {
+  pickMergedPortrait,
+  portraitsForCanonicalApply,
+  portraitsForCanonicalUndo,
+  type CanonicalOperation,
+  type SqlCanonicalEntry,
+} from '../../entities/canonicalManage';
+import { ARTIST_CLEANUP_ORDER, type ArtistCleanupReport, type ArtistCleanupRow } from '../../entities/artistCleanupCsv';
 import { ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityLink, HistoryEntry } from '../../entities/types';
 import { checkLinks } from '../../entities/integrity';
 import type { PreflightReply } from '../../reader/guard';
@@ -1616,6 +1623,25 @@ export class SupabaseLineupStore implements LineupStore {
   async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {
     const cap = Math.max(0, Math.floor(limit));
     if (cap === 0) return [];
+    if (typeof (this.db as any).rpc === 'function') {
+      const res = await this.db.rpc('artists_needing_portraits', {
+        p_limit: cap,
+        p_now: now.toISOString(),
+      });
+      if (!res.error) {
+        return ((res.data ?? []) as any[]).map((r) => this.rowToArtist(r));
+      }
+      const err = res.error as { code?: string; message?: string };
+      const msg = err.message ?? '';
+      const missingRpc =
+        err.code === '42883' ||
+        err.code === 'PGRST202' ||
+        /could not find the function|does not exist/i.test(msg) ||
+        (!err.code && /artists_needing_portraits/i.test(msg));
+      if (!missingRpc) {
+        this.check(res as { data: unknown; error: { message: string } | null }, 'listArtistsNeedingPortraits');
+      }
+    }
     const out: ArtistIdentity[] = [];
     for (let from = 0; out.length < cap; from += 1000) {
       const rows = this.check(
@@ -1722,6 +1748,28 @@ export class SupabaseLineupStore implements LineupStore {
     return new CanonicalStoreError('generic', `Supabase ${what} failed: ${error.message}`);
   }
 
+  private readonly canonicalPortraitSnapshots = new Map<string, ArtistPortrait[]>();
+
+  private rememberCanonicalPortraits(id: string, portraits: ArtistPortrait[]): void {
+    this.canonicalPortraitSnapshots.set(id, portraits.map((p) => ({ ...p })));
+    if (this.canonicalPortraitSnapshots.size > 100) {
+      const oldest = this.canonicalPortraitSnapshots.keys().next().value;
+      if (oldest !== undefined) this.canonicalPortraitSnapshots.delete(oldest);
+    }
+  }
+
+  private async safeSnapshotPortraits(keys: string[]): Promise<ArtistPortrait[]> {
+    const unique = [...new Set(keys.filter(Boolean))];
+    if (!unique.length || typeof (this.db as any)?.from !== 'function') return [];
+    try {
+      return await this.getArtistPortraits(unique);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/does not exist|schema cache|not a function/i.test(msg)) return [];
+      throw err;
+    }
+  }
+
   async canonicalArtistFingerprint(entry: SqlCanonicalEntry): Promise<string> {
     const { data, error } = await this.canonicalClient().rpc('canonical_artist_fingerprint', {
       p_entry: entry,
@@ -1733,21 +1781,87 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async applyCanonicalArtistChange(entry: SqlCanonicalEntry, fingerprint: string): Promise<CanonicalApplyResult> {
-    const { data, error } = await this.canonicalClient().rpc('canonical_apply_artist_change', {
+    const client = this.canonicalClient();
+    const beforeKeys = (entry?.canonical?.artists?.before ?? []).map((a) => a.key);
+    const afterKeys = (entry?.canonical?.artists?.after ?? []).map((a) => a.key);
+    const touchedKeys = entry?.canonical
+      ? [...new Set([entry.canonical.key, ...beforeKeys, ...afterKeys])]
+      : [];
+    const beforePortraits = await this.safeSnapshotPortraits(touchedKeys);
+
+    const { data, error } = await client.rpc('canonical_apply_artist_change', {
       p_fingerprint: fingerprint,
       p_entry: entry,
       p_user_id: this.canonicalUserId(),
     });
     if (error) throw this.canonicalRpcError(error, 'canonical_apply_artist_change');
+
+    // 0037 deletes and re-inserts canonical_artists rows for every key in artists.before, triggering
+    // ON DELETE CASCADE on canonical_artist_portraits. Restore/carry portraits inside runReserved() (§6.3).
+    if (entry?.canonical && beforePortraits.length > 0) {
+      this.rememberCanonicalPortraits(entry.id, beforePortraits);
+      const toRestore = portraitsForCanonicalApply({
+        operation: entry.operation,
+        key: entry.canonical.key,
+        beforeKeys,
+        afterKeys,
+        beforePortraits,
+      });
+      if (toRestore.length > 0) {
+        await runReserved(() => this.upsertArtistPortraits(toRestore));
+      }
+    }
     return data as CanonicalApplyResult;
   }
 
   async undoCanonicalArtistChange(historyId: string): Promise<CanonicalUndoResult> {
-    const { data, error } = await this.canonicalClient().rpc('canonical_undo_artist_change', {
+    const client = this.canonicalClient();
+    type UndoHistoryEntry = {
+      operation: CanonicalOperation;
+      canonical?: { key: string; artists?: { before?: Array<{ key: string }>; after?: Array<{ key: string }> } };
+    };
+    let histEntry: UndoHistoryEntry | null = null;
+    if (typeof (this.db as any)?.from === 'function') {
+      try {
+        const hist = await this.getEntityHistory(historyId);
+        if (hist && isCanonicalOperation(hist.operation) && hist.canonical) {
+          histEntry = hist as unknown as UndoHistoryEntry;
+        }
+      } catch {
+        // Best-effort: tolerate minimal RPC-only test mocks without blocking undo.
+      }
+    }
+    const beforeKeys = (histEntry?.canonical?.artists?.before ?? []).map((a) => a.key);
+    const afterKeys = (histEntry?.canonical?.artists?.after ?? []).map((a) => a.key);
+    const touchedKeys = histEntry?.canonical
+      ? [...new Set([histEntry.canonical.key, ...beforeKeys, ...afterKeys])]
+      : [];
+    const currentPortraits = await this.safeSnapshotPortraits(touchedKeys);
+
+    const { data, error } = await client.rpc('canonical_undo_artist_change', {
       p_history_id: historyId,
       p_user_id: this.canonicalUserId(),
     });
     if (error) throw this.canonicalRpcError(error, 'canonical_undo_artist_change');
+
+    // Restore pre-change portraits (or reverse-mapped current portraits) after 0037 undo cascade (§6.3).
+    const savedBefore = this.canonicalPortraitSnapshots.get(historyId);
+    if (histEntry?.canonical && (currentPortraits.length > 0 || (savedBefore && savedBefore.length > 0))) {
+      const toRestore = portraitsForCanonicalUndo({
+        operation: histEntry.operation,
+        key: histEntry.canonical.key,
+        beforeKeys,
+        afterKeys,
+        currentPortraits,
+        savedBeforePortraits: savedBefore,
+      });
+      if (toRestore.length > 0) {
+        await runReserved(() => this.upsertArtistPortraits(toRestore));
+      }
+    } else if (!histEntry?.canonical && savedBefore && savedBefore.length > 0) {
+      await runReserved(() => this.upsertArtistPortraits(savedBefore));
+    }
+    this.canonicalPortraitSnapshots.delete(historyId);
     return data as CanonicalUndoResult;
   }
 
@@ -1922,6 +2036,64 @@ export class SupabaseLineupStore implements LineupStore {
     opts: { dryRun: boolean; actor: string; reason: string },
   ): Promise<ArtistCleanupReport> {
     this.ownerGenres();
+
+    // §6.3 cascade-delete protection (dry-run = false only): snapshot portraits for all
+    // source and target keys of merge_duplicate / remap_set / rename rows before the RPC.
+    const carryRows = !opts.dryRun
+      ? rows.filter((r) => r.status === 'merge_duplicate' || r.status === 'remap_set' || r.status === 'rename')
+      : [];
+
+    const byKey = new Map<string, ArtistIdentity>();
+    const byMbid = new Map<string, ArtistIdentity>();
+    const byName = new Map<string, ArtistIdentity>();
+    let beforePortraits: ArtistPortrait[] = [];
+
+    if (carryRows.length > 0 && typeof (this.db as any)?.from === 'function') {
+      const candidateKeys = new Set<string>();
+      const candidateMbids = new Set<string>();
+      for (const r of carryRows) {
+        if (r.artistKey) candidateKeys.add(r.artistKey);
+        const normArtist = normalizeName(r.artist);
+        if (normArtist) candidateKeys.add(normArtist);
+        if (r.canonicalTargetKey) candidateKeys.add(r.canonicalTargetKey);
+        if (r.canonicalNewKey) candidateKeys.add(r.canonicalNewKey);
+        const normCanonical = normalizeName(r.canonicalArtist);
+        if (normCanonical) candidateKeys.add(normCanonical);
+        if (r.mbid) candidateMbids.add(r.mbid);
+        if (r.canonicalKey.startsWith('mbid:')) candidateMbids.add(r.canonicalKey.slice('mbid:'.length));
+        if (r.canonicalKey.startsWith('artist:')) {
+          const k = normalizeName(r.canonicalKey.slice('artist:'.length));
+          if (k) candidateKeys.add(k);
+        }
+      }
+      try {
+        const foundArtists = candidateKeys.size > 0 ? await this.getArtists([...candidateKeys]) : [];
+        for (const a of foundArtists) {
+          byKey.set(a.key, a);
+          if (a.mbid) byMbid.set(a.mbid, a);
+          if (!byName.has(a.name)) byName.set(a.name, a);
+        }
+        const missingMbids = [...candidateMbids].filter((m) => !byMbid.has(m));
+        for (let i = 0; i < missingMbids.length; i += 200) {
+          const extra = this.check(
+            await this.db.from('canonical_artists').select('*').in('mbid', missingMbids.slice(i, i + 200)),
+            'runArtistCleanup snapshot artists by mbid',
+          );
+          for (const raw of (extra ?? []) as any[]) {
+            const a = this.rowToArtist(raw);
+            byKey.set(a.key, a);
+            if (a.mbid) byMbid.set(a.mbid, a);
+            if (!byName.has(a.name)) byName.set(a.name, a);
+            candidateKeys.add(a.key);
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/does not exist|schema cache|not a function/i.test(msg)) throw err;
+      }
+      beforePortraits = await this.safeSnapshotPortraits([...candidateKeys]);
+    }
+
     const { data, error } = await this.db.rpc('canonical_artist_cleanup', {
       p_rows: rows,
       p_dry_run: opts.dryRun,
@@ -1930,7 +2102,64 @@ export class SupabaseLineupStore implements LineupStore {
       p_owner_user_id: this.scope?.userId ?? null,
     });
     if (error) throw new Error(`Supabase runArtistCleanup failed (apply 0061_artist_cleanup.sql): ${error.message}`);
-    return data as ArtistCleanupReport;
+    const report = data as ArtistCleanupReport;
+
+    if (!opts.dryRun && beforePortraits.length > 0 && carryRows.length > 0) {
+      const failedLines = new Set((report?.failedResolutions ?? []).map((f) => f.line));
+      const working = new Map<string, ArtistPortrait>(beforePortraits.map((p) => [p.artistKey, { ...p }]));
+      const dirtyTargets = new Set<string>();
+
+      const resolveSrcKey = (r: ArtistCleanupRow): string | undefined => {
+        if (r.mbid && byMbid.has(r.mbid)) return byMbid.get(r.mbid)!.key;
+        if (byName.has(r.artist)) return byName.get(r.artist)!.key;
+        if (r.artistKey && byKey.has(r.artistKey)) return byKey.get(r.artistKey)!.key;
+        return r.artistKey || normalizeName(r.artist) || undefined;
+      };
+
+      const resolveTargetKey = (r: ArtistCleanupRow): string | undefined => {
+        if (r.status === 'rename') {
+          return r.canonicalNewKey || normalizeName(r.canonicalArtist) || undefined;
+        }
+        if (r.canonicalKey.startsWith('mbid:')) {
+          const mbid = r.canonicalKey.slice('mbid:'.length);
+          if (byMbid.has(mbid)) return byMbid.get(mbid)!.key;
+        }
+        if (r.canonicalKey.startsWith('artist:')) {
+          const rawName = r.canonicalKey.slice('artist:'.length);
+          if (byName.has(rawName)) return byName.get(rawName)!.key;
+          const norm = normalizeName(rawName);
+          if (norm) return norm;
+        }
+        return r.canonicalTargetKey || undefined;
+      };
+
+      const sorted = [...carryRows].sort(
+        (a, b) => ARTIST_CLEANUP_ORDER.indexOf(a.status) - ARTIST_CLEANUP_ORDER.indexOf(b.status) || a.line - b.line,
+      );
+      for (const r of sorted) {
+        if (failedLines.has(r.line)) continue;
+        const srcKey = resolveSrcKey(r);
+        const tgtKey = resolveTargetKey(r);
+        if (!srcKey || !tgtKey || srcKey === tgtKey) continue;
+        const srcP = working.get(srcKey);
+        const tgtP = working.get(tgtKey);
+        const chosen = pickMergedPortrait(tgtKey, srcP, tgtP);
+        working.delete(srcKey);
+        if (chosen) {
+          working.set(tgtKey, chosen);
+          dirtyTargets.add(tgtKey);
+        }
+      }
+
+      const toRestore = [...dirtyTargets]
+        .map((k) => working.get(k))
+        .filter((p): p is ArtistPortrait => Boolean(p));
+      if (toRestore.length > 0) {
+        await runReserved(() => this.upsertArtistPortraits(toRestore));
+      }
+    }
+
+    return report;
   }
 
   // Genre vocabulary (0060). Every scope reads it through the service client: it holds no personal fields.

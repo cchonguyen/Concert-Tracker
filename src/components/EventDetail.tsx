@@ -79,6 +79,8 @@ import { Segmented } from './ui/Segmented';
 import { ReadList, ReadRow } from './ui/ReadRow';
 import { sourceGlyph } from './ui/SourceIcon';
 import { SaveStatus } from './ui/SaveStatus';
+import { ArtistAvatar } from './ui/ArtistAvatar';
+import { mergePortraitMaps, useEditionPortraits, useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 import { beginSave, emptyTrack, failSave, hintVisit, succeedSave, takeFailed, type SaveTrack } from '../services/saveStatus';
 import { scrollBehavior } from '../services/motion';
 import { motion, useReducedMotion } from 'motion/react';
@@ -893,6 +895,13 @@ const WentCard: React.FC<{
   setOffered: (offered: Offered[] | null) => void;
 }> = ({ event, lineupActs, days, canReview, onSave, onReview, offered, setOffered }) => {
   const state = attendanceOf(event, new Date().toISOString().slice(0, 10));
+  const seenSignature = useMemo(() => event.seen.map((s) => s.key).join(','), [event.seen]);
+  const memberPortraits = useMemberPortraits(seenSignature);
+  const editionPortraits = useEditionPortraits(event.editionId);
+  const portraits = useMemo(
+    () => mergePortraitMaps(memberPortraits, editionPortraits),
+    [memberPortraits, editionPortraits],
+  );
   const seenKeys = new Set(event.seen.map((s) => s.key));
   const box = 'space-y-2 rounded-xl border p-4 text-sm';
 
@@ -1032,6 +1041,7 @@ const SeenActs: React.FC<{
   past: string[];
   pastSets: string[];
   inferredBilling: Record<string, InferredBilling>;
+  portraits?: Partial<MemberPortraitsResponse> | null;
   onChange: (seen: SeenPatch) => void;
 }> = ({
   seen,
@@ -1039,6 +1049,7 @@ const SeenActs: React.FC<{
   past,
   pastSets: pastSetsList,
   inferredBilling,
+  portraits,
   onChange,
 }) => {
   const [draft, setDraft] = useState('');
@@ -1092,6 +1103,9 @@ const SeenActs: React.FC<{
     const time = acts.map((a) => sets.get(a.key)).find(Boolean);
     const primary = acts[0];
     const instanceId = primary._instanceId + (primary.asSolo ? ':solo' : '');
+    const slotAlias = acts.find((a) => a.alias)?.alias;
+    const slotConstituents = acts.length >= 2 ? acts.map((a) => ({ key: a.key, name: a.name })) : undefined;
+    const slotAvatarName = slotAlias ?? (acts.length >= 2 ? acts.map((a) => a.name).join(' b2b ') : primary.name);
     return (
       <li
         key={slotId(acts)}
@@ -1117,6 +1131,13 @@ const SeenActs: React.FC<{
           title="Opens this act's billing, set type and B2B partners."
           className="flex min-h-11 min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 pr-3 text-left row-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:min-h-0"
         >
+          <ArtistAvatar
+            name={slotAvatarName}
+            artistKey={acts.length === 1 ? primary.key : undefined}
+            constituents={slotConstituents}
+            portraits={portraits}
+            size="xs"
+          />
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             {acts.some((a) => a.alias) && (
               <span className="font-semibold text-text mr-0.5">
@@ -1683,6 +1704,13 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   const sourcesButton =
     "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-line-strong px-2.5 text-xs text-text hover:bg-surface-2 hover:text-text disabled:opacity-50 sm:min-h-8";
 
+  const seenSignature = useMemo(() => event.seen.map((s) => s.key).join(','), [event.seen]);
+  const memberPortraits = useMemberPortraits(seenSignature);
+  const editionPortraits = useEditionPortraits(event.editionId);
+  const portraits = useMemo(
+    () => mergePortraitMaps(memberPortraits, editionPortraits),
+    [memberPortraits, editionPortraits],
+  );
   const seenKeys = new Set(event.seen.map((s) => s.key));
   const lineupActs = (edition?.performances ?? []).filter((p) => p.status !== 'cancelled');
   // Stage and set time per act, from timed sources (Clashfinder). Days you
@@ -2442,7 +2470,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               Each act is a row. Tap the row to set its billing, set type and B2B partners. Tap the heart to mark a favorite set. Acts you add here count as seen.
             </SectionHelp>
           </div>
-          <SeenActs seen={event.seen} sets={sets} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} onChange={(seen) => save({ seen })} />
+          <SeenActs seen={event.seen} sets={sets} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} portraits={portraits} onChange={(seen) => save({ seen })} />
           <SeenGenres event={event} />
           {offered.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -2518,6 +2546,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               starts={starts}
               daysAttended={event.daysAttended}
               inferredBilling={inferredBilling}
+              portraits={portraits}
               onSeenChange={(seen) => save({ seen })}
               concert={isConcert}
             />
