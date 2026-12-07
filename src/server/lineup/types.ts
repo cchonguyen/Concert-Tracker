@@ -203,7 +203,7 @@ export interface JobLogEntry {
 
 export interface LookupJob {
   id: string;
-  kind: 'lineup' | 'resolve_artists';
+  kind: 'lineup' | 'resolve_artists' | 'resolve_portraits';
   input: LookupInput;
   editionKey: string;
   status: JobStatus;

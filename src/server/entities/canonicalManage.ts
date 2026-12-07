@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { ArtistIdentity, Edition, EditionArtistRef, EditionHeader, EditionPerformance, EditionWeekend, SeriesKind, SeriesRecord } from '../lineup/types';
+import type { ArtistIdentity, ArtistPortrait, Edition, EditionArtistRef, EditionHeader, EditionPerformance, EditionWeekend, SeriesKind, SeriesRecord } from '../lineup/types';
+import { runReserved } from '../lineup/budget';
 import { normalizeName } from '../lineup/text';
 import type { CanonicalUndoResult, LineupStore } from '../lineup/store/types';
 import { CanonicalStoreError, editionMatchesStatusFilter, isVerifiedStatus } from '../lineup/store/types';
@@ -908,10 +909,167 @@ export async function applyArtistChangePlan(store: LineupStore, plan: ArtistChan
   return entry;
 }
 
+// ---- Portrait cascade-delete protection (docs/specs/artist-portraits.md §6.3) ----
+
+// §6.3 merge precedence: target wins if target has portraitLocked === true OR portraitStatus === 'ready';
+// otherwise source carries over to targetKey (if source has a portrait); otherwise preserve target's portrait.
+export function pickMergedPortrait(
+  targetKey: string,
+  sourcePortrait: ArtistPortrait | undefined,
+  targetPortrait: ArtistPortrait | undefined,
+): ArtistPortrait | undefined {
+  if (targetPortrait && (targetPortrait.portraitLocked || targetPortrait.portraitStatus === 'ready')) {
+    return { ...targetPortrait, artistKey: targetKey };
+  }
+  if (sourcePortrait) {
+    return { ...sourcePortrait, artistKey: targetKey };
+  }
+  if (targetPortrait) {
+    return { ...targetPortrait, artistKey: targetKey };
+  }
+  return undefined;
+}
+
+// Computes the canonical_artist_portraits rows to re-upsert after a canonical artist apply
+// (rename, merge, alias-add, alias-remove) whose delete-and-reinsert would otherwise cascade-delete them.
+export function portraitsForCanonicalApply(params: {
+  operation: CanonicalOperation;
+  key: string;
+  beforeKeys: string[];
+  afterKeys: string[];
+  beforePortraits: ArtistPortrait[];
+}): ArtistPortrait[] {
+  const byKey = new Map(params.beforePortraits.map((p) => [p.artistKey, p]));
+  const afterSet = new Set(params.afterKeys);
+  const out = new Map<string, ArtistPortrait>();
+
+  if (params.operation === 'canonical-alias-add' || params.operation === 'canonical-alias-remove') {
+    for (const k of afterSet) {
+      const p = byKey.get(k);
+      if (p) out.set(k, { ...p, artistKey: k });
+    }
+    return [...out.values()];
+  }
+
+  if (params.operation === 'canonical-rename') {
+    const oldKey = params.key;
+    const newKey = params.afterKeys[0] ?? oldKey;
+    const fromOld = byKey.get(oldKey);
+    const fromNew = newKey !== oldKey ? byKey.get(newKey) : undefined;
+    const chosen = fromOld
+      ? { ...fromOld, artistKey: newKey }
+      : fromNew
+        ? { ...fromNew, artistKey: newKey }
+        : undefined;
+    if (chosen && afterSet.has(newKey)) out.set(newKey, chosen);
+    for (const k of afterSet) {
+      if (!out.has(k) && byKey.has(k)) out.set(k, { ...byKey.get(k)!, artistKey: k });
+    }
+    return [...out.values()];
+  }
+
+  if (params.operation === 'canonical-merge') {
+    const sourceKey = params.key;
+    const targetKey = params.afterKeys[0] ?? params.beforeKeys.find((k) => k !== sourceKey) ?? sourceKey;
+    const chosen = pickMergedPortrait(targetKey, byKey.get(sourceKey), byKey.get(targetKey));
+    if (chosen && afterSet.has(targetKey)) out.set(targetKey, chosen);
+    for (const k of afterSet) {
+      if (!out.has(k) && byKey.has(k)) out.set(k, { ...byKey.get(k)!, artistKey: k });
+    }
+    return [...out.values()];
+  }
+
+  return [];
+}
+
+// Computes the canonical_artist_portraits rows to restore after undoing a canonical artist change.
+// When the exact pre-change snapshot is available, restores every snapshotted key in beforeKeys;
+// otherwise reverses rename mapping and preserves current surviving portraits on restored keys.
+export function portraitsForCanonicalUndo(params: {
+  operation: CanonicalOperation;
+  key: string;
+  beforeKeys: string[];
+  afterKeys: string[];
+  currentPortraits: ArtistPortrait[];
+  savedBeforePortraits?: ArtistPortrait[];
+}): ArtistPortrait[] {
+  const beforeSet = new Set(params.beforeKeys);
+  if (params.savedBeforePortraits) {
+    return params.savedBeforePortraits
+      .filter((p) => beforeSet.has(p.artistKey))
+      .map((p) => ({ ...p }));
+  }
+
+  const byKey = new Map(params.currentPortraits.map((p) => [p.artistKey, p]));
+  const out = new Map<string, ArtistPortrait>();
+
+  if (params.operation === 'canonical-rename') {
+    const oldKey = params.key;
+    const newKey = params.afterKeys[0] ?? oldKey;
+    const fromNew = byKey.get(newKey);
+    const fromOld = byKey.get(oldKey);
+    const chosen = fromNew
+      ? { ...fromNew, artistKey: oldKey }
+      : fromOld
+        ? { ...fromOld, artistKey: oldKey }
+        : undefined;
+    if (chosen && beforeSet.has(oldKey)) out.set(oldKey, chosen);
+  }
+
+  for (const k of beforeSet) {
+    if (!out.has(k) && byKey.has(k)) {
+      out.set(k, { ...byKey.get(k)!, artistKey: k });
+    }
+  }
+  return [...out.values()];
+}
+
+const MAX_PORTRAIT_SNAPSHOTS = 100;
+const applyPortraitSnapshots = new Map<string, ArtistPortrait[]>();
+
+function rememberPortraitSnapshot(id: string, portraits: ArtistPortrait[]): void {
+  applyPortraitSnapshots.set(id, portraits.map((p) => ({ ...p })));
+  if (applyPortraitSnapshots.size > MAX_PORTRAIT_SNAPSHOTS) {
+    const oldest = applyPortraitSnapshots.keys().next().value;
+    if (oldest !== undefined) applyPortraitSnapshots.delete(oldest);
+  }
+}
+
+async function safeGetPortraits(store: LineupStore, keys: string[]): Promise<ArtistPortrait[]> {
+  if (!keys.length || typeof store.getArtistPortraits !== 'function') return [];
+  try {
+    return await store.getArtistPortraits(keys);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/does not exist|schema cache|not a function/i.test(msg)) return [];
+    throw err;
+  }
+}
+
 // History first, then the writes: the entry holds what undo needs.
 async function applyArtistChange(store: LineupStore, entry: HistoryEntry): Promise<HistoryEntry> {
+  const change = entry.canonical!;
+  const beforeKeys = scopeKeys(change.artists.before);
+  const afterKeys = scopeKeys(change.artists.after);
+  const allKeys = [...new Set([change.key, ...beforeKeys, ...afterKeys])];
+  const beforePortraits = await safeGetPortraits(store, allKeys);
+
   await store.putEntityHistory(entry);
-  await writeScope(store, sides(entry.canonical!).before, sides(entry.canonical!).after);
+  await writeScope(store, sides(change).before, sides(change).after);
+
+  if (beforePortraits.length > 0 && typeof store.upsertArtistPortraits === 'function') {
+    rememberPortraitSnapshot(entry.id, beforePortraits);
+    const toRestore = portraitsForCanonicalApply({
+      operation: entry.operation as CanonicalOperation,
+      key: change.key,
+      beforeKeys,
+      afterKeys,
+      beforePortraits,
+    });
+    if (toRestore.length > 0) {
+      await runReserved(() => store.upsertArtistPortraits(toRestore));
+    }
+  }
   return entry;
 }
 
@@ -947,9 +1105,25 @@ async function undoArtistChange(store: LineupStore, entry: HistoryEntry, at: str
   if (!(await holds(store, artistKeys, aliasKeys, after))) {
     throw new ManageError('Those records changed after this. Undo the later change first.', 409);
   }
+  const currentPortraits = await safeGetPortraits(store, artistKeys);
   let personal: UndoResult | undefined;
   if (change.personalHistoryId) personal = await undoEntry(store, change.personalHistoryId, at);
   await writeScope(store, after, before);
+  const savedBefore = applyPortraitSnapshots.get(entry.id);
+  if ((currentPortraits.length > 0 || (savedBefore && savedBefore.length > 0)) && typeof store.upsertArtistPortraits === 'function') {
+    const toRestore = portraitsForCanonicalUndo({
+      operation: entry.operation as CanonicalOperation,
+      key: change.key,
+      beforeKeys: scopeKeys(before.artists),
+      afterKeys: scopeKeys(after.artists),
+      currentPortraits,
+      savedBeforePortraits: savedBefore,
+    });
+    if (toRestore.length > 0) {
+      await runReserved(() => store.upsertArtistPortraits(toRestore));
+    }
+    applyPortraitSnapshots.delete(entry.id);
+  }
   const done = { ...entry, undoneAt: at };
   await store.putEntityHistory(done);
   return { entry: done, restored: 0, skipped: personal?.skipped ?? [] };
