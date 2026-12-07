@@ -1,5 +1,7 @@
 # Handoff: Spotlight panel (replaces "Coming up" in Stats)
 
+**COMPLETED 2026-12-07:** Slices 61.1–61.4 merged and live (PRs #1376, #1379, #1384, #1385). Unused `comingUp()` removed in follow-up cleanup.
+
 Parked 2026-12-07 at Charlie's request, for Gemini (Antigravity / AI Studio) to pick up.
 Repo: `cchonguyen/Concert-Tracker`. Follow `.spec/EXTERNAL_AGENT_RULES.md` and `AGENTS.md`.
 

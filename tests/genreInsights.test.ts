@@ -5,7 +5,6 @@ import type { ArtistGenres, GenreVocabulary, VocabGenre } from '../src/server/ev
 import { genreMix, genresByArtist } from '../src/services/genres.ts';
 import {
   artistsBehind,
-  comingUp,
   cooling,
   genreByKind,
   genreBySeason,
@@ -265,32 +264,9 @@ test('goneQuiet enforces 5-set minimum and exact 18-month cutoff, and handles mo
   assert.ok(qMonth);
   assert.equal(qMonth.lastDate, '2025-05');
   assert.equal(qMonth.lastSortDate, '2025-05-01');
-});
-
-test('comingUp reads only upcoming planned events, caps at 3, and attaches firstSince', () => {
-  const byArtist = genresByArtist([
-    artist('Mira Vale', [{ parent: 'Electronic', style: 'Techno', weight: 1 }]),
-    artist('Act B', [{ parent: 'Electronic', style: 'House', weight: 1 }]),
-    artist('Act C', [{ parent: 'Electronic', style: 'Trance', weight: 1 }]),
-    artist('Act D', [{ parent: 'Electronic', style: 'Ambient', weight: 1 }]),
-  ]);
-
-  const events: LoggedEvent[] = [
-    ev('past-went', '2026-10-01', ['Mira Vale']),
-    ev('past-planned', '2026-10-15', ['Act B'], { attendance: 'planned' }), // confirm, not upcoming
-    ev('missed', '2026-12-01', ['Act C'], { attendance: 'missed' }),
-    ev('u2', '2026-12-20', ['Act B', 'Act C'], { attendance: 'planned', venue: 'Club B' }),
-    ev('u1', '2026-12-05', ['Mira Vale'], { attendance: 'planned', venue: 'The Foundry' }),
-    ev('u3', '2027-01-10', ['Act D'], { attendance: 'planned', venue: 'Hall D' }),
-  ];
-
-  const quietSince = new Map([['techno', '2025-03-10']]);
-  const res = comingUp(events, byArtist, undefined, TODAY, quietSince);
-  assert.deepEqual(res.map((x) => [x.name, x.actName, x.venue, x.firstSince]), [
-    ['Techno', 'Mira Vale', 'The Foundry', '2025-03-10'],
-    ['House', 'Act B', 'Club B', undefined],
-    ['Trance', 'Act C', 'Club B', undefined],
-  ]);
+  // Upcoming planned events never reset goneQuiet
+  const withUpcoming = [...monthOnlyEvents, ev('u1', '2026-12-20', ['Halcyon Drift'], { attendance: 'planned' })];
+  assert.equal(goneQuiet(withUpcoming, byArtist, undefined, TODAY)?.lastDate, '2025-05');
 });
 
 test('genreFirsts orders oldest first, handles month-only dates and ties, and newThisYear picks current year', () => {

@@ -1,6 +1,6 @@
 # Spotlight panel (replaces "Coming up" in the Lately card)
 
-Status: Approved by Charlie 2026-12-07 (rotation per visit with arrows, genre drift dropped, streak cutoff 3 months).
+Status: Built (2026-12-07; slices 61.1 to 61.4, PRs #1376, #1379, #1384, #1385).
 
 ## Why
 "Coming up" listed one line per genre, so one planned act with three genres filled the slot three times,
@@ -32,5 +32,4 @@ Only events you went to count (`wentTo`), except Coming up, which reads upcoming
 Genre drift is not built: the Lately card's Rising / Cooling column already covers it.
 
 ## Not changed
-`comingUp()` in `genreInsights.ts` stays for any other caller until the panel replaces its last use.
-No database or server change.
+No database or server change. The unused `comingUp()` helper in `genreInsights.ts` was removed after the Spotlight panel replaced its last caller.
