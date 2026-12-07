@@ -310,16 +310,16 @@
   },
   "radius": {
     "control": {
-      "value": "0.5rem",
+      "value": "2px",
       "class": "rounded-control",
       "use": "buttons, inputs, icon buttons"
     },
     "card": {
-      "value": "0.75rem",
+      "value": "0",
       "class": "rounded-card",
-      "use": "cards, panels, notices"
+      "use": "cards, panels, notices, dialogs"
     },
-    "note": "Pills use rounded-full; menus, popovers and toasts still use rounded-xl, sheets rounded-2xl."
+    "note": "Square corners (design playbook, 2026-12-07): cards and dialogs are square, controls 2px, post-its square. Only discs and pills use rounded-full. Do not hard-code rounded-lg/xl/2xl or rounded-[Npx]; use the two tokens."
   },
   "breakpoints": {
     "sm": {

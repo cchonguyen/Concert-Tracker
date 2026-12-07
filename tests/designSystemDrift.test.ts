@@ -92,3 +92,15 @@ test('Pill and HintPill carry no hairline border', () => {
     assert.ok(!/border/.test(read(rel)), `${rel} mentions "border"; pills are soft solid with no hairlines (docs/specs/neon-cleanup.md)`);
   }
 });
+
+// Square corners (design playbook): the radius tokens in tokens.css match design-system.json.
+test('radius tokens in tokens.css match design-system.json', () => {
+  const ds = JSON.parse(read('docs/design-system/design-system.json')) as {
+    radius: { control: { value: string }; card: { value: string } };
+  };
+  const css = read('src/styles/tokens.css');
+  const token = (name: string) => css.match(new RegExp(`--radius-${name}:\\s*([^;]+);`))?.[1].trim();
+  assert.equal(token('control'), ds.radius.control.value);
+  assert.equal(token('card'), ds.radius.card.value);
+  assert.equal(ds.radius.card.value, '0', 'cards stay square');
+});

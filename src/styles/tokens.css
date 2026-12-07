@@ -163,10 +163,10 @@
   --color-cyan-950: oklch(98.4% 0.019 200.873);
 }
 
-/* Shape scale: buttons, inputs and icon buttons use rounded-control; cards, panels and notices use rounded-card. */
+/* Shape scale (design playbook, square corners): buttons, inputs and icon buttons use rounded-control (2px); cards, panels, notices and dialogs use rounded-card (square). Discs and pills keep rounded-full. */
 @theme {
-  --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
+  --radius-control: 2px;
+  --radius-card: 0;
 }
 
 /*
