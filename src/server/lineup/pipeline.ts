@@ -608,7 +608,18 @@ async function runResolveArtists(deps: PipelineDeps, job: LookupJob, now: Date):
         // Save it as checked, without the ID, so one clash never stops the rest of the list.
         await deps.store.upsertArtist({ ...resolved, mbid: undefined });
         gotNewMbid = false;
-        log(job, `MusicBrainz ID for "${artist.name}" already belongs to another artist; saved without it.`, now);
+        // Remember the pair for the owner's "Same artist?" list. A failure here never stops the run.
+        let recorded = true;
+        try {
+          await deps.store.recordArtistIdCollision(resolved.key, err.mbid);
+        } catch {
+          recorded = false;
+        }
+        log(
+          job,
+          `MusicBrainz ID for "${artist.name}" already belongs to another artist; saved without it${recorded ? ' and listed under Same artist?' : ''}.`,
+          now,
+        );
       }
       if (gotNewMbid) newlyResolvedMbids++;
       done++;

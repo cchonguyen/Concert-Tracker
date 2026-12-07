@@ -1505,6 +1505,38 @@ export class SupabaseLineupStore implements LineupStore {
     return out;
   }
 
+  async listArtistIdCollisions(): Promise<[string, string][]> {
+    const rows = this.check(await this.db.from('artist_id_collisions').select('artist_key, other_key'), 'listArtistIdCollisions');
+    return ((rows ?? []) as any[]).map((r) => [r.artist_key, r.other_key]);
+  }
+
+  async recordArtistIdCollision(artistKey: string, mbid: string) {
+    const holders = this.check(
+      await this.db.from('canonical_artists').select('key').eq('mbid', mbid).limit(1),
+      'recordArtistIdCollision holder',
+    );
+    const other = ((holders ?? []) as any[])[0]?.key as string | undefined;
+    if (!other || other === artistKey) return;
+    this.check(
+      await this.db
+        .from('artist_id_collisions')
+        .upsert({ artist_key: artistKey, other_key: other, mbid, found_at: new Date().toISOString() }, { onConflict: 'artist_key,other_key' }),
+      'recordArtistIdCollision',
+    );
+  }
+
+  async listArtistNotSame(): Promise<[string, string][]> {
+    const rows = this.check(await this.db.from('artist_not_same').select('a_key, b_key'), 'listArtistNotSame');
+    return ((rows ?? []) as any[]).map((r) => [r.a_key, r.b_key]);
+  }
+
+  async addArtistNotSame(pairs: [string, string][]) {
+    const rows = pairs
+      .map(([a, b]) => (a < b ? { a_key: a, b_key: b } : { a_key: b, b_key: a }))
+      .filter((r) => r.a_key !== r.b_key);
+    if (rows.length) this.check(await this.db.from('artist_not_same').upsert(rows, { onConflict: 'a_key,b_key' }), 'addArtistNotSame');
+  }
+
   async deleteArtists(keys: string[]) {
     if (keys.length) this.check(await this.db.from('canonical_artists').delete().in('key', keys), 'deleteArtists');
   }
