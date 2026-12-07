@@ -160,6 +160,8 @@ type TokenResult =
   | { ok: false; kind: 'rate_limited'; retryAfterSec?: number; detail: string }
   | { ok: false; kind: 'error'; detail: string };
 
+const defaultTokenFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
+
 async function getSpotifyAccessToken(opts: {
   clientId: string;
   clientSecret: string;
@@ -172,6 +174,7 @@ async function getSpotifyAccessToken(opts: {
     return { ok: true, accessToken: cached.accessToken };
   }
 
+  const { tokenFetch } = opts;
   await opts.waitTurn('accounts.spotify.com');
   currentBudget()?.take();
 
@@ -179,7 +182,7 @@ async function getSpotifyAccessToken(opts: {
   const timer = setTimeout(() => controller.abort(), SPOTIFY_TIMEOUT_MS);
   try {
     const basic = btoa(`${opts.clientId}:${opts.clientSecret}`);
-    const res = await opts.tokenFetch(SPOTIFY_TOKEN_URL, {
+    const res = await tokenFetch(SPOTIFY_TOKEN_URL, {
       method: 'POST',
       signal: controller.signal,
       headers: {
@@ -353,7 +356,7 @@ export async function fetchSpotifyArtistsBatch(
     };
   }
 
-  const tokenFetch = opts.tokenFetch ?? fetch;
+  const tokenFetch = opts.tokenFetch ?? defaultTokenFetch;
   const waitTurn = opts.waitTurn ?? waitTokenHostTurn;
 
   for (const artistId of uniqueIds) {
