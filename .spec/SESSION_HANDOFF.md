@@ -1,6 +1,7 @@
 # Session Handoff
 
-- **Last Active Platform:** Claude Code
+- **Last Active Platform:** Claude Code (parked for Gemini 2026-12-07)
+- **Spotlight panel (2026-12-07, `claude/project-thread-e2ys54`, PARKED for Gemini):** replaces Stats > Lately "Coming up" (spec `docs/specs/spotlight-panel.md`, slices 61.1-61.4). 61.1 merged (#1376); 61.2 in PR #1379; 61.3 unfinished draft in project files `spotlight-panel/slice-61.3-unfinished.patch` (unreviewed); 61.4 not started. Full handoff: `.spec/spotlight-gemini-handoff.md` (copy in project files `spotlight-panel/gemini-handoff.md`). Charlie's decisions: random card per visit with arrows, no auto-advance, no genre drift, streak needs 3+ months.
 - **Active Branch / State:** `claude/project-thread-aad8m8`: tour ingestion v1 (plan `.spec/plans/tour-ingestion-v1.md`). Merged to main: #1250 (54.1 to 54.4), #1259 (54.5), #1261 (54.6), #1265 (54.7), #1267 (54.8), #1269 (54.9), #1271 (54.10), #1273 (54.15), #1274 (54.17, Charlie's own budget fix). Migration 0065 applied (Charlie, 2026-11-28). #1277 (54.1276). #1279 (54.16). #1281 (54.1280). Slices 54.1282 (tour import saves verified, #1282) and 54.1283 (close-venue match, #1283) share one PR.
 - **Domain move (2026-11-29, done):** the app is live at https://stubsets.com (#1312, #1314). concert.charliechonguyen.com and www.stubsets.com forward with a 301 from the Worker. Cloudflare Access and the Google OAuth redirect cover stubsets.com. Email sends from notifications@stubsets.com (#1317); stubsets.com is verified in Resend.
 - **Active Slice:** none
