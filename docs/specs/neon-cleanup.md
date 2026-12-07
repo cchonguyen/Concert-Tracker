@@ -55,7 +55,7 @@ Add to `landing-look.css`, next to `btn-pop`:
 
 **`HintPill`**: same shape, no border. `needs` → `bg-warn-soft text-text`, icon `text-warn`. `done` → `bg-good-soft text-text`, icon `text-good`. `busy` → `bg-accent-tint text-text`, icon `text-accent`. `info` → `bg-neutral-soft text-text-muted`.
 
-**`Notice`**: card `rounded-card border border-line bg-surface-2 text-text`. The icon sits in a 22px `rounded-[6px]` tile with a solid fill and dark icon: `info` accent-fill, `success` good, `warning` warn, and a new **`error`** tone with bad. Text is always `text-text`.
+**`Notice`**: card `rounded-card border border-line bg-surface-2 text-text`. The icon sits in a 22px `rounded-control` tile with a solid fill and dark icon: `info` accent-fill, `success` good, `warning` warn, and a new **`error`** tone with bad. Text is always `text-text`.
 
 **`Button`** `danger` variant: `bg-bad-soft text-text` with the icon `text-bad`, no border; hover deepens to `color-mix(in oklab, var(--la-bad) 26%, var(--la-surface-1))`. `Confirm` keeps using it.
 
