@@ -499,7 +499,7 @@ async function stageMerge(deps: PipelineDeps, job: LookupJob, now: Date): Promis
   const series = await deps.store.getSeries(slug);
   const seenStore = job.userId && deps.store.forUser ? deps.store.forUser({ userId: job.userId, role: 'member' }) : deps.store;
   const claimKeys = [
-    ...new Set(claims.flatMap((c) => [normalizeName(c.name), ...readActName(c.name).parts.map(normalizeName)]).filter(Boolean)),
+    ...new Set(claims.flatMap((c) => [normalizeName(c.name), ...readActName(c.name, { isSolo: () => true }).parts.map(normalizeName)]).filter(Boolean)),
   ];
   const catalogSpellings: Record<string, string> = {};
   const catalogArtists =
@@ -527,6 +527,7 @@ async function stageMerge(deps: PipelineDeps, job: LookupJob, now: Date): Promis
     priority: series?.sourcePriority,
     // Catalog artist casing first, then the spellings of the member who started the lookup win.
     spellings: { ...catalogSpellings, ...memberSpellings },
+    knownArtists: catalogArtists.map((a) => normalizeName(a.name)),
   });
   if (job.input.pasted) {
     const existing = await findConfirmedEdition(deps, job.input);
