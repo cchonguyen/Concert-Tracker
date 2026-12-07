@@ -28,6 +28,8 @@ import { loadRefusals, refusalFetcher, saveRefusals } from '../src/server/events
 import { rung4Urls, runReaderPage } from '../src/server/events/detailsGemini';
 import { currentBudget, makeBudget, runReserved, runWithBudget } from '../src/server/lineup/budget';
 import { runAutoLink } from '../src/server/canon/autoLink';
+import { handlePortraitAssetRequest, PORTRAITS_ROUTE_PREFIX } from '../src/server/portraits/routes';
+import { createR2PortraitStorage } from '../src/server/portraits/storage';
 
 // Cloudflare Worker entry. Static files are served from ./dist by Workers
 // static assets (wrangler.jsonc); only /api/*, the share page (/s/*) and the
@@ -56,6 +58,8 @@ type LookupMessage =
 interface Env {
   LOOKUP_QUEUE?: Queue<LookupMessage>;
   ASSETS: Fetcher;
+  PORTRAITS_BUCKET?: R2Bucket;
+  IMAGES?: ImagesBinding;
 }
 
 const PORT = 8080;
@@ -351,6 +355,10 @@ export default {
     });
     if (answered) return answered;
     const path = new URL(request.url).pathname;
+    if (path.startsWith(PORTRAITS_ROUTE_PREFIX)) {
+      const storage = env.PORTRAITS_BUCKET ? createR2PortraitStorage(env.PORTRAITS_BUCKET) : null;
+      return handlePortraitAssetRequest(request, storage);
+    }
     if (path === '/demo') {
       // /demo is the app's page in sample mode (no server call on the page itself).
       // A signed-in visitor gets a mark on <html>; the banner then offers "Go to

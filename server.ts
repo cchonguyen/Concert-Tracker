@@ -16,6 +16,8 @@ import { getSupabaseClient } from './src/server/supabase';
 import { createApiApp } from './src/server/app';
 import { backfillEntities, backfillVenuePlaces } from './src/server/entities/linkingStore';
 import { oldAppLink } from './src/server/site/publicPaths';
+import { handlePortraitAssetRequest } from './src/server/portraits/routes';
+import { createDiskPortraitStorage } from './src/server/portraits/storage';
 
 async function main() {
   const lineupStore = await createStore();
@@ -31,6 +33,29 @@ async function main() {
   const app = createApiApp(lineupDeps, worker, gate);
   worker.start();
   console.log(`Lineup store: ${lineupStore.kind}; Gemini: ${lineupDeps.gemini ? lineupDeps.gemini.model : 'not configured'}`);
+
+  const portraitStorage = createDiskPortraitStorage(process.env.DATA_DIR || path.resolve(process.cwd(), 'data'));
+
+  // Same-origin /portraits/* asset route mirroring worker/index.ts (public, no auth).
+  app.use('/portraits', async (req, res, next) => {
+    try {
+      const url = new URL(req.originalUrl, 'http://localhost');
+      const headers = new Headers();
+      const ifNoneMatch = req.get('if-none-match');
+      if (ifNoneMatch) headers.set('if-none-match', ifNoneMatch);
+      const webReq = new Request(url.toString(), { method: req.method, headers });
+      const webRes = await handlePortraitAssetRequest(webReq, portraitStorage);
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      if (webRes.body && req.method !== 'HEAD') {
+        res.send(Buffer.from(await webRes.arrayBuffer()));
+      } else {
+        res.end();
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
 
   // The same addresses as the Worker (src/server/share/door.ts): old app links
   // go to /app, and /app is the app's page (app.html). "/" is the marketing page.
