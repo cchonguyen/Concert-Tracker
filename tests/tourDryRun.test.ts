@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import type { CanonicalVenue, Edition, EditionHeader } from '../src/server/lineup/types.ts';
 import type { LineupStore } from '../src/server/lineup/store/types.ts';
 import { parseTourCsv } from '../src/server/tours/csv.ts';
-import { artistKeyOf, artistMatchesOf, dryRunTourImport, venuesClose, type TourCatalog } from '../src/server/tours/dryRun.ts';
+import { artistKeyOf, artistMatchesOf, coreEventName, dryRunTourImport, venuesClose, type TourCatalog } from '../src/server/tours/dryRun.ts';
+import { resolveSameEvent } from '../src/server/tours/commit.ts';
 import { trigramSimilarity } from '../src/server/tours/names.ts';
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/tours/${name}`, 'utf8');
@@ -362,4 +363,39 @@ test('a name two artists answer to is ambiguous: no key, both listed', () => {
   };
   assert.deepEqual(artistMatchesOf('Ninajirachi', catalog).sort(), ['Ninajirachi', 'ninajirachi']);
   assert.equal(artistKeyOf('Ninajirachi', catalog), null);
+});
+
+test('coreEventName drops year, weekend and festival words', () => {
+  assert.equal(coreEventName('Coachella 2027 Weekend 1'), 'coachella');
+  assert.equal(coreEventName('Coachella'), 'coachella');
+  assert.equal(coreEventName('EDC Las Vegas Festival 2025'), 'edc las vegas');
+});
+
+test('a festival upload asks "Same event?" when another series covers the dates under a related name', async () => {
+  const W1 = header({
+    id: 'ed-coachella-w1-2027',
+    name: 'Coachella 2027 Weekend 1',
+    seriesSlug: 'coachella-weekend-1',
+    seriesName: 'Coachella Weekend 1',
+    seriesKind: 'festival',
+    year: 2027,
+    startDate: '2027-04-09',
+  } as Partial<EditionHeader> & { id: string; name: string });
+  const csv = [
+    'festival_name,leg_name,headliner,date,end_date,event_name,venue,city,region,country,lineup,status,source_url,notes',
+    'Coachella,,Sabrina Carpenter,2027-04-09,2027-04-11,,Empire Polo Club,Indio,CA,US,,scheduled,poster,',
+  ].join('\n');
+  const parsed = parseTourCsv(csv, 'Coachella', 'festival');
+  const result = await dryRunTourImport(parsed, { slug: 'coachella', name: 'Coachella' }, catalogFor([W1]), { kind: 'festival' });
+  const row = result.rows[0];
+  assert.equal(row.outcome, 'create_edition_and_link');
+  assert.deepEqual(row.candidateEditionIds, ['ed-coachella-w1-2027']);
+  assert.deepEqual(row.sameEvent, { matchOutcome: 'enrich_existing_edition' });
+
+  // The owner's pick turns it into a match; "new" keeps it a new edition; no answer keeps the question.
+  assert.equal(resolveSameEvent(row, 'ed-coachella-w1-2027').outcome, 'enrich_existing_edition');
+  assert.equal(resolveSameEvent(row, 'ed-coachella-w1-2027').editionId, 'ed-coachella-w1-2027');
+  assert.equal(resolveSameEvent(row, 'new').outcome, 'create_edition_and_link');
+  assert.equal(resolveSameEvent(row, 'new').candidateEditionIds, undefined);
+  assert.deepEqual(resolveSameEvent(row, undefined).candidateEditionIds, ['ed-coachella-w1-2027']);
 });

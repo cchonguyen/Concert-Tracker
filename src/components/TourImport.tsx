@@ -294,6 +294,17 @@ export const TourImport: React.FC<{
                               </a>
                             </label>
                           ))}
+                          {r.sameEvent && (
+                            <label className="flex flex-wrap items-baseline gap-x-2">
+                              <input
+                                type="radio"
+                                name={`pick-${r.line}`}
+                                checked={picks[r.line] === 'new'}
+                                onChange={() => setPicks({ ...picks, [r.line]: 'new' })}
+                              />
+                              <span className="font-medium">A different event: keep it separate</span>
+                            </label>
+                          )}
                           <p className="text-xs text-text-muted">
                             Two editions on the same night are often duplicates. You can merge them from either edition's page, then check the file again.
                           </p>
