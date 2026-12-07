@@ -67,7 +67,7 @@ export function Tabs<T extends string>({ label, items, value, onChange, variant 
   return (
     <nav
       aria-label={label}
-      className={`flex items-end gap-0.5 overflow-x-auto ${line ? (folder ? 'border-b border-line-strong' : 'border-b border-line') : ''} ${folder ? 'px-1.5' : ''} ${className}`}
+      className={`flex items-end gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] ${line ? (folder ? 'border-b border-line-strong' : 'border-b border-line') : ''} ${folder ? 'px-1.5' : ''} ${className}`}
     >
       {items.map((t) => {
         const on = t.value === value;
