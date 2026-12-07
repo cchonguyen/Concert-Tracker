@@ -5,6 +5,7 @@ import type { ArtistGenres } from '../src/server/events/genreTypes.ts';
 import { genresByArtist } from '../src/services/genres.ts';
 import {
   comingUpEvents,
+  mostSeenThisYear,
   onThisDayCard,
   spotlightCards,
   startIndex,
@@ -238,4 +239,72 @@ test('spotlightCards orders comingUp, onThisDay, then streakOrGap', () => {
   ];
   const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
   assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap']);
+});
+
+test('mostSeenThisYear returns top and runner-up with counts of distinct went events', () => {
+  const events = [
+    ev('a', '2026-03-01', ['Alpha', 'Beta']),
+    ev('b', '2026-05-01', ['Alpha', 'Gamma']),
+    ev('c', '2026-09-01', ['Alpha', 'Beta']),
+  ];
+  assert.deepEqual(mostSeenThisYear(events, TODAY), {
+    year: 2026,
+    top: { key: 'alpha', name: 'Alpha', count: 3 },
+    runnerUp: { key: 'beta', name: 'Beta', count: 2 },
+  });
+});
+
+test('mostSeenThisYear counts an act once per event even when listed twice', () => {
+  const events = [ev('a', '2026-03-01', ['Alpha', 'Alpha']), ev('b', '2026-04-01', ['Alpha'])];
+  const res = mostSeenThisYear(events, TODAY);
+  assert.equal(res?.top.count, 2);
+  assert.equal(res?.runnerUp, undefined);
+});
+
+test('mostSeenThisYear ignores last year, upcoming and not-went events', () => {
+  const events = [
+    ev('a', '2026-03-01', ['Alpha']),
+    ev('y1', '2025-03-01', ['Zed']),
+    ev('y2', '2025-04-01', ['Zed']),
+    ev('u', '2026-12-20', ['Zed'], { attendance: 'planned' }),
+    ev('m', '2026-02-01', ['Zed'], { attendance: 'missed' }),
+    ev('n', '2026-01-15', ['Zed'], { attendance: 'missed' }),
+  ];
+  assert.equal(mostSeenThisYear(events, TODAY), null);
+});
+
+test('mostSeenThisYear returns null when the top act has one show', () => {
+  assert.equal(mostSeenThisYear([ev('a', '2026-03-01', ['Alpha']), ev('b', '2026-04-01', ['Beta'])], TODAY), null);
+});
+
+test('mostSeenThisYear omits the runner-up when its count is 1', () => {
+  const events = [
+    ev('a', '2026-03-01', ['Alpha', 'Beta']),
+    ev('b', '2026-04-01', ['Alpha']),
+  ];
+  const res = mostSeenThisYear(events, TODAY);
+  assert.equal(res?.top.name, 'Alpha');
+  assert.equal(res?.runnerUp, undefined);
+});
+
+test('mostSeenThisYear breaks ties by name', () => {
+  const events = [
+    ev('a', '2026-03-01', ['Beta', 'Alpha']),
+    ev('b', '2026-04-01', ['Beta', 'Alpha']),
+  ];
+  const res = mostSeenThisYear(events, TODAY);
+  assert.equal(res?.top.name, 'Alpha');
+  assert.equal(res?.runnerUp?.name, 'Beta');
+});
+
+test('spotlightCards includes mostSeen last', () => {
+  const byArtist = genresByArtist([]);
+  const events = [
+    ev('u1', '2026-12-20', ['A'], { attendance: 'planned' }),
+    ev('y1', '2025-12-07', ['Alpha']),
+    ev('a', '2026-03-01', ['Alpha']),
+    ev('b', '2026-06-01', ['Alpha']),
+  ];
+  const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
+  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap', 'mostSeen']);
 });

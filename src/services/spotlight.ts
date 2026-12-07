@@ -39,7 +39,8 @@ export interface ComingUpEventLine {
 export type SpotlightCard =
   | { kind: 'comingUp'; items: ComingUpEventLine[] }
   | { kind: 'onThisDay'; items: OnThisDayItem[] }
-  | { kind: 'streakOrGap'; data: StreakOrGap };
+  | { kind: 'streakOrGap'; data: StreakOrGap }
+  | { kind: 'mostSeen'; data: MostSeenThisYear };
 
 export const ON_THIS_DAY_LIMIT = 3;
 export const STREAK_MIN_MONTHS = 3;
@@ -117,6 +118,42 @@ export function streakOrGap(events: LoggedEvent[], today: string): StreakOrGap |
   return { kind: 'gap', days, lastEventId: last.id, lastEventName: last.name, lastDate: last.startDate };
 }
 
+export interface MostSeenEntry {
+  key: string;
+  name: string;
+  count: number;
+}
+
+export interface MostSeenThisYear {
+  year: number;
+  top: MostSeenEntry;
+  runnerUp?: MostSeenEntry;
+}
+
+// Went events in the current calendar year only. Each act counts once per event.
+// Null unless the top act has 2+ shows. Runner-up only when it has 2+ shows.
+export function mostSeenThisYear(events: LoggedEvent[], today: string): MostSeenThisYear | null {
+  const year = Number(today.slice(0, 4));
+  const counts = new Map<string, MostSeenEntry>();
+  for (const e of wentTo(events, today)) {
+    const eventYear = e.startDate ? Number(e.startDate.slice(0, 4)) : e.year;
+    if (eventYear !== year) continue;
+    const seenInEvent = new Set<string>();
+    for (const s of e.seen) {
+      if (seenInEvent.has(s.key)) continue;
+      seenInEvent.add(s.key);
+      const existing = counts.get(s.key);
+      if (existing) existing.count += 1;
+      else counts.set(s.key, { key: s.key, name: s.name, count: 1 });
+    }
+  }
+  const ranked = [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const top = ranked[0];
+  if (!top || top.count < 2) return null;
+  const second = ranked[1];
+  return { year, top, runnerUp: second && second.count >= 2 ? second : undefined };
+}
+
 export function comingUpEvents(
   events: LoggedEvent[],
   byArtist: Map<string, ArtistGenres>,
@@ -168,6 +205,8 @@ export function spotlightCards(input: {
   if (onThisDay) cards.push({ kind: 'onThisDay', items: onThisDay.items });
   const streak = streakOrGap(input.events, input.today);
   if (streak) cards.push({ kind: 'streakOrGap', data: streak });
+  const mostSeen = mostSeenThisYear(input.events, input.today);
+  if (mostSeen) cards.push({ kind: 'mostSeen', data: mostSeen });
   return cards;
 }
 

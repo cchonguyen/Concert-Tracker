@@ -461,6 +461,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
         vocabulary={genreData.vocabulary}
         today={today}
         onOpenEvent={onOpen}
+        portraits={portraits}
       />
       {years.length > 0 && (
         <section className={`${card} space-y-2`}>
