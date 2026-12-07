@@ -78,7 +78,7 @@ test('listHubOwned walks engine folders and skips spoke-owned files', () => {
   assert.ok(files.includes('.harness/hooks/a.mjs'));
   assert.ok(files.includes('.harness/templates/spoke/CLAUDE.md'));
   assert.ok(files.includes('.spec/EXTERNAL_AGENT_RULES.md'));
-  assert.ok(files.includes('plugins/harness/hooks/hooks.json'));
+  assert.ok(!files.some((f) => f.startsWith('plugins/')), 'plugins/ is hub-only and must not sync to spokes');
   assert.ok(!files.includes('.spec/PROGRESS.md'));
   assert.ok(!files.includes('CLAUDE.md'));
   fs.rmSync(dir, { recursive: true, force: true });

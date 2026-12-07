@@ -449,7 +449,8 @@ test('syncAgents adopts plugins/harness/agents as the source when the folder exi
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('hub agent copies match the plugin source (no drift)', () => {
+// plugins/harness is hub-only (the sync does not ship it to spokes), so this runs in the hub and skips in spokes.
+test('hub agent copies match the plugin source (no drift)', { skip: !fs.existsSync(path.join(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..'), 'plugins', 'harness', 'agents')) && 'plugins/harness not present (spoke)' }, () => {
   const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
   const pluginAgents = path.join(repo, 'plugins', 'harness', 'agents');
   for (const file of fs.readdirSync(pluginAgents).filter((f) => f.endsWith('.md'))) {

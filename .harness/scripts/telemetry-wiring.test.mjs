@@ -22,7 +22,8 @@ test('the engine settings register the telemetry hook on every tool call', () =>
   assert.match(telemetry[0].command, /adapter\.mjs/, 'telemetry must run through the repo-pinned adapter');
 });
 
-test('the plugin hooks register the telemetry hook on every tool call', () => {
+// plugins/harness is hub-only (the sync does not ship it to spokes), so this runs in the hub and skips in spokes.
+test('the plugin hooks register the telemetry hook on every tool call', { skip: !fs.existsSync(new URL('../../plugins/harness/hooks/hooks.json', import.meta.url)) && 'plugins/harness not present (spoke)' }, () => {
   const hooks = postToolUseHooks('../../plugins/harness/hooks/hooks.json');
   const telemetry = hooks.filter((h) => h.command.includes(TELEMETRY_HOOK));
   assert.equal(telemetry.length, 1);
