@@ -11,6 +11,8 @@ export interface ActName {
 }
 
 const B2B = /\s+(?:b(?:[2-9]|[/][2-9][/]|ack[\s-]+to[\s-]+)b(?:ack)?|b(?:[2-9]b)+|vs\.?|[xX])\s+/i;
+// " x " alone: also how group names are written ("Niiko x Swae", "SOB X RBE", "Bonnie X Clyde").
+const X_MARK = /\s+[xX]\s+/;
 const SET_KEYWORDS = /\b(?:set|live|dj|redux|throwback|sunrise|sunset|acoustic|360|retrospective)\b/i;
 const ISO_COUNTRY_CODE = /^[A-Z]{2}$/;
 
@@ -62,7 +64,13 @@ export function hasUnambiguousB2bMark(name: string): boolean {
   return UNAMBIGUOUS_B2B.test(name);
 }
 
-export function readActName(name: string): ActName {
+export interface ReadActOptions {
+  // True when a part is known to play on its own (a solo act in the same lineup or a catalog artist).
+  // " x " splits a name only when every part passes. Without it, " x " never splits.
+  isSolo?: (part: string) => boolean;
+}
+
+export function readActName(name: string, opts: ReadActOptions = {}): ActName {
   let rest = name.trim();
   if (!rest) return { parts: [name] };
 
@@ -127,13 +135,25 @@ export function readActName(name: string): ActName {
   }
 
   // e. Strip set suffix before splitting on B2B delimiters
-  const rawParts = rest.split(B2B).map((p) => p.trim()).filter(Boolean);
+  const rawParts = splitParts(rest, opts.isSolo);
   const parts = (rawParts.length ? rawParts : [rest]).map(cleanPart).filter(Boolean);
 
   return {
     parts: parts.length ? parts : [rest],
     ...(extractedSet ? { set: extractedSet } : {}),
   };
+}
+
+// Unambiguous marks always split. Each piece is then split on " x " only when every
+// half is a known solo act; otherwise the " x " name stays one act (docs/specs/artist-data-hygiene.md).
+function splitParts(text: string, isSolo?: (part: string) => boolean): string[] {
+  const out: string[] = [];
+  for (const piece of text.split(UNAMBIGUOUS_B2B).map((p) => p.trim()).filter(Boolean)) {
+    const halves = piece.split(X_MARK).map((p) => p.trim()).filter(Boolean);
+    if (halves.length > 1 && isSolo && halves.every((h) => isSolo(cleanPart(h)))) out.push(...halves);
+    else out.push(piece);
+  }
+  return out;
 }
 
 // The spelling you used before for the same name (any capitalization), else

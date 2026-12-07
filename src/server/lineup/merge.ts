@@ -147,6 +147,21 @@ export interface MergeContext {
   stats: SourceStat[];
   priority?: SourceType[];
   spellings?: Record<string, string>; // your spelling per normalized name
+  knownArtists?: Iterable<string>; // normalized names of catalog artists, for the " x " rule
+}
+
+// A part counts as a solo act when it is a catalog artist or appears alone in this lineup,
+// and no alias sends it to another act (e.g. "niiko" -> "Niiko x Swae").
+function soloCheck(ctx: MergeContext): (part: string) => boolean {
+  const solo = new Set<string>(ctx.knownArtists ?? []);
+  for (const c of ctx.claims) {
+    const whole = canonicalName(c.name, ctx.aliases);
+    if (readActName(whole).parts.length === 1) solo.add(normalizeName(whole));
+  }
+  return (part) => {
+    const key = normalizeName(part);
+    return !!key && solo.has(key) && normalizeName(canonicalName(part, ctx.aliases)) === key;
+  };
 }
 
 // One source entry per page, carrying every set that page times for the act
@@ -184,6 +199,7 @@ export function mergeLineup(ctx: MergeContext): CandidateLineup {
   const slotIds = new Map<string, string>();
   const setGroups = new Map<string, string>();
   let dropped = 0;
+  const isSolo = soloCheck(ctx);
 
   for (const whole of ctx.claims) {
     if (isBlocked(whole.name, whole.sourceUrl, ctx.blocklist) || isNonMusicProgramming(whole.name) || isSilentDiscoSlot(whole.name)) {
@@ -191,7 +207,7 @@ export function mergeLineup(ctx: MergeContext): CandidateLineup {
       continue;
     }
     const canonical = canonicalName(whole.name, ctx.aliases);
-    const read = readActName(canonical);
+    const read = readActName(canonical, { isSolo });
     const alias = canonical !== whole.name && read.parts.length > 1 ? whole.name : undefined;
     const validParts: Array<{ part: string; key: string; claim: PerformerClaim }> = [];
     for (const part of read.parts) {
