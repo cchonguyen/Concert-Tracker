@@ -1,6 +1,6 @@
 # Canonical artist portraits
 
-Status: Approved 2026-12-07 (Option B — leanest start: MusicBrainz `url-rels` → Batched Spotify; architectural decisions locked in [DECISIONS.md](../../.spec/DECISIONS.md) ADR-011). Building Slice 59.1, followed by a mandatory read-only sample-audit checkpoint before Slice 59.2.
+Status: Approved 2026-12-07 (Option B — leanest start: MusicBrainz `url-rels` → Spotify `GET /v1/artists/{id}`; architectural decisions locked in [DECISIONS.md](../../.spec/DECISIONS.md) ADR-011). Building Slice 59.1, followed by a mandatory read-only sample-audit checkpoint before Slice 59.2.
 
 Related docs: [REQUIREMENTS.md](../../REQUIREMENTS.md), [ARCHITECTURE.md](../../ARCHITECTURE.md), [AGENTS.md](../../AGENTS.md), [08-sources.md](../architecture/08-sources.md), [12-data-model.md](../architecture/12-data-model.md), [13-api.md](../architecture/13-api.md), [15-shared-ui.md](../architecture/15-shared-ui.md), [16-hosting.md](../architecture/16-hosting.md), [18-public-pages.md](../architecture/18-public-pages.md), [b3b-and-collaboration-aliases-spec.md](../archive/b3b-and-collaboration-aliases-spec.md), [artist-entity-cleanup.md](../archive/artist-entity-cleanup.md).
 
@@ -39,7 +39,7 @@ Show real portraits for canonical artists across the archive while keeping every
 
 ## 3. Sourcing pipeline, rate limits, and budget (Option B — leanest start)
 
-v1 starts strictly with **MusicBrainz `url-rels` → Batched Spotify → Silent `missing`**. Wikidata (`P1902`/`P18`) and Wikimedia Commons (`imageinfo`) fallbacks are intentionally omitted from Slices 59.1–59.6 and deferred until the Slice 59.1 sample audit or live production gaps justify adding them (see Section 11).
+v1 starts strictly with **MusicBrainz `url-rels` → Spotify `GET /v1/artists/{id}` → Silent `missing`**. Wikidata (`P1902`/`P18`) and Wikimedia Commons (`imageinfo`) fallbacks are intentionally omitted from Slices 59.1–59.6 and deferred until the Slice 59.1 sample audit or live production gaps justify adding them (see Section 11).
 
 All metadata HTTP calls go through `createRateLimitedFetcher()` (`src/server/lineup/http.ts`), inheriting `User-Agent: StubSetsConcertTracker/2.0 ( <CONTACT_EMAIL> )`, SSRF checks (`assertPublicHttpUrl`), AXS refusal (`assertNotAxs`), `maxBytes` caps, and per-invocation `currentBudget()` accounting.
 
@@ -52,13 +52,14 @@ canonical_artists (mbid IS NOT NULL)
   │   • passively notes hasWikidataRel (zero extra requests) for Slice 1 audit diagnostics
   │   • if no Spotify URL-rel -> Stage C: portrait_status = 'missing', portrait_error = 'no_spotify_rel'
   │
-  ▼ Stage B: Spotify GET /v1/artists?ids={id1,...,id50} (batched ≤50 IDs per call)
+  ▼ Stage B: Spotify GET /v1/artists/{id} (single-artist calls, paced at 300 ms)
+  │   • Note: batched GET /v1/artists?ids= returns 403 Forbidden for Spotify Development Mode apps
   │   • OAuth Client Credentials (SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET)
-  │   • daily budget: SPOTIFY_PORTRAIT_DAILY_BUDGET (default 100 calls/UTC day) in quota_ledger
+  │   • daily budget: SPOTIFY_PORTRAIT_DAILY_BUDGET (default 100 artist calls/UTC day) in quota_ledger
   │   • 429 breaker: Retry-After with minimum 15-minute cooldown in quota_ledger
   │   • selects smallest square image with width >= 300 (or closest >= 256; fallback largest >= 96)
-  │   • on budget exhaustion or 429 breaker: pauses Stage B cleanly without marking
-  │     artists as 'missing' (defers with retry_after = retryAt)
+  │   • on mid-batch budget exhaustion or 429 breaker: preserves already-fetched artists and
+  │     pauses the remainder without marking them 'missing' (defers with retry_after = retryAt)
   │   • if Spotify returns no valid image -> Stage C: portrait_status = 'missing', portrait_error = 'spotify_no_image'
   │
   ▼ Stage C: Silent fallback
@@ -91,14 +92,15 @@ Add `artistUrlRels(fetcher: Fetcher, mbid: string)`:
   - **`spotifyId`:** first URL matching `^https?:\/\/open\.spotify\.com\/artist\/([A-Za-z0-9]{22})(?:[/?#]|$)` (accepts `streaming` / `free streaming` / `social network` relation types). Also records `spotifyUrl = https://open.spotify.com/artist/${spotifyId}`.
   - **`hasWikidataRel` (passive zero-extra-request diagnostic only):** `true` if any active URL-rel matches `^https?:\/\/(?:www\.)?wikidata\.org\/wiki\/Q\d+(?:[/?#]|$)`. Never triggers a Wikidata HTTP request; used strictly in the Slice 59.1 sample-audit funnel report so Charlie can see how many `no_spotify_rel` misses have a Wikidata link if we ever want to evaluate adding a fallback later.
 
-### 3.3 Stage B: Spotify Client Credentials, batching, budget & circuit breaker (`src/server/portraits/spotify.ts`)
+### 3.3 Stage B: Spotify Client Credentials, single-artist fetch, budget & circuit breaker (`src/server/portraits/spotify.ts`)
 
 - **Credentials:** `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` env vars/secrets. If either is absent, Stage B returns `{ configured: false }` and pauses/defers cleanly without writing `'missing'` rows.
 - **OAuth Client Credentials token:**
   - `POST https://accounts.spotify.com/api/token` with `Content-Type: application/x-www-form-urlencoded`, `Authorization: Basic ${btoa(`${clientId}:${clientSecret}`)}`, body `grant_type=client_credentials`.
   - Charges `currentBudget()?.take()`, enforces 10-second timeout, never logs credentials or token, and caches `{ accessToken, expiresAtMs }` in isolate memory with a 60-second early-refresh margin.
-- **Batched artist fetch:**
-  - `GET https://api.spotify.com/v1/artists?ids=${ids.join(',')}` with **up to 50 unique artist IDs per call**.
+- **Single-artist fetch (Dev Mode constraint):**
+  - Live Slice 1 testing confirmed that Spotify Development Mode apps receive **`403 Forbidden`** on batched `GET https://api.spotify.com/v1/artists?ids=...`, whereas single-artist **`GET https://api.spotify.com/v1/artists/${encodeURIComponent(id)}`** returns **`200 OK`** with the full `images` array (`640×640`, `320×320`, `160×160`).
+  - Stage B therefore fetches unique artist IDs sequentially through `GET https://api.spotify.com/v1/artists/{id}`, paced by the `api.spotify.com` `300 ms` host interval in `http.ts`.
   - For each returned artist, inspects `images: Array<{ url: string; width: number | null; height: number | null }>`:
     - Filter to valid `https://` URLs with positive dimensions (or unknown dimensions as last resort) and square-ish aspect ratio when known (`max/min <= 1.2`).
     - Selection order:
@@ -108,9 +110,9 @@ Add `artistUrlRels(fetcher: Fetcher, mbid: string)`:
       4. Otherwise `null` (`portrait_error = 'spotify_no_image'`).
 - **Cross-invocation daily budget and 429 circuit breaker (persisted in `quota_ledger`):**
   - Uses existing `store.getQuota(key)` / `store.setQuota(usage)` (`quota_ledger` table, zero new migrations, dual-store parity in `SupabaseLineupStore` and `FileLineupStore`, same pattern as ADR-003):
-    - **Daily call counter key:** `spotify:portraits:day:${utcDate}` (UTC `YYYY-MM-DD`). Cap: `SPOTIFY_PORTRAIT_DAILY_BUDGET` env var, default **`100`** Spotify `/v1/artists` calls per UTC day. Each batched call counts as **1** call (up to 5,000 artists/day at 50/batch, or 500 artists/day at 5/batch). When `used >= dailyBudget`, Stage B returns `{ paused: true, reason: 'daily_budget', retryAt: nextUtcMidnight }`.
-    - **429 circuit breaker key:** `spotify:portraits:breaker`. On HTTP `429` from Spotify (token or `/v1/artists`), parse `Retry-After` header (seconds or HTTP-date) and compute cooldown `Math.max(retryAfterSeconds, 900)` (**minimum 15 minutes**). Persist `exhaustedUntil = new Date(now + cooldownMs).toISOString()` on `spotify:portraits:breaker`.
-  - **Pause semantics:** When Stage B is paused (unconfigured, daily budget exhausted, or 429 breaker open), artists with a Spotify ID are **never** marked `missing` or `failed`; they return `deferred` with `retryAt` so the caller parks the job until `retryAt` without overwriting existing rows.
+    - **Daily call counter key:** `spotify:portraits:day:${utcDate}` (UTC `YYYY-MM-DD`). Cap: `SPOTIFY_PORTRAIT_DAILY_BUDGET` env var, default **`100`** single-artist `GET /v1/artists/{id}` calls per UTC day (**1 unit per artist call** = 100 artists/day, comfortably inside Spotify Dev Mode limits). The run reads the quota once before the loop, tracks `used + countThisRun` in memory, and flushes the updated counter in a single `setQuota()` write at the end of the run (or immediately on pause/429). When `used >= dailyBudget`, Stage B stops immediately with `{ paused: true, reason: 'daily_budget', retryAt: nextUtcMidnight }`.
+    - **429 circuit breaker key:** `spotify:portraits:breaker`. On HTTP `429` from Spotify (token or `/v1/artists/{id}`), parse `Retry-After` header (seconds or HTTP-date) and compute cooldown `Math.max(retryAfterSeconds, 900)` (**minimum 15 minutes**). Persist `exhaustedUntil = new Date(now + cooldownMs).toISOString()` on `spotify:portraits:breaker`.
+  - **Mid-batch pause semantics:** When Stage B pauses (unconfigured, daily budget reached mid-batch, or 429 breaker tripped mid-batch), **artists already fetched earlier in the batch are preserved and persisted**, while every unreached artist with a Spotify ID returns `deferred` with `retryAt` (never marked `'missing'` or `'failed'`) so the caller parks the remainder until `retryAt` without overwriting existing rows.
   - In read-only CLI mode (`scripts/portrait-sample-audit.ts`), an in-memory quota adapter implements the same interface so zero DB writes occur.
 
 ### 3.4 Binary download safety (`fetchBinary` in `src/server/lineup/http.ts`)
@@ -363,16 +365,16 @@ To prevent any portrait loss across both `SupabaseLineupStore` and `FileLineupSt
 - **Batch size:** `PORTRAITS_PER_RUN = 5` artists per queue invocation (~7.5s worst-case MusicBrainz wall time at 1500ms spacing).
 - **Worst-case subrequest accounting (`src/server/lineup/budget.ts`):**
   - Default fallback limit is `50` with `RESERVE = 4` (ordinary ceiling **`46`**); production `wrangler.jsonc` sets `SUBREQUEST_LIMIT = 200` (ordinary ceiling **`196`**).
-  - One `resolve_portraits` step (`N = 5` artists, Option B — no Wikidata or Wikimedia calls):
+  - One `resolve_portraits` step (`N = 5` artists, Option B — single-artist Spotify `GET /v1/artists/{id}`, no Wikidata or Wikimedia calls):
     - `getJob` + `updateJob('running')`: `2`
     - `listArtistsNeedingPortraits(5)`: `2`
-    - Stage A MusicBrainz (5 artists × up to 3 calls: cache read + MB fetch + cache write): `15`
-    - Stage B Spotify (cold token `1` + quota read `2` + batched `/v1/artists?ids=` `1` + quota write `1`): `5`
-    - Binary image downloads (`fetchBinary` for up to 5 artists): `5` (R2 `put` and `env.IMAGES` binding transforms do not consume external HTTP `countingFetch` subrequests)
+    - Stage A MusicBrainz (5 artists × up to 3 calls: cache read + MB fetch + cache write): `15` (5 external + 10 cache)
+    - Stage B Spotify (cold token `1` + pre-loop quota read `2` + 5 single-artist `GET /v1/artists/{id}` calls + single post-loop quota write `1`): `9` (6 external + 3 DB)
+    - Binary image downloads (`fetchBinary` for up to 5 artists): `5` (5 external; R2 `put` and `env.IMAGES` binding transforms do not consume external HTTP `countingFetch` subrequests)
     - Batch upsert `upsertArtistPortraits`: `1`
     - Check remaining `listArtistsNeedingPortraits(1)`: `1`
     - Final `updateJob` (inside `runReserved`) + `trace.finish`: `2`
-    - **Total worst case: `33` subrequests** — 13 calls below the `46` fallback ceiling and 163 calls below the `196` production ceiling.
+    - **Total worst case: `37` subrequests** (`16` external HTTP + `21` DB/cache) — safely under the `46` fallback ceiling and `159` calls below the `196` production ceiling (`SUBREQUEST_LIMIT: 200`).
 - **Self-requeueing & pausing:**
   - When `remaining.length > 0` and at least one artist progressed without hitting a global pause, `runJob` leaves `job.status = 'queued'`, `job.nextAttemptAt = undefined`; `worker/index.ts` sends `{ jobId }` back to `LOOKUP_QUEUE` (same pattern as `resolve_artists`).
   - On `MusicBrainzUnavailableError`: already-processed artists in the batch are persisted first, then throws `QuotaExhaustedError(musicBrainzRetryAt(...), ..., 'job')` (exponential backoff 5 min -> 6 hr, honoring `Retry-After`).
@@ -527,7 +529,7 @@ All owner curation endpoints live behind `ownerOnly` (`403` for non-owner member
 
 ## 10. Implementation slices (59.1–59.6)
 
-- **Slice 59.1 (Active — pauses at sample-audit checkpoint):** MusicBrainz `artistUrlRels` (direct Spotify ID + passive `hasWikidataRel` diagnostic), `http.ts` host intervals (`accounts.spotify.com`, `api.spotify.com`, `i.scdn.co`) / `SPOTIFY_CLIENT_SECRET` redaction / `fetchBinary`, Spotify Client Credentials + batching + `quota_ledger` budget/429 breaker (`spotify.ts`), Stage A/B/C resolver (`resolve.ts`), read-only `scripts/portrait-sample-audit.ts`, and `tests/portraitResolve.test.ts`. **Hard pause for Charlie's `.tmp/portrait-sample-audit.html` sign-off.**
+- **Slice 59.1 (Active — pauses at sample-audit checkpoint):** MusicBrainz `artistUrlRels` (direct Spotify ID + passive `hasWikidataRel` diagnostic), `http.ts` host intervals (`accounts.spotify.com`, `api.spotify.com`, `i.scdn.co`) / `SPOTIFY_CLIENT_SECRET` redaction / `fetchBinary`, Spotify Client Credentials + single-artist `GET /v1/artists/{id}` + `quota_ledger` budget/429 breaker (`spotify.ts`), Stage A/B/C resolver (`resolve.ts`), read-only `scripts/portrait-sample-audit.ts`, and `tests/portraitResolve.test.ts`. **Hard pause for Charlie's `.tmp/portrait-sample-audit.html` sign-off.**
 - **Slice 59.2:** Migration `0071_artist_portraits.sql` + RLS, `ArtistPortrait` types, `LineupStore` dual-store methods in `SupabaseLineupStore` (including `alter_ego_of` mapping fix) and `FileLineupStore`, `tests/portraitStore.test.ts`.
 - **Slice 59.3:** Pure-TS image dimension parser + compact-square as-is fast path + `env.IMAGES` 256/96 WebP normalization (`resize.ts`), R2 + local disk storage (`storage.ts`), `/portraits/*` Worker + Node serving route (`routes.ts`), `wrangler.jsonc` (`PORTRAITS_BUCKET`, `IMAGES`, `run_worker_first`), `PUBLIC_PREFIXES` + `18-public-pages.md` parity, `tests/portraitRoutes.test.ts`.
 - **Slice 59.4:** `resolve_portraits` queue job (`job.ts`, `pipeline.ts`, `PORTRAITS_PER_RUN = 5`), `:50` hourly cron sweep & post-MBID trigger (`worker/index.ts`), and `0037`/`0061`/`0062` snapshot-and-restore cascade protection on rename/merge/alias/cleanup (`canonicalManage.ts`, `supabaseStore.ts`, `fileStore.ts`), `tests/portraitJob.test.ts`.
