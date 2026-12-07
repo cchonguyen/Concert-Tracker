@@ -422,9 +422,10 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
         {fillButton}
       </div>
 
+      {/* On desktop the count lives in the Event column header; phones have no header, so the count stays here there. */}
       {(activeChips.length > 0 || rows.length < events.length) && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex min-h-7 items-center rounded-control border border-line bg-surface-2 px-2 py-0.5 font-mono text-xs tabular-nums text-text-muted">
+        <div className={`flex flex-wrap items-center gap-1.5 ${activeChips.length === 0 ? 'md:hidden' : ''}`}>
+          <span className="inline-flex min-h-7 items-center rounded-control border border-line bg-surface-2 px-2 py-0.5 font-mono text-xs tabular-nums text-text-muted md:hidden">
             {rows.length} of {events.length}
           </span>
           {activeChips.map((chip) => (
@@ -612,6 +613,14 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
                           </React.Fragment>
                         );
                       })}
+                      {c.label === 'Event' && (
+                        <span
+                          className="normal-case tracking-normal tabular-nums text-text-muted"
+                          aria-label={rows.length < events.length ? `${rows.length} of ${events.length} events shown` : `${events.length} events`}
+                        >
+                          <span aria-hidden="true">· {rows.length < events.length ? `${rows.length} of ${events.length}` : events.length}</span>
+                        </span>
+                      )}
                     </span>
                   ) : (
                     c.label
