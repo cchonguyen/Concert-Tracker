@@ -12,6 +12,7 @@ import { sheetsFromEnv } from './events/sheets';
 import { genresRouter } from './events/genreRoutes';
 import { entitiesRouter } from './entities/routes';
 import { portraitAdminRouter } from './portraits/adminRoutes';
+import { portraitMemberRouter } from './portraits/memberRoutes';
 import type { PortraitImagesBinding } from './portraits/resize';
 import type { PortraitStorage } from './portraits/storage';
 import { shareRouter } from './share/routes';
@@ -171,6 +172,8 @@ export function createApiApp(
   app.use('/api', importsRouter(lineupDeps, gmailFromEnv()));
   // The records behind your events' names (src/server/entities/).
   app.use('/api', entitiesRouter(lineupDeps));
+  // Member portrait reads (docs/specs/artist-portraits.md §8.1): scoped to member's seen acts, edition, or ?keys=.
+  app.use('/api', portraitMemberRouter({ store: lineupDeps.store }));
   // Owner portrait curation controls (docs/specs/artist-portraits.md §9).
   app.use(
     '/api',
