@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
-import { GitMerge, Plus, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { EyeOff, GitMerge, Link2, Lock, Plus, RefreshCw, RotateCcw, Upload, X } from 'lucide-react';
 import {
   applyCanonicalArtistChange,
-  canonicalApi,
+  linkArtistSpotifyPortrait,
   previewCanonicalArtistChange,
+  refetchArtistPortrait,
+  setArtistPortraitSuppressed,
+  uploadArtistPortrait,
+  type ArtistPortrait,
   type CanonicalArtistOperation,
   type CanonicalArtistPreview,
 } from '../services/lineupApi';
@@ -45,6 +49,31 @@ const messageOf = (err: unknown) => (err instanceof Error ? err.message : String
 // The server's 409 when the fingerprint no longer matches the current state (the apply route).
 const isStale = (err: unknown) => messageOf(err).includes('Preview is out of date');
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const portraitHue = (key: string) => [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const portraitInitials = (name: string) =>
+  name
+    .replace(/^the\s+/i, '')
+    .split(/[\s&+]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0] ?? '')
+    .join('')
+    .toUpperCase() || '?';
+
+const PORTRAIT_STATUS_META: Record<string, { label: string; tone: 'good' | 'warn' | 'neutral' }> = {
+  ready: { label: 'Ready', tone: 'good' },
+  missing: { label: 'Missing', tone: 'neutral' },
+  failed: { label: 'Failed', tone: 'warn' },
+  suppressed: { label: 'Suppressed', tone: 'neutral' },
+};
+
+const PORTRAIT_SOURCE_LABEL: Record<string, string> = {
+  spotify: 'Spotify',
+  manual: 'Manual',
+  none: 'None',
+};
+
 type Section = 'name' | 'aka' | 'merge';
 
 // A previewed change waiting for its second press. Nothing is written until Apply.
@@ -76,6 +105,8 @@ export interface CanonicalArtistEntryProps {
   appearances: ArtistAppearance[];
   // Every catalog artist, to pick a merge target from.
   artists: CanonicalArtistRecord[];
+  portrait?: ArtistPortrait | null;
+  onPortraitChanged?: (portrait: ArtistPortrait | null) => void;
   onBack: () => void;
   // A change was saved. `key` is where the artist is now; null when it was merged away.
   onChanged: (entry: SavedChange, key: string | null) => void;
@@ -102,7 +133,15 @@ const ImpactCounts: React.FC<{ impact: ArtistChangeImpact }> = ({ impact }) => (
   </dl>
 );
 
-export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({ artist, appearances, artists, onBack, onChanged }) => {
+export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({
+  artist,
+  appearances,
+  artists,
+  portrait,
+  onPortraitChanged,
+  onBack,
+  onChanged,
+}) => {
   const [name, setName] = useState(artist.name);
   const [aka, setAka] = useState('');
   const [busy, setBusy] = useState<'preview' | 'apply' | null>(null);
@@ -112,6 +151,118 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({ arti
   const [pick, setPick] = useState('');
   const [target, setTarget] = useState<CanonicalArtistRecord | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+
+  // Portrait curation state (docs/specs/artist-portraits.md §9).
+  const [currentPortrait, setCurrentPortrait] = useState<ArtistPortrait | null>(portrait ?? null);
+  const [portraitExpanded, setPortraitExpanded] = useState(false);
+  const [portraitImgFailed, setPortraitImgFailed] = useState(false);
+  const [spotifyInput, setSpotifyInput] = useState('');
+  const [portraitBusy, setPortraitBusy] = useState<'refetch' | 'spotify' | 'upload' | 'suppress' | null>(null);
+  const [portraitError, setPortraitError] = useState<string | null>(null);
+  const [portraitNotice, setPortraitNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setCurrentPortrait(portrait ?? null);
+    setPortraitImgFailed(false);
+    setPortraitExpanded(false);
+    setPortraitError(null);
+    setPortraitNotice(null);
+    setSpotifyInput('');
+  }, [artist.key, portrait]);
+
+  const applyPortraitUpdate = (next: ArtistPortrait | null, message: string) => {
+    setCurrentPortrait(next);
+    setPortraitImgFailed(false);
+    setPortraitNotice(message);
+    setPortraitError(null);
+    onPortraitChanged?.(next);
+  };
+
+  const handleRefetchPortrait = async () => {
+    if (!artist.mbid || portraitBusy) return;
+    setPortraitBusy('refetch');
+    setPortraitError(null);
+    setPortraitNotice(null);
+    try {
+      const next = await refetchArtistPortrait(artist.key, true);
+      const label =
+        next.portraitStatus === 'ready'
+          ? 'Fetched portrait from MusicBrainz and Spotify.'
+          : next.portraitStatus === 'missing'
+            ? `No portrait found (${next.portraitError ?? 'missing'}).`
+            : `Portrait fetch failed (${next.portraitError ?? 'error'}).`;
+      applyPortraitUpdate(next, label);
+    } catch (err) {
+      setPortraitError(messageOf(err));
+    } finally {
+      setPortraitBusy(null);
+    }
+  };
+
+  const handleLinkSpotify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = spotifyInput.trim();
+    if (!trimmedUrl || portraitBusy) return;
+    setPortraitBusy('spotify');
+    setPortraitError(null);
+    setPortraitNotice(null);
+    try {
+      const next = await linkArtistSpotifyPortrait(artist.key, trimmedUrl);
+      setSpotifyInput('');
+      applyPortraitUpdate(next, 'Linked Spotify portrait and locked it.');
+    } catch (err) {
+      setPortraitError(messageOf(err));
+    } finally {
+      setPortraitBusy(null);
+    }
+  };
+
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || portraitBusy) return;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setPortraitError('Image must be 5 MB or smaller.');
+      return;
+    }
+    setPortraitBusy('upload');
+    setPortraitError(null);
+    setPortraitNotice(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => (typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read file.')));
+        reader.onerror = () => reject(new Error('Could not read file.'));
+        reader.readAsDataURL(file);
+      });
+      const next = await uploadArtistPortrait(artist.key, dataUrl);
+      applyPortraitUpdate(next, 'Uploaded custom portrait and locked it.');
+    } catch (err) {
+      setPortraitError(messageOf(err));
+    } finally {
+      setPortraitBusy(null);
+    }
+  };
+
+  const handleToggleSuppress = async () => {
+    if (portraitBusy) return;
+    const isSuppressed = currentPortrait?.portraitStatus === 'suppressed';
+    setPortraitBusy('suppress');
+    setPortraitError(null);
+    setPortraitNotice(null);
+    try {
+      const next = await setArtistPortraitSuppressed(artist.key, !isSuppressed);
+      applyPortraitUpdate(
+        next,
+        isSuppressed ? 'Restored auto-fetch eligibility.' : 'Portrait suppressed; monogram will be shown.',
+      );
+    } catch (err) {
+      setPortraitError(messageOf(err));
+    } finally {
+      setPortraitBusy(null);
+    }
+  };
 
   // Editing a section's input drops its preview, so Apply can never save an intent the screen no longer shows.
   const clearPending = (section: Section) => setPending((p) => (p && p.section === section ? null : p));
@@ -261,6 +412,179 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({ arti
           )}
         </div>
       )}
+
+      <div className="space-y-3 rounded-card border border-line bg-surface-1 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className={sectionTitle}>Portrait</h3>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {currentPortrait ? (
+              <>
+                <Pill tone={PORTRAIT_STATUS_META[currentPortrait.portraitStatus]?.tone ?? 'neutral'}>
+                  {PORTRAIT_STATUS_META[currentPortrait.portraitStatus]?.label ?? currentPortrait.portraitStatus}
+                </Pill>
+                {currentPortrait.portraitSource && currentPortrait.portraitSource !== 'none' && (
+                  <Pill tone={currentPortrait.portraitSource === 'manual' ? 'accent' : 'info'}>
+                    {PORTRAIT_SOURCE_LABEL[currentPortrait.portraitSource] ?? currentPortrait.portraitSource}
+                  </Pill>
+                )}
+                {currentPortrait.portraitLocked && (
+                  <Pill tone="accent">
+                    <Lock className="h-3 w-3" aria-hidden="true" /> Locked
+                  </Pill>
+                )}
+              </>
+            ) : (
+              <Pill tone="neutral">{artist.mbid ? 'Unfetched' : 'No MBID'}</Pill>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          {(() => {
+            const hasImage =
+              currentPortrait?.portraitStatus === 'ready' &&
+              Boolean(currentPortrait.portraitKey) &&
+              !portraitImgFailed;
+            const sizeClass = portraitExpanded && hasImage ? 'h-64 w-64' : 'h-32 w-32';
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  if (hasImage) setPortraitExpanded((v) => !v);
+                }}
+                disabled={!hasImage}
+                title={hasImage ? (portraitExpanded ? 'Click to shrink to 128px' : 'Click to inspect at 256px') : undefined}
+                className={`${sizeClass} shrink-0 overflow-hidden rounded-card border border-line bg-surface-3 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default`}
+              >
+                {hasImage ? (
+                  <img
+                    src={`/portraits/${currentPortrait!.portraitKey}`}
+                    alt={`${artist.name} portrait`}
+                    className="h-full w-full object-cover object-[50%_20%]"
+                    onError={() => setPortraitImgFailed(true)}
+                  />
+                ) : (
+                  <span
+                    className="flex h-full w-full items-center justify-center font-display text-3xl text-white/95"
+                    style={{ backgroundColor: `hsl(${portraitHue(artist.key)} 45% 32%)` }}
+                    aria-label={`${artist.name} monogram`}
+                  >
+                    {portraitInitials(artist.name)}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
+          <div className="min-w-0 flex-1 space-y-2.5">
+            <dl className="space-y-1 text-xs text-text-muted">
+              {currentPortrait?.sourceUrl && (
+                <div className="flex flex-wrap gap-x-1.5">
+                  <dt className="text-text-faint">Source:</dt>
+                  <dd className="min-w-0 truncate">
+                    <a
+                      href={currentPortrait.sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-accent hover:underline"
+                    >
+                      {currentPortrait.sourceUrl}
+                    </a>
+                  </dd>
+                </div>
+              )}
+              {currentPortrait?.spotifyId && (
+                <div className="flex flex-wrap gap-x-1.5">
+                  <dt className="text-text-faint">Spotify ID:</dt>
+                  <dd className="font-mono text-text">{currentPortrait.spotifyId}</dd>
+                </div>
+              )}
+              {currentPortrait?.portraitFetchedAt && (
+                <div className="flex flex-wrap gap-x-1.5">
+                  <dt className="text-text-faint">Fetched:</dt>
+                  <dd className="font-mono tabular-nums">
+                    {new Date(currentPortrait.portraitFetchedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                    {currentPortrait.width && currentPortrait.height ? ` · ${currentPortrait.width}×${currentPortrait.height}` : ''}
+                    {currentPortrait.mime ? ` · ${currentPortrait.mime}` : ''}
+                  </dd>
+                </div>
+              )}
+              {currentPortrait?.portraitError && (
+                <div className="flex flex-wrap gap-x-1.5">
+                  <dt className="text-text-faint">Detail:</dt>
+                  <dd className="font-mono text-text">{currentPortrait.portraitError}</dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => void handleRefetchPortrait()}
+                disabled={!artist.mbid || portraitBusy !== null}
+                title={artist.mbid ? 'Fetch latest portrait via MusicBrainz and Spotify' : 'Artist has no MusicBrainz ID'}
+              >
+                {portraitBusy === 'refetch' ? <Equalizer size="sm" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+                Refetch from MBID
+              </Button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                aria-label="Upload custom portrait image"
+                onChange={(e) => void handleUploadFile(e)}
+              />
+              <Button
+                variant="secondary"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={portraitBusy !== null}
+              >
+                {portraitBusy === 'upload' ? <Equalizer size="sm" /> : <Upload className="h-3.5 w-3.5" aria-hidden="true" />}
+                Upload custom image
+              </Button>
+
+              <Button
+                variant="ghost"
+                onClick={() => void handleToggleSuppress()}
+                disabled={portraitBusy !== null}
+              >
+                {portraitBusy === 'suppress' ? (
+                  <Equalizer size="sm" />
+                ) : currentPortrait?.portraitStatus === 'suppressed' ? (
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {currentPortrait?.portraitStatus === 'suppressed' ? 'Restore auto-fetch' : 'Suppress / Use monogram'}
+              </Button>
+            </div>
+
+            <form className="flex gap-2" onSubmit={(e) => void handleLinkSpotify(e)}>
+              <input
+                className={control}
+                value={spotifyInput}
+                onChange={(e) => setSpotifyInput(e.target.value)}
+                placeholder="https://open.spotify.com/artist/… or 22-char ID"
+                aria-label="Link Spotify URL"
+                disabled={portraitBusy !== null}
+              />
+              <Button variant="secondary" type="submit" disabled={!spotifyInput.trim() || portraitBusy !== null}>
+                {portraitBusy === 'spotify' ? <Equalizer size="sm" /> : <Link2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                Save
+              </Button>
+            </form>
+
+            {portraitNotice && (
+              <p role="status" className="text-xs text-text-muted">
+                {portraitNotice}
+              </p>
+            )}
+            {portraitError && <Notice tone="error">{portraitError}</Notice>}
+          </div>
+        </div>
+      </div>
 
       <div className="space-y-1.5">
         <h3 className={sectionTitle}>Name</h3>

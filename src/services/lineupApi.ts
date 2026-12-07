@@ -3,7 +3,21 @@ import type { CleanupResult } from '../server/entities/seriesCleanup';
 import type { SeriesHealthIssue } from '../server/entities/seriesHealth';
 import type { VenueFillPlan, VenueFillResult } from '../server/canon/venueFill';
 import type { ArtistCleanupReport, ArtistCleanupRow } from '../server/entities/artistCleanupCsv';
-import type { Edition, EditionInference, EditionWeekend, InferenceField, LookupJob, SeriesKind, SeriesRecord, SeriesSummary, SourceType } from '../server/lineup/types';
+import type {
+  ArtistPortrait,
+  Edition,
+  EditionInference,
+  EditionWeekend,
+  InferenceField,
+  LookupJob,
+  PortraitHealthCounts,
+  PortraitSource,
+  PortraitStatus,
+  SeriesKind,
+  SeriesRecord,
+  SeriesSummary,
+  SourceType,
+} from '../server/lineup/types';
 import type { InferredField } from '../server/canon/inferences';
 import type { InferredBilling } from '../server/canon/inferredBilling';
 import type { ShareSettings } from '../server/share/types';
@@ -34,6 +48,10 @@ import { dehydrateBody, hydrateEvent, type PeopleBook, type PeopleServer } from 
 import { allowedInSample, reportBlockedWrite, sampleSource, SAMPLE_WRITE_MESSAGE, SampleRefused, type SampleSource } from './sampleMode';
 
 export type {
+  ArtistPortrait,
+  PortraitHealthCounts,
+  PortraitSource,
+  PortraitStatus,
   EditionSuggestion,
   EditionWeekend,
   CanonicalEditionSummary,
@@ -153,6 +171,7 @@ const GET_CACHE_TTLS: ReadonlyArray<[string, number]> = [
   ['/api/events', 15_000],
   ['/api/vault', 45_000],
   ['/api/collaborations', 45_000],
+  ['/api/manage/canonical/portraits/health', 15_000],
 ];
 
 const getCache = new Map<string, { data: unknown; expiresAt: number }>();
@@ -794,6 +813,65 @@ export const collaborationsApi = {
     request<{ entry: HistoryEntry }>(`/api/collaborations/${encodeURIComponent(alias)}`, { method: 'DELETE' }),
 };
 
+// Portrait summary attached to each artist row in GET /api/manage/canonical/artists.
+export interface CanonicalArtistPortraitSummary {
+  portraitStatus: PortraitStatus;
+  portraitSource?: PortraitSource;
+  portraitKey?: string;
+  portraitKey96?: string;
+  portraitLocked: boolean;
+  portraitError?: string;
+}
+
+export type CanonicalArtistSummary = CanonicalArtistRecord & {
+  portrait?: CanonicalArtistPortraitSummary;
+};
+
+export interface CanonicalArtistDetail {
+  artist: CanonicalArtistRecord;
+  appearances: ArtistAppearance[];
+  portrait: ArtistPortrait | null;
+}
+
+export interface PortraitBackfillResponse {
+  jobId: string;
+  queued: boolean;
+  eligibleCount: number;
+  health: PortraitHealthCounts;
+}
+
+// Owner portrait curation API (docs/specs/artist-portraits.md §9).
+// Non-GET calls automatically clear the GET cache via request().
+export const fetchPortraitHealth = (): Promise<PortraitHealthCounts> =>
+  request<{ health: PortraitHealthCounts }>('/api/manage/canonical/portraits/health').then((r) => r.health);
+
+export const refetchArtistPortrait = (key: string, unlock = true): Promise<ArtistPortrait> =>
+  request<{ portrait: ArtistPortrait }>(
+    `/api/manage/canonical/artists/${encodeURIComponent(key)}/portrait/refetch`,
+    post({ unlock }),
+  ).then((r) => r.portrait);
+
+export const linkArtistSpotifyPortrait = (key: string, url: string): Promise<ArtistPortrait> =>
+  request<{ portrait: ArtistPortrait }>(
+    `/api/manage/canonical/artists/${encodeURIComponent(key)}/portrait/spotify`,
+    post({ url }),
+  ).then((r) => r.portrait);
+
+export const uploadArtistPortrait = (key: string, dataUrl: string): Promise<ArtistPortrait> =>
+  request<{ portrait: ArtistPortrait }>(
+    `/api/manage/canonical/artists/${encodeURIComponent(key)}/portrait/upload`,
+    post({ dataUrl }),
+  ).then((r) => r.portrait);
+
+export const setArtistPortraitSuppressed = (key: string, suppressed: boolean): Promise<ArtistPortrait | null> =>
+  request<{ portrait: ArtistPortrait | null }>(
+    `/api/manage/canonical/artists/${encodeURIComponent(key)}/portrait/suppress`,
+    post({ suppressed }),
+  ).then((r) => r.portrait);
+
+export const backfillMissingPortraits = (): Promise<PortraitBackfillResponse> =>
+  request<PortraitBackfillResponse>('/api/manage/canonical/portraits/backfill', post({}));
+
 // Catalog artist change: one operation, discriminated by `op`. Same shape as the server body.
 export type CanonicalArtistOperation =
   | { op: 'rename'; name: string }
@@ -894,7 +972,7 @@ export const canonicalApi = {
     request<VenueFillResult>('/api/manage/canonical/venue-fill', post(body)),
   venueLocation: (name: string, signal?: AbortSignal) =>
     request<VenueLocationResult>(`/api/canon/venue-location?${new URLSearchParams({ name }).toString()}`, signal ? { signal } : undefined),
-  artists: () => request<{ artists: CanonicalArtistRecord[] }>('/api/manage/canonical/artists'),
+  artists: () => request<{ artists: CanonicalArtistSummary[]; portraitHealth?: PortraitHealthCounts }>('/api/manage/canonical/artists'),
   // Find gaps: editions named for a catalog artist who is not on their lineup yet.
   dismissNameMatch: (editionId: string, artistKey: string) =>
     request<{ ok: boolean }>('/api/manage/canonical/name-matches/dismiss', post({ editionId, artistKey })),
@@ -1041,7 +1119,7 @@ export const canonicalApi = {
   researchEdition: (id: string, body?: { name?: string; startDate?: string; endDate?: string; venue?: string; city?: string; useGemini?: boolean }) =>
     request<EventDetails>(`/api/manage/canonical/editions/${encodeURIComponent(id)}/details`, post(body)),
   artist: (key: string) =>
-    request<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[] }>(`/api/manage/canonical/artists/${encodeURIComponent(key)}`),
+    request<CanonicalArtistDetail>(`/api/manage/canonical/artists/${encodeURIComponent(key)}`),
   // Catalog artists as records (GA3). Each returns the history entry, which Undo (entitiesApi.undo) reverses.
   renameArtist: (key: string, name: string) =>
     request<{ entry: HistoryEntry }>(`/api/manage/canonical/artists/${encodeURIComponent(key)}`, { method: 'PATCH', body: JSON.stringify({ name }) }).then((r) => r.entry),

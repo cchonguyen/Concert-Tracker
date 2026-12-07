@@ -17,7 +17,7 @@ import { MenuButton, type MenuOption } from './ui/MenuButton';
 import { Pill } from './ui/Pill';
 import { Segmented, type SegmentedOption } from './ui/Segmented';
 import { Tabs } from './ui/Tabs';
-import { CanonicalArchive, type ArchiveSection, type EditionStatus } from './CanonicalArchive';
+import { CanonicalArchive, type ArchiveSection, type EditionStatus, type PortraitFilter } from './CanonicalArchive';
 import { useIsOwner } from './MeContext';
 import { AdminInbox } from './AdminInbox';
 import { Notice } from './ui/Notice';
@@ -158,6 +158,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
 
   const [scope, setScope] = useState<'mine' | 'archive'>(init.scope);
   const [archiveSection, setArchiveSection] = useState<ArchiveSection>(init.section ?? 'editions');
+  const [artistPortraitFilter, setArtistPortraitFilter] = useState<PortraitFilter | undefined>(undefined);
   const [editionStatus, setEditionStatus] = useState<EditionStatus>(init.status ?? 'all');
   const [kind, setKind] = useState<ManageKind | 'history' | 'health'>(() => {
     if (init.kind && isManageKind(init.kind)) return init.kind;
@@ -419,6 +420,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             setScope(s);
             setOpenId(null);
             setQuery('');
+            setArtistPortraitFilter(undefined);
             if (s === 'archive') {
               setArchiveSection('editions');
             }
@@ -443,6 +445,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             setArchiveSection(v);
             setOpenId(null);
             setQuery('');
+            if (v !== 'artists') setArtistPortraitFilter(undefined);
             const route: ManageRouteState = {
               scope: 'archive',
               section: v,
@@ -552,7 +555,14 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
       {archive ? (
         <>
           {isOwner && <AdminInbox />}
-          <CanonicalArchive section={archiveSection} query={query} status={editionStatus} events={events} onEventsChanged={onEventsChanged} />
+          <CanonicalArchive
+            section={archiveSection}
+            query={query}
+            status={editionStatus}
+            events={events}
+            initialPortraitFilter={artistPortraitFilter}
+            onEventsChanged={onEventsChanged}
+          />
         </>
       ) : kind === 'health' ? (
         <DataHealth
@@ -564,6 +574,17 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             openEntity(id, e?.kind);
           }}
           onChanged={changed}
+          onOpenPortraitIssues={(filter) => {
+            setArtistPortraitFilter(filter);
+            setScope('archive');
+            setArchiveSection('artists');
+            setOpenId(null);
+            setQuery('');
+            const route: ManageRouteState = { scope: 'archive', section: 'artists' };
+            const url = buildManageUrl(route, window.location.pathname);
+            window.history.replaceState(null, '', url);
+            rememberManageSearch(buildManageSearch(route));
+          }}
         />
       ) : kind === 'history' ? (
         <section className="space-y-2">
