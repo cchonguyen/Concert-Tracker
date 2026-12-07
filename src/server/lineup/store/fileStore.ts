@@ -952,15 +952,27 @@ export class FileLineupStore implements LineupStore {
     if (cap === 0) return [];
     const state = await this.load();
     const portraits = state.artistPortraits;
-    const artists = Object.values(state.artists).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    const out: ArtistIdentity[] = [];
-    for (const a of artists) {
-      if (artistNeedsPortrait(a, lookup(portraits, a.key), now)) {
-        out.push(clone(a));
-        if (out.length >= cap) break;
+    const editionsByArtist = new Map<string, Set<string>>();
+    for (const ed of Object.values(state.editions)) {
+      for (const p of ed.performances ?? []) {
+        if (!p.artistKey) continue;
+        let ids = editionsByArtist.get(p.artistKey);
+        if (!ids) {
+          ids = new Set<string>();
+          editionsByArtist.set(p.artistKey, ids);
+        }
+        ids.add(ed.id);
       }
     }
-    return out;
+    const countOf = (key: string) => editionsByArtist.get(key)?.size ?? 0;
+    const eligible = Object.values(state.artists)
+      .filter((a) => artistNeedsPortrait(a, lookup(portraits, a.key), now))
+      .sort((a, b) => {
+        const diff = countOf(b.key) - countOf(a.key);
+        if (diff !== 0) return diff;
+        return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+      });
+    return eligible.slice(0, cap).map((a) => clone(a));
   }
 
   async portraitHealthCounts(): Promise<PortraitHealthCounts> {

@@ -1623,6 +1623,25 @@ export class SupabaseLineupStore implements LineupStore {
   async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {
     const cap = Math.max(0, Math.floor(limit));
     if (cap === 0) return [];
+    if (typeof (this.db as any).rpc === 'function') {
+      const res = await this.db.rpc('artists_needing_portraits', {
+        p_limit: cap,
+        p_now: now.toISOString(),
+      });
+      if (!res.error) {
+        return ((res.data ?? []) as any[]).map((r) => this.rowToArtist(r));
+      }
+      const err = res.error as { code?: string; message?: string };
+      const msg = err.message ?? '';
+      const missingRpc =
+        err.code === '42883' ||
+        err.code === 'PGRST202' ||
+        /could not find the function|does not exist/i.test(msg) ||
+        (!err.code && /artists_needing_portraits/i.test(msg));
+      if (!missingRpc) {
+        this.check(res as { data: unknown; error: { message: string } | null }, 'listArtistsNeedingPortraits');
+      }
+    }
     const out: ArtistIdentity[] = [];
     for (let from = 0; out.length < cap; from += 1000) {
       const rows = this.check(
