@@ -875,6 +875,19 @@
       "props": { "value": "string", "onChange": "callback" },
       "states": ["default"],
       "a11y": "Uses MenuButton / Segmented keyboard contract."
+    },
+    {
+      "name": "ArtistAvatar",
+      "purpose": "Circular canonical artist portrait (single, overlapping B2B pair, or B3B+ stack with +N overflow pill in compact <=32px rows) with top-weighted face framing (object-[50%_20%]) and silent deterministic AA-contrast monogram fallback.",
+      "props": {
+        "name": "string",
+        "artistKey": "string?",
+        "constituents": "{key?,name}[]?",
+        "portraits": "MemberPortraitsResponse?",
+        "size": "xs (24) | sm (28) | md (40, default) | lg (48) | xl (96) | preview (128) | number"
+      },
+      "states": ["portrait", "monogram", "b2b", "stack (+N overflow)"],
+      "a11y": "aria-hidden decorative avatar paired with the visible artist name; onError falls back silently to the deterministic hsl(hue 45% 32%) monogram."
     }
   ],
   "appSpecific": [

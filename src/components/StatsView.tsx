@@ -18,6 +18,8 @@ import { MONTH_NAMES } from '../server/lineup/months';
 import { NameList } from './ui/NameList';
 import { PostIt } from './ui/PostIt';
 import { Segmented } from './ui/Segmented';
+import { ArtistAvatar } from './ui/ArtistAvatar';
+import { useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 
 // Count tiles are post-its (docs/specs/landing-look.md): tilts and tones repeat in this order.
 const NOTE_TILTS = [-1.25, 1, -0.75, 1.25, -0.5, 0.75];
@@ -146,7 +148,13 @@ const YearChart: React.FC<{ years: ReturnType<typeof perYear>['years']; onPick: 
   );
 };
 
-const Ranking: React.FC<{ name: string; rows: Ranked[]; empty: string; onPick: (r: Ranked) => void }> = ({ name, rows, empty, onPick }) => {
+const Ranking: React.FC<{
+  name: string;
+  rows: Ranked[];
+  empty: string;
+  portraits?: Partial<MemberPortraitsResponse> | null;
+  onPick: (r: Ranked) => void;
+}> = ({ name, rows, empty, portraits, onPick }) => {
   const growX = useGrow('x');
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
@@ -163,9 +171,10 @@ const Ranking: React.FC<{ name: string; rows: Ranked[]; empty: string; onPick: (
             {rows.map((r, i) => (
               <li key={r.key}>
                 <button onClick={() => onPick(r)} className="group block min-h-11 w-full space-y-0.5 py-1 text-left sm:min-h-9" title={`${r.label}: ${plural(r.count, 'event')}`}>
-                  <span className="flex items-baseline justify-between gap-2 text-sm">
-                    <span className="flex min-w-0 items-baseline gap-2">
+                  <span className={`flex ${portraits ? 'items-center' : 'items-baseline'} justify-between gap-2 text-sm`}>
+                    <span className={`flex min-w-0 ${portraits ? 'items-center' : 'items-baseline'} gap-2`}>
                       <span className="shrink-0 font-mono text-xs font-bold text-accent">{String(i + 1).padStart(2, '0')}</span>
+                      {portraits && <ArtistAvatar name={r.label} artistKey={r.key} portraits={portraits} size="sm" />}
                       <span className="truncate text-text group-hover:text-accent">{r.label}</span>
                     </span>
                     <span className="shrink-0 text-xs text-text-muted">{r.count}</span>
@@ -367,6 +376,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
   });
   const today = new Date().toISOString().slice(0, 10);
   const past = useMemo(() => pastEvents(events, today), [events, today]);
+  const portraits = useMemberPortraits(past.length);
   // Optional: without genres (or before 0013 is applied) the card is left out.
   const [genreData, setGenreData] = useState<GenreData>(NO_GENRES);
   useEffect(() => {
@@ -495,9 +505,12 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
           <YearTicket review={review} prevEvents={prevEvents} />
           <ul className="space-y-1 text-sm text-text-muted">
             {review.topArtist && (
-              <li>
-                <span className="text-text-muted">Most seen: </span>
-                {review.topArtist.label}, {review.topArtist.count} times
+              <li className="flex items-center gap-2">
+                <ArtistAvatar name={review.topArtist.label} artistKey={review.topArtist.key} portraits={portraits} size="sm" />
+                <span>
+                  <span className="text-text-muted">Most seen: </span>
+                  {review.topArtist.label}, {review.topArtist.count} times
+                </span>
               </li>
             )}
             {review.topVenue && (
@@ -573,7 +586,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
       )}
 
       <section className="grid gap-3 sm:grid-cols-2">
-        <Ranking name="Top artists" rows={ranks.artist} empty="Mark who you saw on an event to rank artists." onPick={(r) => filter('artist', r.key)} />
+        <Ranking name="Top artists" rows={ranks.artist} empty="Mark who you saw on an event to rank artists." portraits={portraits} onPick={(r) => filter('artist', r.key)} />
         <Ranking name="Top venues" rows={ranks.venue} empty="No venues yet." onPick={(r) => filter('venue', r.key)} />
         <Ranking name="Top cities" rows={ranks.city} empty="No cities yet." onPick={(r) => filter('city', r.key)} />
         <Ranking name="Went with most" rows={ranks.companion} empty="Add who you went with on an event to see this." onPick={(r) => filter('with', r.key)} />

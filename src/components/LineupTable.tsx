@@ -7,6 +7,8 @@ import { toSeenInput } from '../server/events/seen';
 import { whenLabel } from '../services/format';
 import type { EventPatch, LoggedEvent } from '../services/lineupApi';
 import { groupReviewSlots } from '../services/reviewRows';
+import type { MemberPortraitsResponse } from '../services/portraits';
+import { ArtistAvatar } from './ui/ArtistAvatar';
 import { Pill } from './ui/Pill';
 import { Popover } from './ui/Popover';
 import { Segmented } from './ui/Segmented';
@@ -34,6 +36,7 @@ interface LineupTableProps {
   starts: Map<string, string>;
   daysAttended?: string[];
   inferredBilling: Record<string, InferredBilling>;
+  portraits?: Partial<MemberPortraitsResponse> | null;
   onSeenChange: (seen: SeenPatch) => void;
   // A concert has no stages or set times to show unless an act really has one (docs/specs/who-i-saw-lineup.md).
   concert?: boolean;
@@ -46,6 +49,7 @@ export const LineupTable: React.FC<LineupTableProps> = ({
   starts,
   daysAttended = [],
   inferredBilling,
+  portraits,
   onSeenChange,
   concert = false,
 }) => {
@@ -327,11 +331,18 @@ export const LineupTable: React.FC<LineupTableProps> = ({
                       </button>
                     </td>
                     <td className="px-2 py-2 align-middle">
-                      <span className={`inline-flex flex-wrap items-center gap-1.5 text-sm ${on ? 'font-semibold text-text' : 'text-text'}`}>
-                        <span>{actDisplayName}</span>
-                        {!isSolo && (
-<span className="text-xs text-text-muted">B2B</span>
-                        )}
+                      <span className={`inline-flex items-center gap-2 text-sm ${on ? 'font-semibold text-text' : 'text-text'}`}>
+                        <ArtistAvatar
+                          name={actDisplayName}
+                          artistKey={isSolo ? slot.items[0].item.artistKey : undefined}
+                          constituents={!isSolo ? slot.items.map((it) => ({ key: it.item.artistKey, name: it.item.name })) : undefined}
+                          portraits={portraits}
+                          size="xs"
+                        />
+                        <span className="inline-flex flex-wrap items-center gap-1.5">
+                          <span>{actDisplayName}</span>
+                          {!isSolo && <span className="text-xs text-text-muted">B2B</span>}
+                        </span>
                       </span>
                     </td>
                     <td className="px-2 py-2 align-middle">

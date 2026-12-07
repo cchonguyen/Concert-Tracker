@@ -21,6 +21,8 @@ import { GenresRanking } from './GenresRanking';
 import { PeopleRanking } from './PeopleRanking';
 import { useIsOwner } from './MeContext';
 import { PostIt } from './ui/PostIt';
+import { ArtistAvatar } from './ui/ArtistAvatar';
+import { useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 
 // The count tiles are post-its (docs/specs/landing-look.md): one tilt and tone per tile.
 const NOTE_TILTS = [-1.25, 1, -0.75];
@@ -64,18 +66,6 @@ const readSort = (): ArtistSort => {
   }
 };
 
-// A steady colour per artist for the initials, so the same act looks the same everywhere.
-const hue = (key: string) => [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
-const initials = (name: string) =>
-  name
-    .replace(/^the\s+/i, '')
-    .split(/[\s&+]+/)
-    .filter((w) => /\p{L}|\p{N}/u.test(w))
-    .slice(0, 2)
-    .map((w) => [...w.replace(/[^\p{L}\p{N}]/gu, '')][0] ?? '')
-    .join('')
-    .toUpperCase() || '?';
-
 // One-day events without the weekday, so the dates line up in their column.
 const shortWhen = (e: LoggedEvent) =>
   e.startDate && (!e.endDate || e.endDate === e.startDate)
@@ -94,21 +84,10 @@ const Pill: React.FC<{ icon: React.ReactNode; text: string; tone: string; title:
   </span>
 );
 
-const Avatar: React.FC<{ artist: ArtistSummary; small?: boolean }> = ({ artist: a, small }) => (
-  <span
-    aria-hidden
-    className={`flex shrink-0 items-center justify-center rounded-full font-bold text-white/90 ${
-      small ? 'h-7 w-7 text-[10px]' : 'mt-0.5 h-10 w-10 text-sm'
-    }`}
-    style={{ background: `hsl(${hue(a.key)} 45% 32%)` }}
-  >
-    {initials(a.name)}
-  </span>
-);
-
 interface ArtistProps {
   artist: ArtistSummary;
   genre?: ArtistGenres;
+  portraits?: MemberPortraitsResponse;
   onOpenEvent: (id: string) => void;
   onOpenTable: (query: string) => void;
   onManage?: (key: string) => void;
@@ -193,7 +172,7 @@ const genreTitle = (g: ArtistGenres, isOwner: boolean) => {
 };
 
 // Compact: one line per artist; tapping it opens the detailed card in place.
-const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
+const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
   const isOwner = useIsOwner();
   const [open, setOpen] = useState(false);
   if (open)
@@ -207,13 +186,13 @@ const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, onOpenEvent, onOpe
             <ChevronDown className="h-3 w-3" /> Collapse
           </button>
         </li>
-        <ArtistCard artist={a} genre={genre} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbits} nameOf={nameOf} onOpenOrbit={onOpenOrbit} />
+        <ArtistCard artist={a} genre={genre} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbits} nameOf={nameOf} onOpenOrbit={onOpenOrbit} />
       </>
     );
   const span = years(a);
   return (
     <Ledger.Row edge="none" onOpen={() => setOpen(true)} className="px-4 py-2 sm:px-5">
-      <Avatar artist={a} small />
+      <ArtistAvatar name={a.name} artistKey={a.key} portraits={portraits} size="sm" />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="truncate text-sm font-medium text-text">{a.name}</span>
         {a.favourites > 0 && <Heart className="h-3 w-3 shrink-0 fill-current text-bad" aria-label="Favorite set" />}
@@ -238,7 +217,7 @@ const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, onOpenEvent, onOpe
   );
 };
 
-const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
+const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
   const isOwner = useIsOwner();
   const [open, setOpen] = useState(false);
   const shown = open ? a.events : a.events.slice(0, SHOWN_EVENTS);
@@ -246,7 +225,7 @@ const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, onOpenEvent, onOp
   const gaps = artistGaps(a.events, new Date().toISOString().slice(0, 10));
   return (
     <Ledger.Row edge="none" className="items-start gap-4 px-4 py-4 sm:px-5">
-      <Avatar artist={a} />
+      <ArtistAvatar name={a.name} artistKey={a.key} portraits={portraits} size="md" className="mt-0.5" />
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -407,6 +386,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
     remember(VIEW_KEY, d);
   };
   const artists = useMemo(() => artistSummaries(events), [events]);
+  const portraits = useMemberPortraits(artists.length);
   // Genres are optional: without them (or before 0013 is applied) the view is unchanged.
   const [genreData, setGenreData] = useState<Pick<GenresList, 'genres' | 'vocabulary' | 'map'> | null>(null);
   useEffect(() => {
@@ -694,9 +674,9 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
               <Ledger bare>
                 {g.artists.map((a) =>
                   density === 'compact' ? (
-                    <ArtistRow key={a.key} artist={a} genre={genres.get(a.key)} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
+                    <ArtistRow key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
                   ) : (
-                    <ArtistCard key={a.key} artist={a} genre={genres.get(a.key)} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
+                    <ArtistCard key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
                   ),
                 )}
               </Ledger>

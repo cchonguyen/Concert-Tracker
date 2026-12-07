@@ -44,11 +44,14 @@ import type { OrbitsCsvPreview } from '../server/events/artistOrbitsCsv';
 import type { ArtistGenres, GenreCollision, GenreMapEntry, GenreRelationType, GenreVocabChange, GenreVocabulary, KnownGenre } from '../server/events/genreTypes';
 import type { GenreMergePlan } from '../server/events/genreVocabularyManage';
 import type { MilestoneSaved, Prefs, TipsSaved } from '../server/auth/prefs';
+import type { ArtistPortraitView, MemberPortraitsResponse } from '../server/portraits/memberRoutes';
 import { dehydrateBody, hydrateEvent, type PeopleBook, type PeopleServer } from './vaultPeople';
 import { allowedInSample, reportBlockedWrite, sampleSource, SAMPLE_WRITE_MESSAGE, SampleRefused, type SampleSource } from './sampleMode';
 
 export type {
   ArtistPortrait,
+  ArtistPortraitView,
+  MemberPortraitsResponse,
   PortraitHealthCounts,
   PortraitSource,
   PortraitStatus,
@@ -171,6 +174,7 @@ const GET_CACHE_TTLS: ReadonlyArray<[string, number]> = [
   ['/api/events', 15_000],
   ['/api/vault', 45_000],
   ['/api/collaborations', 45_000],
+  ['/api/portraits', 60_000],
   ['/api/manage/canonical/portraits/health', 15_000],
 ];
 
@@ -184,6 +188,8 @@ export function clearApiCache(): void {
 
 function cacheTtlFor(url: string): number {
   const parsed = new URL(url, 'http://localhost');
+  // Member & edition portrait reads are cacheable with or without query params (?editionId=, ?keys=).
+  if (parsed.pathname === '/api/portraits') return 60_000;
   if (parsed.search) return 0;
   for (const [path, ttl] of GET_CACHE_TTLS) {
     if (parsed.pathname === path) return ttl;
@@ -839,6 +845,22 @@ export interface PortraitBackfillResponse {
   eligibleCount: number;
   health: PortraitHealthCounts;
 }
+
+// Member portrait reads (docs/specs/artist-portraits.md §8.1).
+// Cached & deduplicated via request(); invalidated automatically on any mutation via clearApiCache().
+export const fetchMemberPortraits = (): Promise<MemberPortraitsResponse> =>
+  request<MemberPortraitsResponse>('/api/portraits');
+
+export const fetchEditionPortraits = (editionId: string): Promise<MemberPortraitsResponse> =>
+  request<MemberPortraitsResponse>(`/api/portraits?editionId=${encodeURIComponent(editionId)}`);
+
+export const fetchPortraitsByKeys = (keys: string[]): Promise<MemberPortraitsResponse> => {
+  const unique = [...new Set(keys.map((k) => k.trim()).filter(Boolean))].slice(0, 50).sort();
+  if (unique.length === 0) {
+    return Promise.resolve({ portraits: {}, alterEgoOf: {}, aliases: {} });
+  }
+  return request<MemberPortraitsResponse>(`/api/portraits?keys=${encodeURIComponent(unique.join(','))}`);
+};
 
 // Owner portrait curation API (docs/specs/artist-portraits.md §9).
 // Non-GET calls automatically clear the GET cache via request().
