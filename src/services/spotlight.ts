@@ -2,6 +2,7 @@ import type { LoggedEvent } from '../server/events/types';
 import { attendanceOf, wentTo } from '../server/events/attendance';
 import type { ArtistGenres } from '../server/events/genreTypes';
 import { genreKey } from '../server/events/genreVocabulary';
+import { milestoneCounts } from './milestones';
 
 // Pure browser-side maths for the Lately card's spotlight panel (docs/specs/spotlight-panel.md).
 // Never reads the system clock: `today` (YYYY-MM-DD) is always passed in.
@@ -40,7 +41,8 @@ export type SpotlightCard =
   | { kind: 'comingUp'; items: ComingUpEventLine[] }
   | { kind: 'onThisDay'; items: OnThisDayItem[] }
   | { kind: 'streakOrGap'; data: StreakOrGap }
-  | { kind: 'mostSeen'; data: MostSeenThisYear };
+  | { kind: 'mostSeen'; data: MostSeenThisYear }
+  | { kind: 'nextMilestone'; data: NextMilestone };
 
 export const ON_THIS_DAY_LIMIT = 3;
 export const STREAK_MIN_MONTHS = 3;
@@ -154,6 +156,49 @@ export function mostSeenThisYear(events: LoggedEvent[], today: string): MostSeen
   return { year, top, runnerUp: second && second.count >= 2 ? second : undefined };
 }
 
+export type NextMilestoneKind = 'shows' | 'artists' | 'venues';
+
+export interface NextMilestone {
+  kind: NextMilestoneKind;
+  current: number;
+  target: number;
+  remaining: number;
+}
+
+const foldVenue = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+function nextMilestoneTarget(count: number): number {
+  if (count < 10) return 10;
+  if (count < 25) return 25;
+  if (count < 50) return 50;
+  return (Math.floor(count / 50) + 1) * 50;
+}
+
+// Next target on the ladder 10, 25, 50, then every 50, across shows, distinct artists, and venues.
+// Fewest remaining wins; ties break shows -> artists -> venues.
+export function nextMilestone(events: LoggedEvent[], today: string): NextMilestone | null {
+  const { shows, artists } = milestoneCounts(events, today);
+  const went = wentTo(events, today);
+  const venues = new Set(went.flatMap((e) => (e.venue ? [foldVenue(e.venue)] : []))).size;
+
+  const candidates: Array<{ kind: NextMilestoneKind; current: number }> = [
+    { kind: 'shows', current: shows },
+    { kind: 'artists', current: artists },
+    { kind: 'venues', current: venues },
+  ];
+
+  let best: NextMilestone | null = null;
+  for (const c of candidates) {
+    if (c.current <= 0) continue;
+    const target = nextMilestoneTarget(c.current);
+    const remaining = target - c.current;
+    if (!best || remaining < best.remaining) {
+      best = { kind: c.kind, current: c.current, target, remaining };
+    }
+  }
+  return best;
+}
+
 export function comingUpEvents(
   events: LoggedEvent[],
   byArtist: Map<string, ArtistGenres>,
@@ -207,6 +252,8 @@ export function spotlightCards(input: {
   if (streak) cards.push({ kind: 'streakOrGap', data: streak });
   const mostSeen = mostSeenThisYear(input.events, input.today);
   if (mostSeen) cards.push({ kind: 'mostSeen', data: mostSeen });
+  const milestone = nextMilestone(input.events, input.today);
+  if (milestone) cards.push({ kind: 'nextMilestone', data: milestone });
   return cards;
 }
 

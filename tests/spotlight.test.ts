@@ -6,6 +6,7 @@ import { genresByArtist } from '../src/services/genres.ts';
 import {
   comingUpEvents,
   mostSeenThisYear,
+  nextMilestone,
   onThisDayCard,
   spotlightCards,
   startIndex,
@@ -122,7 +123,7 @@ test('spotlightCards has no comingUp card when nothing is planned', () => {
   const byArtist = genresByArtist([]);
   const events = [ev('went', '2026-10-01', ['A'])];
   const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
-  assert.deepEqual(kinds, ['streakOrGap']);
+  assert.deepEqual(kinds, ['streakOrGap', 'nextMilestone']);
 });
 
 test('spotlightCards returns a comingUp card only when there are upcoming items', () => {
@@ -230,7 +231,7 @@ test('streakOrGap returns null when no went event has a full date', () => {
   assert.equal(streakOrGap([], TODAY), null);
 });
 
-test('spotlightCards orders comingUp, onThisDay, then streakOrGap', () => {
+test('spotlightCards orders comingUp, onThisDay, streakOrGap, then nextMilestone', () => {
   const byArtist = genresByArtist([]);
   const events = [
     ev('u1', '2026-12-20', ['A'], { attendance: 'planned' }),
@@ -238,7 +239,7 @@ test('spotlightCards orders comingUp, onThisDay, then streakOrGap', () => {
     ev('d', '2026-12-02', ['C']),
   ];
   const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
-  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap']);
+  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap', 'nextMilestone']);
 });
 
 test('mostSeenThisYear returns top and runner-up with counts of distinct went events', () => {
@@ -297,7 +298,7 @@ test('mostSeenThisYear breaks ties by name', () => {
   assert.equal(res?.runnerUp?.name, 'Beta');
 });
 
-test('spotlightCards includes mostSeen last', () => {
+test('spotlightCards includes mostSeen and nextMilestone in order', () => {
   const byArtist = genresByArtist([]);
   const events = [
     ev('u1', '2026-12-20', ['A'], { attendance: 'planned' }),
@@ -306,5 +307,55 @@ test('spotlightCards includes mostSeen last', () => {
     ev('b', '2026-06-01', ['Alpha']),
   ];
   const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
-  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap', 'mostSeen']);
+  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap', 'mostSeen', 'nextMilestone']);
+});
+
+test('nextMilestone returns null when there are no went events', () => {
+  assert.equal(nextMilestone([], TODAY), null);
+  assert.equal(
+    nextMilestone(
+      [
+        ev('u1', '2026-12-20', ['Alpha'], { attendance: 'planned' }),
+        ev('m1', '2026-03-01', ['Beta'], { attendance: 'missed' }),
+      ],
+      TODAY,
+    ),
+    null,
+  );
+});
+
+test('nextMilestone follows the 10, 25, 50, then every 50 ladder', () => {
+  const makeShows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ev(`e${i}`, '2026-03-01', [], { venue: undefined }));
+
+  assert.deepEqual(nextMilestone(makeShows(7), TODAY), { kind: 'shows', current: 7, target: 10, remaining: 3 });
+  assert.deepEqual(nextMilestone(makeShows(10), TODAY), { kind: 'shows', current: 10, target: 25, remaining: 15 });
+  assert.deepEqual(nextMilestone(makeShows(25), TODAY), { kind: 'shows', current: 25, target: 50, remaining: 25 });
+  assert.deepEqual(nextMilestone(makeShows(50), TODAY), { kind: 'shows', current: 50, target: 100, remaining: 50 });
+  assert.deepEqual(nextMilestone(makeShows(100), TODAY), { kind: 'shows', current: 100, target: 150, remaining: 50 });
+});
+
+test('nextMilestone picks the kind with fewest remaining', () => {
+  // 2 shows (8 to 10), 8 distinct artists (2 to 10), 1 venue (9 to 10) -> artists wins
+  const events = [
+    ev('e1', '2026-03-01', ['A1', 'A2', 'A3', 'A4'], { venue: 'Shrine' }),
+    ev('e2', '2026-04-01', ['A5', 'A6', 'A7', 'A8'], { venue: 'Shrine' }),
+  ];
+  assert.deepEqual(nextMilestone(events, TODAY), { kind: 'artists', current: 8, target: 10, remaining: 2 });
+});
+
+test('nextMilestone breaks ties shows -> artists -> venues and folds venue names', () => {
+  // 2 shows, 2 artists, 2 venues (same remaining = 8) -> shows wins
+  const tiedAll = [
+    ev('e1', '2026-03-01', ['A1'], { venue: 'Café' }),
+    ev('e2', '2026-04-01', ['A2'], { venue: 'Shrine' }),
+  ];
+  assert.deepEqual(nextMilestone(tiedAll, TODAY), { kind: 'shows', current: 2, target: 10, remaining: 8 });
+
+  // 10 shows (15 to 25), 9 distinct venues (1 to 10), 1 artist (9 to 10) -> venues wins; folded duplicate stays 9
+  const venueEvents = [
+    ...Array.from({ length: 9 }, (_, i) => ev(`v${i}`, '2026-03-01', ['Solo'], { venue: `Venue ${i}` })),
+    ev('v9', '2026-04-01', ['Solo'], { venue: '  venue 0 ' }),
+  ];
+  assert.deepEqual(nextMilestone(venueEvents, TODAY), { kind: 'venues', current: 9, target: 10, remaining: 1 });
 });
