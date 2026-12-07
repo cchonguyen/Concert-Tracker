@@ -623,7 +623,7 @@ export default function App({ initialMe }: { initialMe?: Me }) {
       {account && <AccountPanel onClose={() => setAccount(false)} />}
 
       <PeopleProvider events={events} version={events}>
-      <main className={`mx-auto w-full ${width} flex-1 space-y-6 px-4 py-6`}>
+      <main data-view={shown} className={`mx-auto w-full ${width} flex-1 space-y-6 px-4 py-6`}>
         {section && <p className="text-xs text-text-muted sm:hidden">{`${SECTIONS[section].label} › ${PAGE_LABELS[shown]}`}</p>}
         {HEADED.includes(shown) && (
           <div>
