@@ -27,8 +27,9 @@ export const PUBLIC_EXACT_PATHS: readonly string[] = [
 ];
 
 // Prefixes: built JavaScript and CSS (code, never data), the demo's pages,
-// and the share page (/s/<code>; its own door checks the code).
-export const PUBLIC_PREFIXES: readonly string[] = ['/assets/', '/demo/', '/s/', '/S/'];
+// the share page (/s/<code>; its own door checks the code), and content-hashed
+// shared catalog artist portraits (/portraits/*; zero personal fields).
+export const PUBLIC_PREFIXES: readonly string[] = ['/assets/', '/demo/', '/s/', '/S/', '/portraits/'];
 
 export const isPublicPath = (path: string): boolean =>
   PUBLIC_EXACT_PATHS.includes(path) || PUBLIC_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -76,6 +77,7 @@ export const robotsTxt = (origin: string): string =>
     'Disallow: /app',
     'Disallow: /api/',
     'Disallow: /s/',
+    'Disallow: /portraits/',
     'Disallow: /unsubscribe',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
