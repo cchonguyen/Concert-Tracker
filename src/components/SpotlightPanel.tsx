@@ -1,15 +1,19 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { startIndex, type ComingUpEventLine, type SpotlightCard } from '../services/spotlight';
+import type { MemberPortraitsResponse } from '../services/portraits';
+import { ArtistAvatar } from './ui/ArtistAvatar';
 
 interface SpotlightPanelProps {
   cards: SpotlightCard[];
   onOpenEvent?: (id: string) => void;
+  portraits?: Partial<MemberPortraitsResponse> | null;
 }
 
 function cardTitle(card: SpotlightCard): string {
   if (card.kind === 'comingUp') return 'Coming up';
   if (card.kind === 'onThisDay') return 'On this day';
+  if (card.kind === 'mostSeen') return `Most seen in ${card.data.year}`;
   return card.data.kind === 'streak' ? 'Streak' : 'Since your last show';
 }
 
@@ -42,7 +46,7 @@ function eventLines(item: ComingUpEventLine): { first: string; second: string; t
 const navButton =
   'inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-text-muted hover:text-text disabled:opacity-40';
 
-export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEvent }) => {
+export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEvent, portraits }) => {
   const [picked, setPicked] = useState(() => startIndex(cards.length));
 
   if (cards.length === 0) return null;
@@ -153,6 +157,35 @@ export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEve
         <div className="space-y-1">
           <p className="font-display text-lg text-text">{`${card.data.months} months in a row with a show`}</p>
           <p className="text-xs text-text-muted">Since {formatMonthYear(card.data.fromMonth)}.</p>
+        </div>
+      )}
+
+      {card.kind === 'mostSeen' && (
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <ArtistAvatar
+              name={card.data.top.name}
+              artistKey={card.data.top.key}
+              portraits={portraits}
+              size={56}
+            />
+            <div className="min-w-0 space-y-0.5">
+              <p className="truncate font-display text-lg text-text">{card.data.top.name}</p>
+              <p className="text-xs text-text-muted">{`${card.data.top.count} shows this year`}</p>
+            </div>
+          </div>
+          {card.data.runnerUp && (
+            <p className="flex items-center gap-2 text-xs text-text-muted">
+              <span>Runner-up:</span>
+              <ArtistAvatar
+                name={card.data.runnerUp.name}
+                artistKey={card.data.runnerUp.key}
+                portraits={portraits}
+                size="sm"
+              />
+              <span>{`${card.data.runnerUp.name}, ${card.data.runnerUp.count} shows`}</span>
+            </p>
+          )}
         </div>
       )}
 

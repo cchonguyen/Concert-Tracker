@@ -11,6 +11,7 @@ import { spotlightCards } from '../services/spotlight';
 import type { GenreVocabulary } from '../server/events/genreTypes';
 import { isModifiedClick } from '../services/manageNav';
 import { SpotlightPanel } from './SpotlightPanel';
+import type { MemberPortraitsResponse } from '../services/portraits';
 
 interface LatelyCardProps {
   events: LoggedEvent[];
@@ -18,6 +19,7 @@ interface LatelyCardProps {
   vocabulary?: GenreVocabulary;
   today: string;
   onOpenEvent?: (id: string) => void;
+  portraits?: Partial<MemberPortraitsResponse> | null;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -38,6 +40,7 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
   vocabulary,
   today,
   onOpenEvent,
+  portraits,
 }) => {
   const risingRes = useMemo(() => rising(events, byArtist, vocabulary, today), [events, byArtist, vocabulary, today]);
   const coolingItems = useMemo(() => cooling(events, byArtist, vocabulary, today), [events, byArtist, vocabulary, today]);
@@ -163,7 +166,7 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
 
             {cards.length > 0 && (
               <div className={quiet ? 'border-t border-line pt-3' : ''}>
-                <SpotlightPanel cards={cards} onOpenEvent={onOpenEvent} />
+                <SpotlightPanel cards={cards} onOpenEvent={onOpenEvent} portraits={portraits} />
               </div>
             )}
           </div>
