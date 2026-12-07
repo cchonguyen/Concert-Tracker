@@ -311,8 +311,8 @@ export function detectImageMime(bytes: Uint8Array): AllowedImageMime | null {
     bytes[3] === 0x46 && // F
     bytes[8] === 0x57 && // W
     bytes[9] === 0x45 && // E
-    bytes[10] === 0x50 && // P
-    bytes[11] === 0x42 // B
+    bytes[10] === 0x42 && // B
+    bytes[11] === 0x50 // P
   ) {
     return 'image/webp';
   }

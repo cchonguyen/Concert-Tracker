@@ -45,7 +45,8 @@ import {
 // Minimal genuine magic-byte payloads (including high non-UTF8 bytes to verify zero TextDecoder corruption).
 const VALID_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x80, 0xfe, 0xff, 0xd9]);
 const VALID_PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
-const VALID_WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x50, 0x42, 0x56, 0x50, 0x38, 0x20]);
+const VALID_WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+const INVALID_WEPB = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x50, 0x42, 0x56, 0x50, 0x38, 0x20]);
 
 const NO_WAIT = async () => {};
 
@@ -668,6 +669,7 @@ test('fetchBinary: validates JPEG/PNG/WebP magic bytes without TextDecoder corru
   assert.equal(detectImageMime(VALID_JPEG), 'image/jpeg');
   assert.equal(detectImageMime(VALID_PNG), 'image/png');
   assert.equal(detectImageMime(VALID_WEBP), 'image/webp');
+  assert.equal(detectImageMime(INVALID_WEPB), null);
   assert.equal(detectImageMime(new TextEncoder().encode('<html>error</html>')), null);
 
   // Valid JPEG, PNG, WebP pass with exact raw bytes intact
@@ -683,6 +685,16 @@ test('fetchBinary: validates JPEG/PNG/WebP magic bytes without TextDecoder corru
     assert.equal(res.contentType, mime);
     assert.deepEqual(res.bytes, bytes);
   }
+
+  // Transposed RIFF....WEPB magic bytes must be rejected as invalid_mime
+  await assert.rejects(
+    () =>
+      fetchBinary('https://i.scdn.co/image/invalid-wepb', {
+        waitTurn: NO_WAIT,
+        fetchImpl: async () => new Response(INVALID_WEPB, { status: 200, headers: { 'content-type': 'image/webp' } }),
+      }),
+    (err: unknown) => err instanceof BinaryFetchError && err.code === 'invalid_mime',
+  );
 
   // Spoofed MIME: HTML bytes with image/jpeg header -> invalid_mime
   await assert.rejects(

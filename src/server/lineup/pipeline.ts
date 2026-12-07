@@ -28,6 +28,9 @@ import { redactSecrets } from './http';
 import { currentBudget, runReserved } from './budget';
 import { isReaderExtractor } from './learning';
 import { isEventDomain, LineupSearch, pageMentionsEvent } from './search';
+import { enqueuePortraitResolution, runResolvePortraits } from '../portraits/job';
+import type { PortraitImagesBinding } from '../portraits/resize';
+import type { PortraitStorage } from '../portraits/storage';
 
 import type { GuardedReader } from '../reader/guardedReader';
 
@@ -47,6 +50,14 @@ export interface PipelineDeps {
   reader?: GuardedReader | null;
   // Multi-user only: false for a member who is blocked or removed. Their jobs are parked, with no outside call.
   hasActiveUser?: (userId: string) => Promise<boolean>;
+  // Canonical artist portrait resolution dependencies (docs/specs/artist-portraits.md §7.1).
+  portraitStorage?: PortraitStorage | null;
+  portraitImages?: PortraitImagesBinding | null;
+  spotifyClientId?: string;
+  spotifyClientSecret?: string;
+  spotifyDailyBudget?: number;
+  portraitCacheResponses?: boolean;
+  onPortraitRequeue?: () => Promise<void>;
 }
 
 const MAX_ATTEMPTS = 3;
@@ -584,9 +595,11 @@ export function musicBrainzRetryAt(job: LookupJob, now: Date, retryAfterSeconds?
 async function runResolveArtists(deps: PipelineDeps, job: LookupJob, now: Date): Promise<void> {
   const pending = await deps.store.listUnresolvedArtists(ARTISTS_PER_RESOLVE_RUN);
   let done = 0;
+  let newlyResolvedMbids = 0;
   for (const artist of pending) {
     try {
       const resolved = await resolveArtist(deps.fetcher, artist);
+      let gotNewMbid = Boolean(resolved.mbid && resolved.mbid !== artist.mbid);
       try {
         await deps.store.upsertArtist(resolved);
       } catch (err) {
@@ -594,17 +607,34 @@ async function runResolveArtists(deps: PipelineDeps, job: LookupJob, now: Date):
         // Another artist already holds this MusicBrainz ID (often a spelling or alias of the same act).
         // Save it as checked, without the ID, so one clash never stops the rest of the list.
         await deps.store.upsertArtist({ ...resolved, mbid: undefined });
+        gotNewMbid = false;
         log(job, `MusicBrainz ID for "${artist.name}" already belongs to another artist; saved without it.`, now);
       }
+      if (gotNewMbid) newlyResolvedMbids++;
       done++;
     } catch (err) {
       if (!(err instanceof MusicBrainzUnavailableError)) throw err;
+      if (newlyResolvedMbids > 0) {
+        try {
+          await runReserved(() => enqueuePortraitResolution(deps.store, now));
+        } catch {
+          // Best-effort: portrait enqueue never fails artist resolution.
+        }
+      }
       // Artists already saved above stay saved. Park this job only; no other source is tried.
       throw new QuotaExhaustedError(
         musicBrainzRetryAt(job, now, err.retryAfterSeconds),
         `${err.message} Retrying later; ${done} artist ID(s) were saved this run.`,
         'job',
       );
+    }
+  }
+  if (newlyResolvedMbids > 0) {
+    try {
+      const portraitJob = await runReserved(() => enqueuePortraitResolution(deps.store, now));
+      log(job, `Enqueued portrait resolution (${portraitJob.id}) for ${newlyResolvedMbids} newly resolved artist(s).`, now);
+    } catch (err) {
+      log(job, `Portrait enqueue skipped: ${redactSecrets(err instanceof Error ? err.message : String(err))}`, now);
     }
   }
   const remaining = await deps.store.listUnresolvedArtists(1);
@@ -674,6 +704,19 @@ export async function runJob(
   try {
     if (job.kind === 'resolve_artists') {
       await runResolveArtists(deps, job, now);
+    } else if (job.kind === 'resolve_portraits') {
+      await runResolvePortraits(job, {
+        store: deps.store,
+        fetcher: deps.fetcher,
+        now: deps.now,
+        portraitStorage: deps.portraitStorage,
+        portraitImages: deps.portraitImages,
+        spotifyClientId: deps.spotifyClientId,
+        spotifyClientSecret: deps.spotifyClientSecret,
+        spotifyDailyBudget: deps.spotifyDailyBudget,
+        useResponseCache: deps.portraitCacheResponses,
+        persistJob: false,
+      });
     } else {
       while (job.stage !== 'done') {
         if (job.stage === 'collect') await stageCollect(deps, job, now);
@@ -709,6 +752,9 @@ export async function runJob(
   job.updatedAt = deps.now().toISOString();
   // The final save runs inside the budget's reserve, so a spent ordinary budget cannot lose the job's state.
   await runReserved(() => deps.store.updateJob(job));
+  if (job.kind === 'resolve_portraits' && job.status === 'queued' && !job.nextAttemptAt && deps.onPortraitRequeue) {
+    await deps.onPortraitRequeue();
+  }
   return job;
 }
 
