@@ -7,13 +7,22 @@ interface SpotlightPanelProps {
   onOpenEvent?: (id: string) => void;
 }
 
-const CARD_TITLE: Record<SpotlightCard['kind'], string> = {
-  comingUp: 'Coming up',
-};
+function cardTitle(card: SpotlightCard): string {
+  if (card.kind === 'comingUp') return 'Coming up';
+  if (card.kind === 'onThisDay') return 'On this day';
+  return card.data.kind === 'streak' ? 'Streak' : 'Since your last show';
+}
 
 function formatDay(d: string): string {
   if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
     return new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  return d;
+}
+
+function formatMonthYear(d: string): string {
+  if (/^\d{4}-\d{2}$/.test(d)) {
+    return new Date(`${d}-01T12:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'long', year: 'numeric' });
   }
   return d;
 }
@@ -41,6 +50,7 @@ export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEve
   const index = Math.min(picked, cards.length - 1);
   const card = cards[index];
   const showControls = cards.length > 1;
+  const gap = card.kind === 'streakOrGap' && card.data.kind === 'gap' ? card.data : null;
 
   const go = (next: number) => setPicked(((next % cards.length) + cards.length) % cards.length);
 
@@ -48,7 +58,7 @@ export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEve
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">
-          {CARD_TITLE[card.kind]}
+          {cardTitle(card)}
         </h3>
         {showControls && (
           <div className="flex items-center gap-1">
@@ -103,6 +113,66 @@ export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEve
             From events you planned. They never count in your totals until you went.
           </p>
         </>
+      )}
+
+      {card.kind === 'onThisDay' && (
+        <ul className="space-y-2">
+          {card.items.map((item) => {
+            const body = (
+              <>
+                <span className="block font-medium text-text">{item.eventName}</span>
+                <span className="block text-xs text-text-muted">
+                  {item.yearsAgo === 1 ? '1 year ago' : `${item.yearsAgo} years ago`}
+                  {item.venue ? ` · at ${item.venue}` : ''}
+                </span>
+                {item.acts.length > 0 && (
+                  <span className="block text-[11px] text-text-faint">{item.acts.join(', ')}</span>
+                )}
+              </>
+            );
+            return (
+              <li key={item.eventId} className="text-sm">
+                {onOpenEvent ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenEvent(item.eventId)}
+                    className="inline-flex min-h-11 w-full flex-col items-start text-left hover:text-accent sm:min-h-9"
+                  >
+                    {body}
+                  </button>
+                ) : (
+                  <p>{body}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {card.kind === 'streakOrGap' && card.data.kind === 'streak' && (
+        <div className="space-y-1">
+          <p className="font-display text-lg text-text">{`${card.data.months} months in a row with a show`}</p>
+          <p className="text-xs text-text-muted">Since {formatMonthYear(card.data.fromMonth)}.</p>
+        </div>
+      )}
+
+      {gap && (
+        <div className="space-y-1">
+          <p className="font-display text-lg text-text">
+            {gap.days === 0 ? 'Your last show was today' : `${gap.days} ${gap.days === 1 ? 'day' : 'days'} since your last show`}
+          </p>
+          {onOpenEvent ? (
+            <button
+              type="button"
+              onClick={() => onOpenEvent(gap.lastEventId)}
+              className="inline-flex min-h-11 items-center text-left text-xs text-text-muted hover:text-accent sm:min-h-9"
+            >
+              {`${gap.lastEventName}, ${formatDay(gap.lastDate)}`}
+            </button>
+          ) : (
+            <p className="text-xs text-text-muted">{`${gap.lastEventName}, ${formatDay(gap.lastDate)}`}</p>
+          )}
+        </div>
       )}
     </div>
   );
