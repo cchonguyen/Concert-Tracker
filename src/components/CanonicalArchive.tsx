@@ -31,6 +31,7 @@ import { EditionNameGaps } from './EditionNameGaps';
 import { VenueFillPanel } from './VenueFillPanel';
 import { SeriesCleanupPanel } from './SeriesCleanupPanel';
 import { TourImport } from './TourImport';
+import { SameArtistPanel } from './SameArtistPanel';
 import { ArtistCleanupPanel } from './ArtistCleanupPanel';
 import { MergeEditionModal } from './MergeEditionModal';
 import { usePlaceAutofill } from './PlaceFields';
@@ -341,6 +342,7 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
 
   return (
     <section className="space-y-3">
+      <SameArtistPanel onChanged={() => void loadList()} />
       <ArtistCleanupPanel onApplied={() => void loadList()} />
 
       {portraitHealth && (
