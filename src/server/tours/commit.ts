@@ -9,7 +9,7 @@ import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
 import { BudgetExhausted, currentBudget } from '../lineup/budget';
 import type { ImportKind, ParsedTour, TourRow } from './csv';
-import { artistKeyOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
+import { artistMatchesOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
 
 export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
@@ -74,8 +74,9 @@ export type CommitSummary = {
 function resolveArtist(typed: string, input: CommitInput, created: Map<string, string>): string {
   const answer = input.decisions.names?.[`artist|${normalizeName(typed)}`];
   if (answer?.mode === 'same') return answer.key;
-  const known = artistKeyOf(typed, input.catalog);
-  if (known) return known;
+  const matches = artistMatchesOf(typed, input.catalog);
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) throw new Error(`"${typed}" matches more than one artist (${matches.join(', ')}). Pick one in "Check these names".`);
   const key = normalizeName(typed);
   created.set(key, typed);
   return key;
