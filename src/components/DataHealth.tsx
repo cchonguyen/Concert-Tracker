@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { GitMerge, MapPin, Sparkles, Tag } from 'lucide-react';
-import { entitiesApi, eventsApi, LoggedEvent } from '../services/lineupApi';
+import { ArrowRight, GitMerge, MapPin, Sparkles, Tag } from 'lucide-react';
+import { entitiesApi, eventsApi, fetchPortraitHealth, LoggedEvent, type PortraitHealthCounts } from '../services/lineupApi';
 import type { Entity, HistoryEntry } from '../server/entities/types';
 import { entityLabel, KINDS, ManageData } from './ManageView';
 import { categoryGaps, linkedSuggestions, placeOfferVenues, rareLabels, recentAutoLinks, venuesWithoutPlace } from '../services/dataHealth';
@@ -24,6 +24,7 @@ interface DataHealthProps {
   counts: Map<string, LoggedEvent[]>; // events per record
   onOpen: (id: string) => void;
   onChanged: (entry: HistoryEntry, eventsToo?: boolean) => Promise<void>;
+  onOpenPortraitIssues?: (filter: 'failed' | 'missing') => void;
 }
 
 type VenuePlaces = Awaited<ReturnType<typeof entitiesApi.health>>['venuePlaces'];
@@ -32,9 +33,10 @@ const sectionTitle = 'text-xs font-bold uppercase tracking-wide text-text-muted'
 const chip =
   'inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full bg-neutral-soft px-2.5 py-1 text-xs text-text hover:bg-accent-tint disabled:opacity-40';
 
-export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, onOpen, onChanged }) => {
+export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, onOpen, onChanged, onOpenPortraitIssues }) => {
   const isOwner = useIsOwner();
   const [venues, setVenues] = useState<VenuePlaces | null>(null);
+  const [portraitHealth, setPortraitHealth] = useState<PortraitHealthCounts | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [merging, setMerging] = useState<{ from: Entity; into: Entity } | null>(null);
@@ -50,6 +52,19 @@ export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, on
   useEffect(() => {
     void load();
   }, [data]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let cancelled = false;
+    fetchPortraitHealth()
+      .then((h) => {
+        if (!cancelled) setPortraitHealth(h);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOwner]);
 
   const run = async (what: string, fn: () => Promise<HistoryEntry | null>, done?: (entry: HistoryEntry | null) => void) => {
     setBusy(what);
@@ -124,6 +139,31 @@ export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, on
       )}
 
       {isOwner && <SeriesHealth />}
+
+      {isOwner && portraitHealth && (portraitHealth.failed > 0 || portraitHealth.unfetched > 0 || portraitHealth.missing > 0) && (
+        <div className="space-y-2">
+          <h3 className={sectionTitle}>Artist portraits</h3>
+          <div className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
+            <p className="font-mono text-xs tabular-nums text-text-muted">
+              {portraitHealth.ready} ready · {portraitHealth.unfetched} unfetched · {portraitHealth.missing} missing ·{' '}
+              {portraitHealth.failed} failed · {portraitHealth.manual} manual · {portraitHealth.suppressed} suppressed
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {portraitHealth.failed > 0 && onOpenPortraitIssues && (
+                <button type="button" onClick={() => onOpenPortraitIssues('failed')} className={chip}>
+                  Review failed ({portraitHealth.failed}) <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+              {(portraitHealth.unfetched > 0 || portraitHealth.missing > 0) && onOpenPortraitIssues && (
+                <button type="button" onClick={() => onOpenPortraitIssues('missing')} className={chip}>
+                  Review missing ({portraitHealth.unfetched + portraitHealth.missing}){' '}
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <h3 className={sectionTitle}>Venues whose events disagree on the city</h3>

@@ -109,7 +109,16 @@ const serverOnce = settledOnce(async (env: Env): Promise<void> => {
         await env.LOOKUP_QUEUE?.send({ type: 'research', eventId, userId: actor?.userId, role: actor?.role });
       },
     };
-    const app = createApiApp(deps, runner, gate);
+    const app = createApiApp(deps, runner, gate, undefined, {
+      portraitStorage: deps.portraitStorage,
+      portraitImages: deps.portraitImages,
+      spotifyClientId: deps.spotifyClientId,
+      spotifyClientSecret: deps.spotifyClientSecret,
+      spotifyDailyBudget: deps.spotifyDailyBudget,
+      kickPortraits: async (jobId) => {
+        await env.LOOKUP_QUEUE?.send({ type: 'lookup', jobId });
+      },
+    });
     await new Promise<void>((resolve, reject) => {
       let started = false;
       const server = app.listen(PORT, () => {

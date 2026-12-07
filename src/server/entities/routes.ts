@@ -28,7 +28,7 @@ import {
   withAkas,
 } from './canonicalManage';
 import { MAX_CLEANUP_ROWS, type ArtistCleanupRow } from './artistCleanupCsv';
-import { CanonicalHistoryCursorError, CanonicalHistoryEntry, CanonicalStoreError, EditionOccurrenceConflictError, isVerifiedStatus } from '../lineup/store/types';
+import { CanonicalHistoryCursorError, CanonicalHistoryEntry, CanonicalStoreError, computePortraitHealthCounts, EditionOccurrenceConflictError, isVerifiedStatus } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { brandsRouter } from '../brands/routes';
 import {
@@ -41,7 +41,7 @@ import {
   parseEditionFacts,
 } from '../lineup/canonicalIngest';
 import { seriesSlugFor } from '../lineup/text';
-import type { Edition, SeriesKind, SeriesRecord, SourceType } from '../lineup/types';
+import type { ArtistPortrait, Edition, SeriesKind, SeriesRecord, SourceType } from '../lineup/types';
 import { addEditionAct, ownerVerifyEdition, writeEdition } from '../canon/editions';
 import { venueLocation } from '../canon/venueLocation';
 import { suggestVenueNames } from '../canon/venueSuggest';
@@ -911,19 +911,28 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     ownerOnly as any,
     manage(async (req) => {
       const key = String(req.params.key);
-      const [canonical, headers, artistRefs, ownerNames, communityCounts, aliases] = await Promise.all([
+      const getPortrait = async (): Promise<ArtistPortrait | null> => {
+        if (typeof store.getArtistPortrait !== 'function') return null;
+        try {
+          return await store.getArtistPortrait(key);
+        } catch {
+          return null;
+        }
+      };
+      const [canonical, headers, artistRefs, ownerNames, communityCounts, aliases, portrait] = await Promise.all([
         store.listArtists(),
         store.listEditionHeaders({ limit: 5000 }),
         store.listEditionArtistRefs(),
         store.listSeenArtistNames(),
         store.communityCounts(),
         store.getAliases(),
+        getPortrait(),
       ]);
       const verifiedIds = new Set(headers.filter((h) => isVerifiedStatus(h.status)).map((h) => h.id));
       const verifiedRefs = artistRefs.filter((r) => verifiedIds.has(r.editionId));
       const row = withAkas(unifyArtists({ canonical, ownerNames, artistRefs: verifiedRefs, communityCounts }), aliases).find((a) => a.key === key);
       if (!row) throw new ManageError('No such artist.', 404);
-      return { artist: row, appearances: appearancesFromRefs(headers, artistRefs, key) };
+      return { artist: row, appearances: appearancesFromRefs(headers, artistRefs, key), portrait };
     }),
   );
   // Catalog artists as records (GA3): rename, merge, AKAs. Each one writes a history entry, so Undo works.
@@ -984,14 +993,41 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     '/manage/canonical/artists',
     ownerOnly as any,
     manage(async () => {
-      const [canonical, artistRefs, ownerNames, communityCounts, aliases] = await Promise.all([
+      const listPortraits = async (): Promise<ArtistPortrait[]> => {
+        if (typeof store.listArtistPortraits !== 'function') return [];
+        try {
+          return await store.listArtistPortraits();
+        } catch {
+          return [];
+        }
+      };
+      const [canonical, artistRefs, ownerNames, communityCounts, aliases, portraits] = await Promise.all([
         store.listArtists(),
         store.listEditionArtistRefs({ verifiedOnly: true }),
         store.listSeenArtistNames(),
         store.communityCounts(),
         store.getAliases(),
+        listPortraits(),
       ]);
-      return { artists: withAkas(unifyArtists({ canonical, ownerNames, artistRefs, communityCounts }), aliases) };
+      const portraitByKey = new Map(portraits.map((p) => [p.artistKey, p]));
+      const artists = withAkas(unifyArtists({ canonical, ownerNames, artistRefs, communityCounts }), aliases).map((a) => {
+        const p = portraitByKey.get(a.key);
+        if (!p) return a;
+        return {
+          ...a,
+          portrait: {
+            portraitStatus: p.portraitStatus,
+            ...(p.portraitSource ? { portraitSource: p.portraitSource } : {}),
+            ...(p.portraitKey ? { portraitKey: p.portraitKey } : {}),
+            ...(p.portraitKey96 ? { portraitKey96: p.portraitKey96 } : {}),
+            portraitLocked: p.portraitLocked,
+            ...(p.portraitError ? { portraitError: p.portraitError } : {}),
+          },
+        };
+      });
+      const eligibleKeys = canonical.filter((a) => Boolean(a.mbid)).map((a) => a.key);
+      const portraitHealth = computePortraitHealthCounts(eligibleKeys, portraits);
+      return { artists, portraitHealth };
     }),
   );
   router.get(

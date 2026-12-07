@@ -1,15 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
+  backfillMissingPortraits,
   canonicalApi,
   CanonicalChangeRow,
   entitiesApi,
   FIELD_SOURCE_LABELS,
   inboxApi,
   lineupApi,
+  type ArtistPortrait,
+  type CanonicalArtistSummary,
   type LineupStatus,
   type LoggedEvent,
   LookupJob,
+  type PortraitHealthCounts,
   SOURCE_LABELS,
   UndoConflictError,
 } from '../services/lineupApi';
@@ -64,6 +68,58 @@ import { useKeptScroll } from './useKeptScroll';
 
 export type ArchiveSection = 'artists' | 'series' | 'brands' | 'genres' | 'editions' | 'lookups' | 'changes';
 export type EditionStatus = 'all' | 'verified' | 'provisional' | 'draft';
+export type PortraitFilter = 'all' | 'ready' | 'missing' | 'failed' | 'manual' | 'suppressed' | 'no_mbid';
+
+const PORTRAIT_FILTER_OPTIONS: Array<{ value: PortraitFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'ready', label: 'Ready' },
+  { value: 'missing', label: 'Missing' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'manual', label: 'Manual' },
+  { value: 'suppressed', label: 'Suppressed' },
+  { value: 'no_mbid', label: 'No MBID' },
+];
+
+const thumbHue = (key: string) => [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const thumbInitials = (name: string) =>
+  name
+    .replace(/^the\s+/i, '')
+    .split(/[\s&+]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0] ?? '')
+    .join('')
+    .toUpperCase() || '?';
+
+const ArtistThumb: React.FC<{ artistKey: string; name: string; portraitKey?: string }> = ({ artistKey, name, portraitKey }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [portraitKey]);
+  if (portraitKey && !failed) {
+    return (
+      <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full border border-line bg-surface-3">
+        <img
+          src={`/portraits/${portraitKey}`}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover object-[50%_20%]"
+          onError={() => setFailed(true)}
+        />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-[11px] font-semibold text-white/95"
+      style={{ backgroundColor: `hsl(${thumbHue(artistKey)} 45% 32%)` }}
+      aria-hidden="true"
+    >
+      {thumbInitials(name)}
+    </span>
+  );
+};
 
 // An edition's status in words. 'confirmed' is the legacy name for verified.
 export function editionStatusWords(status: string): string {
@@ -103,12 +159,14 @@ export const CanonicalArchive: React.FC<{
   query: string;
   status: EditionStatus;
   events: LoggedEvent[];
+  initialPortraitFilter?: PortraitFilter;
   onEventsChanged?: () => void;
 }> = ({
   section,
   query,
   status,
   events,
+  initialPortraitFilter,
   onEventsChanged,
 }) => {
   if (section === 'lookups') return <ArchiveLookups onEventsChanged={onEventsChanged} />;
@@ -117,24 +175,35 @@ export const CanonicalArchive: React.FC<{
   if (section === 'brands') return <ArchiveBrands query={query} />;
   if (section === 'genres') return <GenresPanel query={query} events={events} />;
   if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} />;
-  return <ArchiveArtists query={query} />;
+  return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} />;
 };
 
-const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
-  const [artists, setArtists] = useState<CanonicalArtistRecord[] | null>(null);
-  const [detail, setDetail] = useState<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[] } | null>(null);
-  const detailRef = useRef<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[] } | null>(null);
+const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: PortraitFilter }> = ({ query, initialPortraitFilter }) => {
+  const [artists, setArtists] = useState<CanonicalArtistSummary[] | null>(null);
+  const [portraitHealth, setPortraitHealth] = useState<PortraitHealthCounts | null>(null);
+  const [portraitFilter, setPortraitFilter] = useState<PortraitFilter>(initialPortraitFilter ?? 'all');
+  const [backfilling, setBackfilling] = useState(false);
+  const [backfillNotice, setBackfillNotice] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[]; portrait: ArtistPortrait | null } | null>(null);
+  const detailRef = useRef<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[]; portrait: ArtistPortrait | null } | null>(null);
   detailRef.current = detail;
   // The last saved change, with its Undo (the history entry's id).
   const [notice, setNotice] = useState<{ text: string; undo?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (initialPortraitFilter) setPortraitFilter(initialPortraitFilter);
+  }, [initialPortraitFilter]);
+
   const loadList = useCallback(
     () =>
       canonicalApi
         .artists()
-        .then((r) => setArtists(r.artists))
+        .then((r) => {
+          setArtists(r.artists);
+          setPortraitHealth(r.portraitHealth ?? null);
+        })
         .catch((err) => setError(messageOf(err))),
     [],
   );
@@ -146,11 +215,39 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
     setError(null);
     try {
       const r = await canonicalApi.artist(key);
-      setDetail({ artist: r.artist, appearances: r.appearances });
+      setDetail({ artist: r.artist, appearances: r.appearances, portrait: r.portrait ?? null });
     } catch (err) {
       setError(messageOf(err));
     }
   }, []);
+
+  const handleBackfillPortraits = async () => {
+    if (backfilling) return;
+    setBackfilling(true);
+    setError(null);
+    setBackfillNotice(null);
+    try {
+      const res = await backfillMissingPortraits();
+      setPortraitHealth(res.health);
+      setBackfillNotice(
+        res.queued
+          ? `Portrait backfill queued for ${res.eligibleCount} eligible ${res.eligibleCount === 1 ? 'artist' : 'artists'}.`
+          : `Portrait backfill is already active (${res.eligibleCount} eligible).`,
+      );
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBackfilling(false);
+    }
+  };
+
+  const handlePortraitUpdated = useCallback(
+    (artistKey: string, next: ArtistPortrait | null) => {
+      setDetail((prev) => (prev && prev.artist.key === artistKey ? { ...prev, portrait: next } : prev));
+      void loadList();
+    },
+    [loadList],
+  );
 
   const handleBackToArtists = useCallback(() => {
     if (typeof window !== 'undefined' && window.history.state?.fromManageList) {
@@ -223,12 +320,66 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
 
   useKeptScroll('archive:artists', !detail, artists !== null);
 
+  const noMbidCount = useMemo(() => (artists ?? []).filter((a) => !a.mbid).length, [artists]);
+
   const q = query.trim().toLowerCase();
-  const shown = (artists ?? []).filter((a) => !q || a.name.toLowerCase().includes(q) || a.key.includes(q) || a.akas.some((k) => k.includes(q)));
+  const matchesPortraitFilter = (a: CanonicalArtistSummary): boolean => {
+    if (portraitFilter === 'all') return true;
+    if (portraitFilter === 'ready') return a.portrait?.portraitStatus === 'ready';
+    if (portraitFilter === 'missing') return a.portrait?.portraitStatus === 'missing' || (Boolean(a.mbid) && !a.portrait);
+    if (portraitFilter === 'failed') return a.portrait?.portraitStatus === 'failed';
+    if (portraitFilter === 'manual') return a.portrait?.portraitSource === 'manual';
+    if (portraitFilter === 'suppressed') return a.portrait?.portraitStatus === 'suppressed';
+    if (portraitFilter === 'no_mbid') return !a.mbid;
+    return true;
+  };
+  const shown = (artists ?? []).filter(
+    (a) =>
+      matchesPortraitFilter(a) &&
+      (!q || a.name.toLowerCase().includes(q) || a.key.includes(q) || a.akas.some((k) => k.includes(q))),
+  );
 
   return (
-    <section className="space-y-2">
+    <section className="space-y-3">
       <ArtistCleanupPanel onApplied={() => void loadList()} />
+
+      {portraitHealth && (
+        <div className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-xs tabular-nums text-text-muted">
+              {portraitHealth.ready} ready · {portraitHealth.missing} missing · {portraitHealth.failed} failed ·{' '}
+              {portraitHealth.manual} manual · {portraitHealth.suppressed} suppressed · {noMbidCount} no MBID
+              {portraitHealth.unfetched > 0 ? ` · ${portraitHealth.unfetched} unfetched` : ''}
+            </p>
+            <Button
+              variant="secondary"
+              onClick={() => void handleBackfillPortraits()}
+              disabled={backfilling || portraitHealth.unfetched === 0}
+              title={
+                portraitHealth.unfetched === 0
+                  ? 'All eligible artists with a MusicBrainz ID have been processed'
+                  : 'Queue background portrait resolution for unfetched artists with a MusicBrainz ID'
+              }
+            >
+              {backfilling ? <Equalizer size="sm" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+              Backfill missing portraits
+            </Button>
+          </div>
+          {backfillNotice && (
+            <p role="status" className="text-xs text-text-muted">
+              {backfillNotice}
+            </p>
+          )}
+          <Segmented
+            compact
+            label="Portrait status filter"
+            options={PORTRAIT_FILTER_OPTIONS}
+            value={portraitFilter}
+            onChange={setPortraitFilter}
+          />
+        </div>
+      )}
+
       {noticeLine}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
       {detail && !shown.some((a) => a.key === detail.artist.key) && (
@@ -236,6 +387,8 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
           artist={detail.artist}
           appearances={detail.appearances}
           artists={artists ?? []}
+          portrait={detail.portrait}
+          onPortraitChanged={(next) => handlePortraitUpdated(detail.artist.key, next)}
           onBack={handleBackToArtists}
           onChanged={(entry, key) => void changed(entry, key)}
         />
@@ -247,12 +400,26 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
       ) : artists.length === 0 ? (
         <p className="text-sm text-text-muted">No artists yet.</p>
       ) : shown.length === 0 ? (
-        <p className="text-sm text-text-muted">No artist matches "{query}".</p>
+        <p className="text-sm text-text-muted">
+          {q ? `No artist matches "${query}".` : 'No artists match this portrait filter.'}
+        </p>
       ) : (
         <Ledger>
           {shown.map((a) => {
             const url = canonicalArtistUrl(a.key, { q: query || undefined });
             const isOpen = detail?.artist.key === a.key;
+            const thumbKey =
+              a.portrait?.portraitStatus === 'ready' ? (a.portrait.portraitKey96 ?? a.portrait.portraitKey) : undefined;
+            const portraitBadge =
+              a.portrait?.portraitStatus === 'suppressed'
+                ? { label: 'Suppressed', tone: 'neutral' as const }
+                : a.portrait?.portraitStatus === 'failed'
+                  ? { label: 'Failed', tone: 'warn' as const }
+                  : a.portrait?.portraitStatus === 'missing'
+                    ? { label: 'Missing', tone: 'neutral' as const }
+                    : a.portrait?.portraitStatus === 'ready' && a.portrait?.portraitSource === 'manual'
+                      ? { label: 'Manual', tone: 'accent' as const }
+                      : null;
             return (
               <React.Fragment key={a.key}>
                 <Ledger.Row edge="none" selected={isOpen} className="row-hover hover:border-l-4">
@@ -271,12 +438,14 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
                     }}
                     className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                   >
+                    <ArtistThumb artistKey={a.key} name={a.name} portraitKey={thumbKey} />
                     <span className="font-medium text-text">{a.name}</span>
                     {a.origins.map((o) => (
                       <Pill key={o} tone="neutral">{ORIGIN_LABEL[o]}</Pill>
                     ))}
+                    {portraitBadge && <Pill tone={portraitBadge.tone}>{portraitBadge.label}</Pill>}
                     <span className="text-[11px] text-text-faint">{a.mbid ? 'MusicBrainz' : 'No MusicBrainz id'}</span>
-                    {a.akas.length > 0 && <span className="basis-full text-xs text-text-faint">Also known as {a.akas.join(', ')}</span>}
+                    {a.akas.length > 0 && <span className="basis-full pl-9 text-xs text-text-faint">Also known as {a.akas.join(', ')}</span>}
                     <span className="ml-auto font-mono text-xs tabular-nums text-text-muted">
                       {a.editionsCount} billed {a.editionsCount === 1 ? 'edition' : 'editions'}
                       {a.communityCount === null ? '' : ` · ${a.communityCount} community`}
@@ -289,6 +458,8 @@ const ArchiveArtists: React.FC<{ query: string }> = ({ query }) => {
                       artist={detail.artist}
                       appearances={detail.appearances}
                       artists={artists ?? []}
+                      portrait={detail.portrait}
+                      onPortraitChanged={(next) => handlePortraitUpdated(detail.artist.key, next)}
                       onBack={handleBackToArtists}
                       onChanged={(entry, key) => void changed(entry, key)}
                     />
