@@ -178,6 +178,11 @@
 .postit:hover .postit-icon { animation: la-hop 0.55s var(--ease-pop); }
 .postit[data-tone='second'] { --postit-bg: var(--la-second-soft); }
 .postit[data-tone='accent'] { --postit-bg: var(--accent-200); }
+[data-view='manage'] .postit { transform: none; animation: none; }
+[data-view='manage'] .postit:hover { transform: none; }
+[data-view='manage'] .postit-tape { transform: none; }
+[data-view='manage'] .postit:hover .postit-tape { transform: none; }
+[data-view='manage'] .postit:hover .postit-icon { animation: none; }
 @keyframes la-hop {
   0%, 100% { transform: none; }
   40% { transform: translateY(-8px) scale(1.15); }
