@@ -1,7 +1,8 @@
 import type { LoggedEvent } from '../server/events/types';
-import { attendanceOf } from '../server/events/attendance';
+import { attendanceOf, wentTo } from '../server/events/attendance';
 import type { ArtistGenres } from '../server/events/genreTypes';
 import { genreKey } from '../server/events/genreVocabulary';
+import { milestoneCounts } from './milestones';
 
 // Pure browser-side maths for the Lately card's spotlight panel (docs/specs/spotlight-panel.md).
 // Never reads the system clock: `today` (YYYY-MM-DD) is always passed in.
@@ -36,7 +37,167 @@ export interface ComingUpEventLine {
   moreGenres: number;
 }
 
-export type SpotlightCard = { kind: 'comingUp'; items: ComingUpEventLine[] };
+export type SpotlightCard =
+  | { kind: 'comingUp'; items: ComingUpEventLine[] }
+  | { kind: 'onThisDay'; items: OnThisDayItem[] }
+  | { kind: 'streakOrGap'; data: StreakOrGap }
+  | { kind: 'mostSeen'; data: MostSeenThisYear }
+  | { kind: 'nextMilestone'; data: NextMilestone };
+
+export const ON_THIS_DAY_LIMIT = 3;
+export const STREAK_MIN_MONTHS = 3;
+
+export interface OnThisDayItem {
+  eventId: string;
+  eventName: string;
+  venue?: string;
+  date: string;
+  yearsAgo: number;
+  acts: string[];
+}
+
+export type StreakOrGap =
+  | { kind: 'streak'; months: number; fromMonth: string }
+  | { kind: 'gap'; days: number; lastEventId: string; lastEventName: string; lastDate: string };
+
+// Went events only. Same month-day rule as onThisDay in services/home.ts.
+export function onThisDayCard(events: LoggedEvent[], today: string): { items: OnThisDayItem[] } | null {
+  const todayYear = Number(today.slice(0, 4));
+  const monthDay = today.slice(5);
+  const matches = wentTo(events, today).filter(
+    (e): e is LoggedEvent & { startDate: string } =>
+      Boolean(e.startDate) && e.startDate!.slice(5) === monthDay && Number(e.startDate!.slice(0, 4)) < todayYear,
+  );
+  matches.sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const items: OnThisDayItem[] = matches.slice(0, ON_THIS_DAY_LIMIT).map((e) => ({
+    eventId: e.id,
+    eventName: e.name,
+    venue: e.venue || undefined,
+    date: e.startDate,
+    yearsAgo: todayYear - Number(e.startDate.slice(0, 4)),
+    acts: e.seen.map((s) => s.name),
+  }));
+  return items.length > 0 ? { items } : null;
+}
+
+const previousMonth = (key: string): string => {
+  const y = Number(key.slice(0, 4));
+  const m = Number(key.slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
+};
+
+// Streak of consecutive months with a show, ending this month or last month.
+// Otherwise a gap since the most recent dated went event.
+export function streakOrGap(events: LoggedEvent[], today: string): StreakOrGap | null {
+  const went = wentTo(events, today);
+
+  const shows = new Set<string>();
+  for (const e of went) {
+    if (e.startDate) shows.add(e.startDate.slice(0, 7));
+    else if (e.year && e.month) shows.add(`${e.year}-${pad(e.month)}`);
+  }
+
+  const current = today.slice(0, 7);
+  const end = shows.has(current) ? current : shows.has(previousMonth(current)) ? previousMonth(current) : null;
+  if (end) {
+    let months = 0;
+    let fromMonth = end;
+    for (let k = end; shows.has(k); k = previousMonth(k)) {
+      months += 1;
+      fromMonth = k;
+    }
+    if (months >= STREAK_MIN_MONTHS) return { kind: 'streak', months, fromMonth };
+  }
+
+  const dated = went
+    .filter((e): e is LoggedEvent & { startDate: string } => Boolean(e.startDate) && e.startDate! <= today)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const last = dated[0];
+  if (!last) return null;
+  const days = Math.round(
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.startDate}T00:00:00Z`)) / 86_400_000,
+  );
+  return { kind: 'gap', days, lastEventId: last.id, lastEventName: last.name, lastDate: last.startDate };
+}
+
+export interface MostSeenEntry {
+  key: string;
+  name: string;
+  count: number;
+}
+
+export interface MostSeenThisYear {
+  year: number;
+  top: MostSeenEntry;
+  runnerUp?: MostSeenEntry;
+}
+
+// Went events in the current calendar year only. Each act counts once per event.
+// Null unless the top act has 2+ shows. Runner-up only when it has 2+ shows.
+export function mostSeenThisYear(events: LoggedEvent[], today: string): MostSeenThisYear | null {
+  const year = Number(today.slice(0, 4));
+  const counts = new Map<string, MostSeenEntry>();
+  for (const e of wentTo(events, today)) {
+    const eventYear = e.startDate ? Number(e.startDate.slice(0, 4)) : e.year;
+    if (eventYear !== year) continue;
+    const seenInEvent = new Set<string>();
+    for (const s of e.seen) {
+      if (seenInEvent.has(s.key)) continue;
+      seenInEvent.add(s.key);
+      const existing = counts.get(s.key);
+      if (existing) existing.count += 1;
+      else counts.set(s.key, { key: s.key, name: s.name, count: 1 });
+    }
+  }
+  const ranked = [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const top = ranked[0];
+  if (!top || top.count < 2) return null;
+  const second = ranked[1];
+  return { year, top, runnerUp: second && second.count >= 2 ? second : undefined };
+}
+
+export type NextMilestoneKind = 'shows' | 'artists' | 'venues';
+
+export interface NextMilestone {
+  kind: NextMilestoneKind;
+  current: number;
+  target: number;
+  remaining: number;
+}
+
+const foldVenue = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+function nextMilestoneTarget(count: number): number {
+  if (count < 10) return 10;
+  if (count < 25) return 25;
+  if (count < 50) return 50;
+  return (Math.floor(count / 50) + 1) * 50;
+}
+
+// Next target on the ladder 10, 25, 50, then every 50, across shows, distinct artists, and venues.
+// Fewest remaining wins; ties break shows -> artists -> venues.
+export function nextMilestone(events: LoggedEvent[], today: string): NextMilestone | null {
+  const { shows, artists } = milestoneCounts(events, today);
+  const went = wentTo(events, today);
+  const venues = new Set(went.flatMap((e) => (e.venue ? [foldVenue(e.venue)] : []))).size;
+
+  const candidates: Array<{ kind: NextMilestoneKind; current: number }> = [
+    { kind: 'shows', current: shows },
+    { kind: 'artists', current: artists },
+    { kind: 'venues', current: venues },
+  ];
+
+  let best: NextMilestone | null = null;
+  for (const c of candidates) {
+    if (c.current <= 0) continue;
+    const target = nextMilestoneTarget(c.current);
+    const remaining = target - c.current;
+    if (!best || remaining < best.remaining) {
+      best = { kind: c.kind, current: c.current, target, remaining };
+    }
+  }
+  return best;
+}
 
 export function comingUpEvents(
   events: LoggedEvent[],
@@ -85,6 +246,14 @@ export function spotlightCards(input: {
   const cards: SpotlightCard[] = [];
   const comingUp = comingUpEvents(input.events, input.byArtist, input.today);
   if (comingUp.length > 0) cards.push({ kind: 'comingUp', items: comingUp });
+  const onThisDay = onThisDayCard(input.events, input.today);
+  if (onThisDay) cards.push({ kind: 'onThisDay', items: onThisDay.items });
+  const streak = streakOrGap(input.events, input.today);
+  if (streak) cards.push({ kind: 'streakOrGap', data: streak });
+  const mostSeen = mostSeenThisYear(input.events, input.today);
+  if (mostSeen) cards.push({ kind: 'mostSeen', data: mostSeen });
+  const milestone = nextMilestone(input.events, input.today);
+  if (milestone) cards.push({ kind: 'nextMilestone', data: milestone });
   return cards;
 }
 
