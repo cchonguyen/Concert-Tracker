@@ -19,7 +19,7 @@ export function Notice({ tone = 'info', children, className = '' }: { tone?: Not
       role={tone === 'warning' || tone === 'error' ? 'alert' : 'status'}
       className={`flex items-start gap-2.5 rounded-card border border-line bg-surface-2 px-3.5 py-2.5 text-sm text-text ${className}`}
     >
-      <span className={`mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] ${tileClass}`}>
+      <span className={`mt-px flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-control ${tileClass}`}>
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1 leading-relaxed">{children}</div>

@@ -445,7 +445,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
 
   if (!past.length) {
     return (
-      <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-text-muted">
+      <p className="rounded-card border border-dashed border-line p-6 text-center text-sm text-text-muted">
         Stats appear once you have logged an event you went to.
       </p>
     );
@@ -490,7 +490,7 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
                 <select
                   value={reviewYears.slice(0, 8).includes(year) ? '' : year}
                   onChange={(e) => e.target.value && setPickedYear(Number(e.target.value))}
-                  className="rounded-md border border-line bg-surface-2 px-1 text-xs text-text-muted"
+                  className="rounded-control border border-line bg-surface-2 px-1 text-xs text-text-muted"
                 >
                   <option value="">Earlier</option>
                   {reviewYears.slice(8).map((y) => (

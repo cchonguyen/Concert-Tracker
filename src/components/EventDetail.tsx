@@ -198,7 +198,7 @@ const NotesReadRow: React.FC<{
 };
 
 const input =
-  'w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none';
+  'w-full rounded-control border border-line bg-surface-2 px-3 py-2 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none';
 const sectionTitle = 'text-xs font-bold uppercase tracking-wide text-text-muted';
 // A card's own title: the poster heading of the landing look (docs/specs/landing-look.md).
 const cardTitle = 'poster-head text-2xl text-text';
@@ -524,7 +524,7 @@ const Field: React.FC<{
     flush();
   };
   return (
-    <div ref={boxRef} className={`-m-0.5 space-y-1 rounded-lg p-0.5 transition-shadow motion-reduce:transition-none ${flash ? 'save-flash ring-1 ring-good/60' : ''} ${className ?? ''}`}>
+    <div ref={boxRef} className={`-m-0.5 space-y-1 rounded-card p-0.5 transition-shadow motion-reduce:transition-none ${flash ? 'save-flash ring-1 ring-good/60' : ''} ${className ?? ''}`}>
       <label className="block space-y-1">
         <span className="flex items-center justify-between gap-2 text-[11px] font-semibold text-text-muted">
           <span className="inline-flex items-center gap-1">
@@ -686,7 +686,7 @@ const ChipInput: React.FC<{
   };
   const add = () => addNames(draft.split(',').map((s) => s.trim()).filter(Boolean));
   return (
-    <div className="rounded-lg border border-line bg-surface-2 p-1.5">
+    <div className="rounded-card border border-line bg-surface-2 p-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         {items.map((item, i) => (
           <span key={`${item}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-surface-3 py-1 pl-2.5 pr-1.5 text-sm text-text">
@@ -903,7 +903,7 @@ const WentCard: React.FC<{
     [memberPortraits, editionPortraits],
   );
   const seenKeys = new Set(event.seen.map((s) => s.key));
-  const box = 'space-y-2 rounded-xl border p-4 text-sm';
+  const box = 'space-y-2 rounded-card border p-4 text-sm';
 
   if (offered) {
     const toggle = (o: Offered) =>
@@ -1017,7 +1017,7 @@ const ConcertAdd: React.FC<{
             }}
             placeholder="Who played? Type a name"
             aria-label="Add an act to the lineup"
-            className="w-full rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+            className="w-full rounded-control border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
           />
         </div>
         <Button onClick={() => add(draft)} disabled={!draft.trim()}>
@@ -1109,7 +1109,7 @@ const SeenActs: React.FC<{
     return (
       <li
         key={slotId(acts)}
-        className={`flex items-stretch overflow-hidden rounded-lg border ${favourite ? 'border-rose-400/50 bg-rose-500/[0.06]' : 'border-line bg-sunken'}`}
+        className={`flex items-stretch overflow-hidden rounded-card border ${favourite ? 'border-rose-400/50 bg-rose-500/[0.06]' : 'border-line bg-sunken'}`}
       >
         <button
           type="button"
@@ -1199,7 +1199,7 @@ const SeenActs: React.FC<{
         onBlur={add}
         placeholder={seen.length ? 'Add another' : 'Type a name and press Enter'}
         aria-label="Add an act you saw"
-        className="w-full rounded-lg border border-dashed border-line-strong bg-transparent px-3 py-2 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+        className="w-full rounded-control border border-dashed border-line-strong bg-transparent px-3 py-2 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
       />
       {matches.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1" role="listbox" aria-label="Acts you've entered before">
@@ -1337,7 +1337,7 @@ const ActEditor: React.FC<{
           onBlur={(e) => patchAct({ set: e.target.value.trim() || null })}
           placeholder="e.g. Throwback Set, Sunrise Set, HOLO, Redux"
           aria-label="Set format or theme"
-          className="w-full rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+          className="w-full rounded-control border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
         />
       </section>
       <section className="space-y-2">
@@ -1384,7 +1384,7 @@ const ActEditor: React.FC<{
         <section className="space-y-1.5">
           <h4 className={sectionTitle}>Name they play under together</h4>
           <input
-            className="w-full rounded-lg border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+            className="w-full rounded-control border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
             placeholder="e.g. Subjohnics, Kx5, ISOKNOCK"
             value={act.alias ?? ''}
             onChange={(e) => {
@@ -1818,8 +1818,8 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
     const el = document.getElementById(GAP_SECTION[gap]);
     if (!el) return;
     el.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
-    el.classList.add('ring-2', 'ring-accent/70', 'rounded-xl');
-    window.setTimeout(() => el.classList.remove('ring-2', 'ring-accent/70', 'rounded-xl'), 1600);
+    el.classList.add('ring-2', 'ring-accent/70', 'rounded-card');
+    window.setTimeout(() => el.classList.remove('ring-2', 'ring-accent/70', 'rounded-card'), 1600);
     el.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true });
   };
   // The guided card asks the question for the gap the strip's Next went to, until that gap is filled.
@@ -1957,7 +1957,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
             />
           </div>
           {needsWeekendPrompt(event, edition) && !weekendPromptDismissed && edition?.weekends && (
-            <div className="space-y-2 rounded-lg border border-accent-tint-line bg-accent-tint p-2.5">
+            <div className="space-y-2 rounded-card border border-accent-tint-line bg-accent-tint p-2.5">
               <p className="text-sm font-medium text-text">Which weekend did you go?</p>
               <div className="flex flex-wrap items-center gap-2">
                 {edition.weekends.map((w) => (

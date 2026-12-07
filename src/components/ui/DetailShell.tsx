@@ -298,7 +298,7 @@ export function DetailShell({ title, rows, openId, closeDisabled = false, status
           initial={still ? false : { opacity: 0, scale: 0.985 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: still ? 0 : 0.18, ease: 'easeOut' }}
-          className="flex h-full w-full max-w-6xl overflow-hidden rounded-2xl border border-line-strong bg-page shadow-2xl"
+          className="flex h-full w-full max-w-6xl overflow-hidden rounded-card border border-line-strong bg-page shadow-2xl"
         >
           {body}
         </motion.div>

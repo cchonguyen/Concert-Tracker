@@ -117,7 +117,7 @@ export function TicketStylePicker({
               aria-label={`${STUB_STYLE_LABELS[s]} ticket style`}
               aria-pressed={value === s}
               data-stub={s}
-              className={`stub-swatch h-9 w-full rounded-md ring-offset-2 ring-offset-surface-1 ${
+              className={`stub-swatch h-9 w-full rounded-control ring-offset-2 ring-offset-surface-1 ${
                 value === s ? 'ring-2 ring-accent' : 'hover:ring-2 hover:ring-line-strong'
               }`}
             />
