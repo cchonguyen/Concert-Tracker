@@ -9,7 +9,7 @@ import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
 import { BudgetExhausted, currentBudget } from '../lineup/budget';
 import type { ImportKind, ParsedTour, TourRow } from './csv';
-import { artistMatchesOf, type DryRunResult, type SeriesTarget, type TourCatalog } from './dryRun';
+import { artistMatchesOf, type DryRunResult, type DryRunRow, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
 
 export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
@@ -69,6 +69,15 @@ export type CommitSummary = {
   skipped: CommitSkip[];
   counts: { links: number; artists: number; changes: number; editionsCreated: number; editionsEnriched: number };
 };
+
+// "Same event?": the owner's pick turns the row into a match on that edition; "new" keeps it as a new one.
+// With no answer the row keeps its candidates, and the pick check below skips it.
+export function resolveSameEvent(d: DryRunRow, pick: string | undefined): DryRunRow {
+  if (!d.sameEvent || !d.candidateEditionIds?.length || pick === undefined) return d;
+  if (pick === 'new') return { ...d, candidateEditionIds: undefined, candidates: undefined, sameEvent: undefined };
+  if (!d.candidateEditionIds.includes(pick)) return d;
+  return { ...d, outcome: d.sameEvent.matchOutcome, editionId: pick, candidateEditionIds: undefined, candidates: undefined, sameEvent: undefined };
+}
 
 // Typed name to artist key: the owner's check-list answer first, then exact or alias, else a new key.
 function resolveArtist(typed: string, input: CommitInput, created: Map<string, string>): string {
@@ -171,7 +180,8 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   const linkByLine = new Map<number, TourLinkRow>();
 
   // Pre-pass: every artist this chunk names gets its key and its row before any edition points at it.
-  for (const d of dry.rows) {
+  for (const raw of dry.rows) {
+    const d = resolveSameEvent(raw, input.decisions.picks?.[raw.line]);
     if (wanted && !wanted.has(d.line)) continue;
     const row = rowsByLine.get(d.line);
     if (!row || d.outcome === 'invalid_row') continue;

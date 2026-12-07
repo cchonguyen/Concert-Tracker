@@ -49,7 +49,18 @@ export type DryRunRow = {
   collapsedIntoLine?: number;
   weekend?: number;
   placeholderKey?: string;
+  // "Same event?" (docs/specs/artist-data-hygiene.md): an edition in another series covers these dates under a
+  // related name. The owner picks one of candidateEditionIds (the row then becomes matchOutcome) or "new".
+  sameEvent?: { matchOutcome: 'enrich_existing_edition' | 'link_existing_festival' };
 };
+
+// A festival's name without year, weekend and "festival" words: "Coachella 2027 Weekend 1" and "Coachella" both give "coachella".
+export function coreEventName(name: string): string {
+  return normalizeName(name)
+    .split(' ')
+    .filter((w) => w && !/^\d+$/.test(w) && !/^(?:weekend|wknd|w\d+|wk\d+|edition|festival|fest)$/.test(w))
+    .join(' ');
+}
 
 export type CandidateSummary = {
   id: string;
@@ -287,6 +298,21 @@ export async function dryRunTourImport(
       }
       const fileKey = `${row.eventName ? eventNorm : normalizeName(target.name)}|${row.date.slice(0, 4)}`;
       if (candidates.length === 0) {
+        const core = coreEventName(row.eventName || target.name);
+        const related = core === '' ? [] : covering.filter((e) => coreEventName(e.name) === core || coreEventName(e.seriesName ?? '') === core);
+        if (related.length > 0 && !fileEdition.has(fileKey)) {
+          fileEdition.set(fileKey, { line: row.line });
+          rows.push({
+            line: row.line,
+            outcome: 'create_edition_and_link',
+            weekend: row.weekend,
+            candidateEditionIds: related.map((e) => e.id),
+            sameEvent: { matchOutcome: 'enrich_existing_edition' },
+            reason: 'An edition in another series is on these dates. Same event, or a new edition?',
+          });
+          counts.create_edition_and_link++;
+          continue;
+        }
         const first = fileEdition.get(fileKey);
         if (first !== undefined) {
           rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', editionId: first.editionId, collapsedIntoLine: first.line, weekend: row.weekend, reason: 'Same edition as an earlier row in this file.' });
@@ -351,6 +377,23 @@ export async function dryRunTourImport(
       });
       if (candidates.length === 0) {
         const key = `${eventNorm}|${row.date}|${row.endDate ?? ''}`;
+        const core = coreEventName(eventName);
+        const related = core === '' ? [] : catalog.editions.filter((e) =>
+          e.status !== 'draft' && isFestival(e) && rowCoversEdition(e, row) &&
+          (coreEventName(e.name) === core || coreEventName(e.seriesName ?? '') === core));
+        if (related.length > 0 && !placeholderFirst.has(key)) {
+          placeholderFirst.set(key, row.line);
+          rows.push({
+            line: row.line,
+            outcome: 'create_festival_placeholder',
+            placeholderKey: key,
+            candidateEditionIds: related.map((e) => e.id),
+            sameEvent: { matchOutcome: 'link_existing_festival' },
+            reason: 'A festival edition is on these dates under a related name. Same event, or keep it separate?',
+          });
+          counts.create_festival_placeholder++;
+          continue;
+        }
         const first = placeholderFirst.get(key);
         if (first !== undefined) {
           rows.push({ line: row.line, outcome: 'collapse_festival_duplicate', collapsedIntoLine: first, placeholderKey: key, reason: 'Same festival night as an earlier row in this file.' });
