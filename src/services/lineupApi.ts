@@ -3,6 +3,7 @@ import type { CleanupResult } from '../server/entities/seriesCleanup';
 import type { SeriesHealthIssue } from '../server/entities/seriesHealth';
 import type { VenueFillPlan, VenueFillResult } from '../server/canon/venueFill';
 import type { ArtistCleanupReport, ArtistCleanupRow } from '../server/entities/artistCleanupCsv';
+import type { SameArtistKind, SameArtistRow } from '../server/entities/sameArtist';
 import type {
   ArtistPortrait,
   Edition,
@@ -981,6 +982,13 @@ export const canonicalApi = {
     request<ArtistCleanupReport>('/api/manage/canonical/artist-cleanup/preview', post({ rows })),
   artistCleanupApply: (rows: ArtistCleanupRow[]) =>
     request<ArtistCleanupReport>('/api/manage/canonical/artist-cleanup/apply', post({ rows })),
+  // "Same artist?" list (owner only): pairs that may be one act, and the owner's answers.
+  sameArtistChecks: () => request<{ checks: SameArtistRow[] }>('/api/manage/canonical/same-artist'),
+  sameArtistMerge: (from: string, into: string) =>
+    request<{ report: ArtistCleanupReport }>('/api/manage/canonical/same-artist/merge', post({ from, into })),
+  sameArtistSplit: (key: string) => request<{ report: ArtistCleanupReport }>('/api/manage/canonical/same-artist/split', post({ key })),
+  sameArtistDifferent: (kind: SameArtistKind, keys: string[]) =>
+    request<{ saved: number }>('/api/manage/canonical/same-artist/different', post({ kind, keys })),
   // The approved series cleanup (owner only): preview or run steps[from, from + count).
   seriesCleanupPreview: (from: number, count: number) =>
     request<{ total: number; results: CleanupResult[] }>(`/api/manage/canonical/series-cleanup?${new URLSearchParams({ from: String(from), count: String(count) }).toString()}`),
