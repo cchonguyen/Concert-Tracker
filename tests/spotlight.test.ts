@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import type { LoggedEvent } from '../src/server/events/types.ts';
 import type { ArtistGenres } from '../src/server/events/genreTypes.ts';
 import { genresByArtist } from '../src/services/genres.ts';
-import { comingUpEvents, spotlightCards, startIndex } from '../src/services/spotlight.ts';
+import {
+  comingUpEvents,
+  onThisDayCard,
+  spotlightCards,
+  startIndex,
+  STREAK_MIN_MONTHS,
+  streakOrGap,
+} from '../src/services/spotlight.ts';
 
 const TODAY = '2026-12-07';
 
@@ -110,10 +117,11 @@ test('comingUpEvents sorts soonest first and respects limit', () => {
   assert.deepEqual(comingUpEvents(events, byArtist, TODAY, 2).map((x) => x.eventId), ['a', 'b']);
 });
 
-test('spotlightCards returns no cards when nothing is planned', () => {
+test('spotlightCards has no comingUp card when nothing is planned', () => {
   const byArtist = genresByArtist([]);
   const events = [ev('went', '2026-10-01', ['A'])];
-  assert.deepEqual(spotlightCards({ events, byArtist, today: TODAY }), []);
+  const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
+  assert.deepEqual(kinds, ['streakOrGap']);
 });
 
 test('spotlightCards returns a comingUp card only when there are upcoming items', () => {
@@ -131,4 +139,103 @@ test('startIndex stays in bounds and is 0 for counts of 0 or 1', () => {
   assert.equal(startIndex(3, () => 0.99), 2);
   assert.equal(startIndex(3, () => 0), 0);
   assert.equal(startIndex(3, () => 0.5), 1);
+});
+
+test('onThisDayCard matches went events on today month-day from earlier years', () => {
+  const events = [
+    ev('y1', '2025-12-07', ['Band A'], { venue: 'Hall', attendance: undefined }),
+    ev('same-year', '2026-12-07', ['Band B']),
+    ev('other-day', '2025-12-08', ['Band C']),
+    ev('planned-past', '2025-12-07', ['Band D'], { attendance: 'planned' }),
+    ev('future', '2027-12-07', ['Band E'], { attendance: 'planned' }),
+  ];
+  const card = onThisDayCard(events, TODAY);
+  assert.deepEqual(card, {
+    items: [
+      {
+        eventId: 'y1',
+        eventName: 'Event y1',
+        venue: 'Hall',
+        date: '2025-12-07',
+        yearsAgo: 1,
+        acts: ['Band A'],
+      },
+    ],
+  });
+});
+
+test('onThisDayCard lists newest first and caps at 3', () => {
+  const events = [
+    ev('a', '2021-12-07', ['A']),
+    ev('b', '2024-12-07', ['B']),
+    ev('c', '2022-12-07', ['C']),
+    ev('d', '2023-12-07', ['D']),
+  ];
+  const card = onThisDayCard(events, TODAY);
+  assert.deepEqual(card?.items.map((x) => x.eventId), ['b', 'd', 'c']);
+  assert.deepEqual(card?.items.map((x) => x.yearsAgo), [2, 3, 4]);
+});
+
+test('onThisDayCard returns null when nothing matches', () => {
+  const events = [ev('a', '2025-06-01', ['A']), ev('b', undefined, ['B'], { year: 2025 })];
+  assert.equal(onThisDayCard(events, TODAY), null);
+});
+
+test('streakOrGap finds a run of 3 months ending this month', () => {
+  const events = [
+    ev('o', '2026-10-03', ['A']),
+    ev('n', '2026-11-05', ['B']),
+    ev('d', '2026-12-02', ['C']),
+  ];
+  assert.deepEqual(streakOrGap(events, TODAY), { kind: 'streak', months: 3, fromMonth: '2026-10' });
+});
+
+test('streakOrGap keeps a run ending last month when this month has no show', () => {
+  const events = [
+    ev('s', '2026-09-10', ['A']),
+    ev('o', '2026-10-03', ['B']),
+    ev('n', '2026-11-05', ['C']),
+  ];
+  assert.equal(STREAK_MIN_MONTHS, 3);
+  assert.deepEqual(streakOrGap(events, TODAY), { kind: 'streak', months: 3, fromMonth: '2026-09' });
+});
+
+test('streakOrGap counts month-only events for their month', () => {
+  const events = [
+    ev('o', undefined, ['A'], { year: 2026, month: 10 }),
+    ev('n', '2026-11-05', ['B']),
+    ev('d', '2026-12-02', ['C']),
+  ];
+  assert.deepEqual(streakOrGap(events, TODAY), { kind: 'streak', months: 3, fromMonth: '2026-10' });
+});
+
+test('streakOrGap falls back to a gap for a 2-month run', () => {
+  const events = [
+    ev('n', '2026-11-05', ['B']),
+    ev('d', '2026-12-02', ['C']),
+  ];
+  assert.deepEqual(streakOrGap(events, TODAY), {
+    kind: 'gap',
+    days: 5,
+    lastEventId: 'd',
+    lastEventName: 'Event d',
+    lastDate: '2026-12-02',
+  });
+});
+
+test('streakOrGap returns null when no went event has a full date', () => {
+  const events = [ev('m', undefined, ['A'], { year: 2026, month: 3 })];
+  assert.equal(streakOrGap(events, TODAY), null);
+  assert.equal(streakOrGap([], TODAY), null);
+});
+
+test('spotlightCards orders comingUp, onThisDay, then streakOrGap', () => {
+  const byArtist = genresByArtist([]);
+  const events = [
+    ev('u1', '2026-12-20', ['A'], { attendance: 'planned' }),
+    ev('y1', '2025-12-07', ['B']),
+    ev('d', '2026-12-02', ['C']),
+  ];
+  const kinds = spotlightCards({ events, byArtist, today: TODAY }).map((c) => c.kind);
+  assert.deepEqual(kinds, ['comingUp', 'onThisDay', 'streakOrGap']);
 });

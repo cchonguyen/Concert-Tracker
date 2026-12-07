@@ -45,15 +45,16 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
   const quiet = allQuiet[0] ?? null;
   const cards = useMemo(() => spotlightCards({ events, byArtist, today }), [events, byArtist, today]);
 
-  if (byArtist.size === 0) return null;
-
+  const hasLeft = byArtist.size > 0;
   const hasRight = Boolean(quiet) || cards.length > 0;
+  if (!hasLeft && !hasRight) return null;
   const top = risingRes.items[0];
   const maxBar = Math.max(1, ...risingRes.items.flatMap((i) => [i.beforeSets, i.recentSets]));
 
   return (
     <section className="space-y-4 rounded-card border border-line bg-surface-1 p-4 sm:p-5">
-      <div className={`grid gap-6 ${hasRight ? 'sm:grid-cols-2' : ''}`}>
+      <div className={`grid gap-6 ${hasLeft && hasRight ? 'sm:grid-cols-2' : ''}`}>
+        {hasLeft && (
         <div className="space-y-3">
           <h2 className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">Lately</h2>
 
@@ -131,9 +132,10 @@ export const LatelyCard: React.FC<LatelyCardProps> = ({
             A genre shows here only with at least 5 sets across 3 events in the last 12 months.
           </p>
         </div>
+        )}
 
         {hasRight && (
-          <div className="space-y-4 sm:border-l sm:border-line sm:pl-6">
+          <div className={`space-y-4 ${hasLeft ? 'sm:border-l sm:border-line sm:pl-6' : ''}`}>
             {quiet && (
               <div className="space-y-1.5">
                 <h3 className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">Gone quiet</h3>

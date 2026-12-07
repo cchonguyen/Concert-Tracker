@@ -1,5 +1,5 @@
 import type { LoggedEvent } from '../server/events/types';
-import { attendanceOf } from '../server/events/attendance';
+import { attendanceOf, wentTo } from '../server/events/attendance';
 import type { ArtistGenres } from '../server/events/genreTypes';
 import { genreKey } from '../server/events/genreVocabulary';
 
@@ -36,7 +36,86 @@ export interface ComingUpEventLine {
   moreGenres: number;
 }
 
-export type SpotlightCard = { kind: 'comingUp'; items: ComingUpEventLine[] };
+export type SpotlightCard =
+  | { kind: 'comingUp'; items: ComingUpEventLine[] }
+  | { kind: 'onThisDay'; items: OnThisDayItem[] }
+  | { kind: 'streakOrGap'; data: StreakOrGap };
+
+export const ON_THIS_DAY_LIMIT = 3;
+export const STREAK_MIN_MONTHS = 3;
+
+export interface OnThisDayItem {
+  eventId: string;
+  eventName: string;
+  venue?: string;
+  date: string;
+  yearsAgo: number;
+  acts: string[];
+}
+
+export type StreakOrGap =
+  | { kind: 'streak'; months: number; fromMonth: string }
+  | { kind: 'gap'; days: number; lastEventId: string; lastEventName: string; lastDate: string };
+
+// Went events only. Same month-day rule as onThisDay in services/home.ts.
+export function onThisDayCard(events: LoggedEvent[], today: string): { items: OnThisDayItem[] } | null {
+  const todayYear = Number(today.slice(0, 4));
+  const monthDay = today.slice(5);
+  const matches = wentTo(events, today).filter(
+    (e): e is LoggedEvent & { startDate: string } =>
+      Boolean(e.startDate) && e.startDate!.slice(5) === monthDay && Number(e.startDate!.slice(0, 4)) < todayYear,
+  );
+  matches.sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const items: OnThisDayItem[] = matches.slice(0, ON_THIS_DAY_LIMIT).map((e) => ({
+    eventId: e.id,
+    eventName: e.name,
+    venue: e.venue || undefined,
+    date: e.startDate,
+    yearsAgo: todayYear - Number(e.startDate.slice(0, 4)),
+    acts: e.seen.map((s) => s.name),
+  }));
+  return items.length > 0 ? { items } : null;
+}
+
+const previousMonth = (key: string): string => {
+  const y = Number(key.slice(0, 4));
+  const m = Number(key.slice(5, 7));
+  return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
+};
+
+// Streak of consecutive months with a show, ending this month or last month.
+// Otherwise a gap since the most recent dated went event.
+export function streakOrGap(events: LoggedEvent[], today: string): StreakOrGap | null {
+  const went = wentTo(events, today);
+
+  const shows = new Set<string>();
+  for (const e of went) {
+    if (e.startDate) shows.add(e.startDate.slice(0, 7));
+    else if (e.year && e.month) shows.add(`${e.year}-${pad(e.month)}`);
+  }
+
+  const current = today.slice(0, 7);
+  const end = shows.has(current) ? current : shows.has(previousMonth(current)) ? previousMonth(current) : null;
+  if (end) {
+    let months = 0;
+    let fromMonth = end;
+    for (let k = end; shows.has(k); k = previousMonth(k)) {
+      months += 1;
+      fromMonth = k;
+    }
+    if (months >= STREAK_MIN_MONTHS) return { kind: 'streak', months, fromMonth };
+  }
+
+  const dated = went
+    .filter((e): e is LoggedEvent & { startDate: string } => Boolean(e.startDate) && e.startDate! <= today)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const last = dated[0];
+  if (!last) return null;
+  const days = Math.round(
+    (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last.startDate}T00:00:00Z`)) / 86_400_000,
+  );
+  return { kind: 'gap', days, lastEventId: last.id, lastEventName: last.name, lastDate: last.startDate };
+}
 
 export function comingUpEvents(
   events: LoggedEvent[],
@@ -85,6 +164,10 @@ export function spotlightCards(input: {
   const cards: SpotlightCard[] = [];
   const comingUp = comingUpEvents(input.events, input.byArtist, input.today);
   if (comingUp.length > 0) cards.push({ kind: 'comingUp', items: comingUp });
+  const onThisDay = onThisDayCard(input.events, input.today);
+  if (onThisDay) cards.push({ kind: 'onThisDay', items: onThisDay.items });
+  const streak = streakOrGap(input.events, input.today);
+  if (streak) cards.push({ kind: 'streakOrGap', data: streak });
   return cards;
 }
 
