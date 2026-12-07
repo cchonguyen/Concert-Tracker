@@ -207,3 +207,17 @@ test('migration 0070 uses grouped norm_key in solo_dups and grants merge_edition
   assert.match(sql, /lower\(trim\(p2\.artist_key\)\) = dg\.norm_key/);
   assert.match(sql, /grant execute on function public\.merge_editions\(text, text, text, text\) to service_role/);
 });
+
+test('migration 0072 re-keys folded letters, guards artist keys and ties performances to artists', () => {
+  const sql = readFileSync('supabase/migrations/0072_artist_key_guard.sql', 'utf8');
+  assert.match(sql, /canonical_artist_cleanup\(v_rows, false, 'system:artist-key-guard'/);
+  assert.match(sql, /'status', 'rename'/);
+  assert.match(sql, /v_report->'failedResolutions'/);
+  assert.match(sql, /create trigger canonical_artists_key_guard\s+before insert or update of key on public\.canonical_artists/);
+  assert.match(sql, /foreign key \(artist_key\) references public\.canonical_artists\(key\)\s+on update cascade\s+deferrable initially deferred/);
+  // The guard refuses exactly the letters normalizeName folds, so both stay in step.
+  for (const c of ['ł', 'ø', 'æ', 'œ', 'ß', 'đ', 'ð', 'þ', 'ı', 'ħ', 'ŧ']) {
+    assert.ok(sql.includes(`[łøæœßđðþıħŧ]`), 'guard letter class present');
+    assert.notEqual(normalizeName(`a${c}b`), `a${c}b`, `normalizeName folds ${c}`);
+  }
+});
