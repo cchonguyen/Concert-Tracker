@@ -264,6 +264,9 @@ test('goneQuiet enforces 5-set minimum and exact 18-month cutoff, and handles mo
   assert.ok(qMonth);
   assert.equal(qMonth.lastDate, '2025-05');
   assert.equal(qMonth.lastSortDate, '2025-05-01');
+  // Upcoming planned events never reset goneQuiet
+  const withUpcoming = [...monthOnlyEvents, ev('u1', '2026-12-20', ['Halcyon Drift'], { attendance: 'planned' })];
+  assert.equal(goneQuiet(withUpcoming, byArtist, undefined, TODAY)?.lastDate, '2025-05');
 });
 
 test('genreFirsts orders oldest first, handles month-only dates and ties, and newThisYear picks current year', () => {
