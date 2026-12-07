@@ -9,9 +9,11 @@ These sit behind the visual rules. They are defaults, ranked: when two conflict,
 5. **Flag, don't block.** Duplicates and incomplete captures get a warning and a choice.
 6. **Fewest steps in, structure out.** One line, one paste or one click captures. New fields go on the detail view.
 7. **Reversible by default.** Act at once and offer Undo. Ask first only when it cannot be undone.
-8. **Calm by default.** Neutral surfaces carry almost everything. Colour is reserved for meaning.
+8. **Solid, not outlined.** Dark neutrals and solid colour blocks carry the screen. Colour lives in fills and icons; neon outlines are a spotlight, two per page at most.
 9. **Meaning survives any theme.** State never depends on the accent, on light or dark, or on colour alone.
 10. **Delight from small, reliable moments.** No extra screens, no demo data.
+11. **Every input answers back.** Hover, press, confirm, deny, load and arrive each get quick motion (150 to 200 ms, a small settle), and all of it stops under reduced motion.
+12. **Anchor with pictures.** Rows and cards lead with a photo, logo, icon tile or generated tile.
 
 Three more fit apps that mix sourced facts with a personal log. Adopt them by name.
 
