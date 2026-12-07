@@ -4,6 +4,7 @@ import type { CanonicalVenue, EditionChange, EditionInference, InferenceStatus, 
 import { ArtistIdTakenError, assertNoPersonalFields, ExternalIdConflictError, venueIdFor } from './types';
 import {
   ArtistIdentity,
+  ArtistPortrait,
   BlocklistEntry,
   Correction,
   Edition,
@@ -13,6 +14,7 @@ import {
   ExtractionExample,
   LookupJob,
   PerformerClaim,
+  PortraitHealthCounts,
   QuotaUsage,
   SeriesKind,
   SeriesRecord,
@@ -33,6 +35,7 @@ import { ArtistOrbitError, type ArtistOrbit, type ArtistOrbitChange, type Artist
 import { brandKey } from '../../brands/plan';
 import { findOrCreateBrandId } from '../../brands/store';
 import {
+  artistNeedsPortrait,
   ArtistPerformanceRow,
   CanonicalApplyResult,
   CanonicalHistoryEntry,
@@ -40,6 +43,7 @@ import {
   CanonicalHistoryPageOptions,
   CanonicalStoreError,
   CanonicalUndoResult,
+  computePortraitHealthCounts,
   decodeCanonicalHistoryCursor,
   encodeCanonicalHistoryCursor,
   isCanonicalOperation,
@@ -1422,9 +1426,19 @@ export class SupabaseLineupStore implements LineupStore {
     return [...new Set((rows ?? []).map((r: any) => r.user_id).filter((id: unknown): id is string => typeof id === 'string' && id.length > 0))];
   }
 
+  private rowToArtist(r: any): ArtistIdentity {
+    return {
+      key: r.key,
+      name: r.name,
+      mbid: r.mbid ?? undefined,
+      resolvedAt: r.resolved_at ?? undefined,
+      ...(r.alter_ego_of ? { alterEgoOf: r.alter_ego_of } : {}),
+    };
+  }
+
   async getArtist(key: string) {
     const r = this.check(await this.db.from('canonical_artists').select('*').eq('key', key).maybeSingle(), 'getArtist');
-    return r ? { key: r.key, name: r.name, mbid: r.mbid ?? undefined, resolvedAt: r.resolved_at ?? undefined } : null;
+    return r ? this.rowToArtist(r) : null;
   }
 
   async getArtists(keys: string[]) {
@@ -1435,7 +1449,7 @@ export class SupabaseLineupStore implements LineupStore {
         await this.db.from('canonical_artists').select('*').in('key', keys.slice(i, i + 200)),
         'getArtists',
       );
-      for (const r of (rows ?? []) as any[]) out.push({ key: r.key, name: r.name, mbid: r.mbid ?? undefined, resolvedAt: r.resolved_at ?? undefined });
+      for (const r of (rows ?? []) as any[]) out.push(this.rowToArtist(r));
     }
     return out;
   }
@@ -1450,9 +1464,14 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async upsertArtist(a: ArtistIdentity) {
-    const res = await this.db
-      .from('canonical_artists')
-      .upsert({ key: a.key, name: a.name, mbid: a.mbid ?? null, resolved_at: a.resolvedAt ?? null });
+    const row: Record<string, unknown> = {
+      key: a.key,
+      name: a.name,
+      mbid: a.mbid ?? null,
+      resolved_at: a.resolvedAt ?? null,
+      ...(a.alterEgoOf !== undefined ? { alter_ego_of: a.alterEgoOf || null } : {}),
+    };
+    const res = await this.db.from('canonical_artists').upsert(row);
     const err = res.error as { code?: string; message: string } | null;
     if (err && a.mbid && err.code === '23505' && /mbid/.test(err.message)) throw new ArtistIdTakenError(a.key, a.mbid);
     this.check(res, 'upsertArtist');
@@ -1473,7 +1492,7 @@ export class SupabaseLineupStore implements LineupStore {
         await this.db.from('canonical_artists').select('*').order('key').range(from, from + 999),
         'listArtists',
       );
-      for (const r of (rows ?? []) as any[]) out.push({ key: r.key, name: r.name, mbid: r.mbid ?? undefined, resolvedAt: r.resolved_at ?? undefined });
+      for (const r of (rows ?? []) as any[]) out.push(this.rowToArtist(r));
       if (!rows || rows.length < 1000) break;
     }
     return out;
@@ -1481,6 +1500,196 @@ export class SupabaseLineupStore implements LineupStore {
 
   async deleteArtists(keys: string[]) {
     if (keys.length) this.check(await this.db.from('canonical_artists').delete().in('key', keys), 'deleteArtists');
+  }
+
+  // Canonical artist portraits (migration 0071, docs/specs/artist-portraits.md).
+  private ownerPortraits(): void {
+    if (this.scope && this.scope.role !== 'owner') throw new CanonicalStoreError('forbidden', 'Only the owner can do this.');
+  }
+
+  private rowToArtistPortrait(r: any): ArtistPortrait {
+    return {
+      artistKey: r.artist_key,
+      ...(r.mbid != null ? { mbid: r.mbid } : {}),
+      portraitStatus: r.portrait_status,
+      ...(r.portrait_key != null ? { portraitKey: r.portrait_key } : {}),
+      ...(r.portrait_key_96 != null ? { portraitKey96: r.portrait_key_96 } : {}),
+      ...(r.portrait_source != null ? { portraitSource: r.portrait_source } : {}),
+      ...(r.spotify_id != null ? { spotifyId: r.spotify_id } : {}),
+      portraitLocked: Boolean(r.portrait_locked),
+      ...(r.portrait_fetched_at != null ? { portraitFetchedAt: r.portrait_fetched_at } : {}),
+      ...(r.portrait_error != null ? { portraitError: r.portrait_error } : {}),
+      ...(r.source_url != null ? { sourceUrl: r.source_url } : {}),
+      ...(r.width != null ? { width: Number(r.width) } : {}),
+      ...(r.height != null ? { height: Number(r.height) } : {}),
+      ...(r.mime != null ? { mime: r.mime } : {}),
+      ...(r.retry_after != null ? { retryAfter: r.retry_after } : {}),
+      updatedAt: r.updated_at,
+    };
+  }
+
+  private artistPortraitToRow(p: ArtistPortrait) {
+    return {
+      artist_key: p.artistKey,
+      mbid: p.mbid ?? null,
+      portrait_status: p.portraitStatus,
+      portrait_key: p.portraitKey ?? null,
+      portrait_key_96: p.portraitKey96 ?? null,
+      portrait_source: p.portraitSource ?? null,
+      spotify_id: p.spotifyId ?? null,
+      portrait_locked: Boolean(p.portraitLocked),
+      portrait_fetched_at: p.portraitFetchedAt ?? null,
+      portrait_error: p.portraitError ?? null,
+      source_url: p.sourceUrl ?? null,
+      width: p.width ?? null,
+      height: p.height ?? null,
+      mime: p.mime ?? null,
+      retry_after: p.retryAfter ?? null,
+      updated_at: p.updatedAt,
+    };
+  }
+
+  async getArtistPortrait(artistKey: string): Promise<ArtistPortrait | null> {
+    const r = this.check(
+      await this.db.from('canonical_artist_portraits').select('*').eq('artist_key', artistKey).maybeSingle(),
+      'getArtistPortrait',
+    );
+    return r ? this.rowToArtistPortrait(r) : null;
+  }
+
+  async getArtistPortraits(artistKeys: string[]): Promise<ArtistPortrait[]> {
+    const unique = [...new Set(artistKeys)];
+    const out: ArtistPortrait[] = [];
+    for (let i = 0; i < unique.length; i += 200) {
+      const rows = this.check(
+        await this.db.from('canonical_artist_portraits').select('*').in('artist_key', unique.slice(i, i + 200)),
+        'getArtistPortraits',
+      );
+      for (const r of (rows ?? []) as any[]) out.push(this.rowToArtistPortrait(r));
+    }
+    return out;
+  }
+
+  async listArtistPortraits(): Promise<ArtistPortrait[]> {
+    const out: ArtistPortrait[] = [];
+    for (let from = 0; ; from += 1000) {
+      const rows = this.check(
+        await this.db.from('canonical_artist_portraits').select('*').order('artist_key').range(from, from + 999),
+        'listArtistPortraits',
+      );
+      for (const r of (rows ?? []) as any[]) out.push(this.rowToArtistPortrait(r));
+      if (!rows || rows.length < 1000) break;
+    }
+    return out;
+  }
+
+  async upsertArtistPortrait(portrait: ArtistPortrait): Promise<void> {
+    this.ownerPortraits();
+    assertNoPersonalFields(portrait);
+    this.check(
+      await this.db.from('canonical_artist_portraits').upsert(this.artistPortraitToRow(portrait), { onConflict: 'artist_key' }),
+      'upsertArtistPortrait',
+    );
+  }
+
+  async upsertArtistPortraits(portraits: ArtistPortrait[]): Promise<void> {
+    this.ownerPortraits();
+    if (!portraits.length) return;
+    assertNoPersonalFields(portraits);
+    const deduped = [...new Map(portraits.map((p) => [p.artistKey, p])).values()];
+    this.check(
+      await this.db
+        .from('canonical_artist_portraits')
+        .upsert(deduped.map((p) => this.artistPortraitToRow(p)), { onConflict: 'artist_key' }),
+      'upsertArtistPortraits',
+    );
+  }
+
+  async deleteArtistPortrait(artistKey: string): Promise<void> {
+    this.ownerPortraits();
+    this.check(
+      await this.db.from('canonical_artist_portraits').delete().eq('artist_key', artistKey),
+      'deleteArtistPortrait',
+    );
+  }
+
+  async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {
+    const cap = Math.max(0, Math.floor(limit));
+    if (cap === 0) return [];
+    const out: ArtistIdentity[] = [];
+    for (let from = 0; out.length < cap; from += 1000) {
+      const rows = this.check(
+        await this.db
+          .from('canonical_artists')
+          .select('key, name, mbid, resolved_at, alter_ego_of, canonical_artist_portraits(mbid, portrait_status, portrait_locked, retry_after)')
+          .not('mbid', 'is', null)
+          .order('key')
+          .range(from, from + 999),
+        'listArtistsNeedingPortraits',
+      ) as any[] | null;
+      const page = rows ?? [];
+      for (const r of page) {
+        const rawPortrait = Array.isArray(r.canonical_artist_portraits)
+          ? r.canonical_artist_portraits[0]
+          : r.canonical_artist_portraits;
+        const portrait = rawPortrait
+          ? {
+              mbid: rawPortrait.mbid ?? undefined,
+              portraitStatus: rawPortrait.portrait_status,
+              portraitLocked: Boolean(rawPortrait.portrait_locked),
+              retryAfter: rawPortrait.retry_after ?? undefined,
+            }
+          : null;
+        const artist = this.rowToArtist(r);
+        if (artistNeedsPortrait(artist, portrait, now)) {
+          out.push(artist);
+          if (out.length >= cap) break;
+        }
+      }
+      if (page.length < 1000) break;
+    }
+    return out;
+  }
+
+  async portraitHealthCounts(): Promise<PortraitHealthCounts> {
+    const fetchEligibleKeys = async (): Promise<string[]> => {
+      const keys: string[] = [];
+      for (let from = 0; ; from += 1000) {
+        const rows = this.check(
+          await this.db.from('canonical_artists').select('key').not('mbid', 'is', null).order('key').range(from, from + 999),
+          'portraitHealthCounts artists',
+        ) as any[] | null;
+        const page = rows ?? [];
+        for (const r of page) keys.push(r.key);
+        if (page.length < 1000) break;
+      }
+      return keys;
+    };
+    const fetchPortraitSummaries = async (): Promise<Array<Pick<ArtistPortrait, 'artistKey' | 'portraitStatus' | 'portraitSource'>>> => {
+      const out: Array<Pick<ArtistPortrait, 'artistKey' | 'portraitStatus' | 'portraitSource'>> = [];
+      for (let from = 0; ; from += 1000) {
+        const rows = this.check(
+          await this.db
+            .from('canonical_artist_portraits')
+            .select('artist_key, portrait_status, portrait_source')
+            .order('artist_key')
+            .range(from, from + 999),
+          'portraitHealthCounts portraits',
+        ) as any[] | null;
+        const page = rows ?? [];
+        for (const r of page) {
+          out.push({
+            artistKey: r.artist_key,
+            portraitStatus: r.portrait_status,
+            ...(r.portrait_source != null ? { portraitSource: r.portrait_source } : {}),
+          });
+        }
+        if (page.length < 1000) break;
+      }
+      return out;
+    };
+    const [eligibleKeys, portraits] = await Promise.all([fetchEligibleKeys(), fetchPortraitSummaries()]);
+    return computePortraitHealthCounts(eligibleKeys, portraits);
   }
 
   async artistPerformances(keys: string[]): Promise<ArtistPerformanceRow[]> {
@@ -1583,7 +1792,12 @@ export class SupabaseLineupStore implements LineupStore {
       await this.db.from('canonical_artists').select('*').is('resolved_at', null).limit(limit),
       'listUnresolvedArtists',
     );
-    return (rows ?? []).map((r: any): ArtistIdentity => ({ key: r.key, name: r.name, mbid: r.mbid ?? undefined }));
+    return (rows ?? []).map((r: any): ArtistIdentity => ({
+      key: r.key,
+      name: r.name,
+      mbid: r.mbid ?? undefined,
+      ...(r.alter_ego_of ? { alterEgoOf: r.alter_ego_of } : {}),
+    }));
   }
 
   // artist_genres (0013) is optional: only genres need it.
