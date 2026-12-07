@@ -17,9 +17,10 @@ test('a lineup name is read for B2B pairs and a DJ set suffix', () => {
   assert.deepEqual(readActName('A b2b B b2b C'), { parts: ['A', 'B', 'C'] });
   assert.deepEqual(readActName('Cirez D vs Adam Beyer'), { parts: ['Cirez D', 'Adam Beyer'] });
   assert.deepEqual(readActName('Cirez D vs. Adam Beyer'), { parts: ['Cirez D', 'Adam Beyer'] });
-  assert.deepEqual(readActName('Armin van Buuren x Adam Beyer'), { parts: ['Armin van Buuren', 'Adam Beyer'] });
-  assert.deepEqual(readActName('RL Grime X Knock2'), { parts: ['RL Grime', 'Knock2'] });
-  assert.deepEqual(readActName('Skrillex x Four Tet x Fred again..'), { parts: ['Skrillex', 'Four Tet', 'Fred again..'] });
+  const solo = (names: string[]) => (p: string) => names.includes(p);
+  assert.deepEqual(readActName('Armin van Buuren x Adam Beyer', { isSolo: solo(['Armin van Buuren', 'Adam Beyer']) }), { parts: ['Armin van Buuren', 'Adam Beyer'] });
+  assert.deepEqual(readActName('RL Grime X Knock2', { isSolo: solo(['RL Grime', 'Knock2']) }), { parts: ['RL Grime', 'Knock2'] });
+  assert.deepEqual(readActName('Skrillex x Four Tet x Fred again..', { isSolo: solo(['Skrillex', 'Four Tet', 'Fred again..']) }), { parts: ['Skrillex', 'Four Tet', 'Fred again..'] });
   assert.deepEqual(readActName('Porter Robinson (DJ Set)'), { parts: ['Porter Robinson'], set: 'DJ Set' });
   assert.deepEqual(readActName('Kaskade - DJ set'), { parts: ['Kaskade'], set: 'DJ Set' });
   assert.deepEqual(readActName('Disclosure DJ Set'), { parts: ['Disclosure'], set: 'DJ Set' });
@@ -232,4 +233,29 @@ test('mergeLineup drops non-music and silent disco claims', () => {
   assert.equal(lineup.performers.length, 2);
   assert.deepEqual(lineup.performers.map((p) => p.name).sort(), ['Green Day', 'Post Malone']);
   assert.equal(lineup.droppedCount, 3);
+});
+
+test('" x " keeps a group name whole unless every half plays solo', () => {
+  assert.deepEqual(readActName('Niiko x Swae'), { parts: ['Niiko x Swae'] });
+  assert.deepEqual(readActName('SOB X RBE', { isSolo: () => false }), { parts: ['SOB X RBE'] });
+  assert.deepEqual(readActName('Bonnie X Clyde', { isSolo: (p) => p === 'Bonnie' }), { parts: ['Bonnie X Clyde'] });
+  // b2b still splits, and an " x " group inside a b2b stays whole.
+  assert.deepEqual(readActName('Niiko x Swae b2b Wooli'), { parts: ['Niiko x Swae', 'Wooli'] });
+});
+
+test('merge splits " x " only when both halves are solo acts here or catalog artists', () => {
+  const claim = (name: string): PerformerClaim => ({
+    id: name, jobId: 'j', documentId: 'd', sourceType: 'clashfinder', sourceUrl: 'https://clashfinder.com/s/x/',
+    name, quotedSpan: name, evidence: 'crowd', extractor: 'cf', extractorVersion: '1', createdAt: '2025-01-01',
+  });
+  const base = { input: { eventName: 'X', year: 2025 }, editionKey: 'x/2025', seriesSlug: 'x', facts: {}, blocklist: [], stats: [] };
+  const names = (l: ReturnType<typeof mergeLineup>) => l.performers.map((p) => p.name).sort();
+  // A group name stays whole.
+  assert.deepEqual(names(mergeLineup({ ...base, aliases: {}, claims: [claim('Niiko x Swae')] })), ['Niiko x Swae']);
+  // Both halves also play their own sets in this lineup: a real b2b.
+  assert.deepEqual(names(mergeLineup({ ...base, aliases: {}, claims: [claim('RL Grime x Knock2'), claim('RL Grime'), claim('Knock2')] })), ['Knock2', 'Knock2', 'RL Grime', 'RL Grime']); // own sets plus the b2b slot
+  // Both halves are catalog artists.
+  assert.deepEqual(names(mergeLineup({ ...base, aliases: {}, knownArtists: ['armin van buuren', 'adam beyer'], claims: [claim('Armin van Buuren x Adam Beyer')] })), ['Adam Beyer', 'Armin van Buuren']);
+  // An alias that sends a half to the group keeps it whole.
+  assert.deepEqual(names(mergeLineup({ ...base, aliases: { niiko: 'Niiko x Swae' }, knownArtists: ['niiko', 'swae'], claims: [claim('Niiko x Swae')] })), ['Niiko x Swae']);
 });

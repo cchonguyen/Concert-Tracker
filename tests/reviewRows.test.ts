@@ -108,13 +108,13 @@ test('startRows automatically unpacks legacy unparsed B2B performances from edit
   const edition = {
     performances: [
       {
-        artistKey: 'armin van buuren x adam beyer',
-        name: 'Armin van Buuren x Adam Beyer',
+        artistKey: 'armin van buuren b2b adam beyer',
+        name: 'Armin van Buuren b2b Adam Beyer',
         days: ['2026-04-10', '2026-04-11'],
         stages: ['Quasar', 'Yuma'],
         status: 'performed',
         confidence: 0.99,
-        sources: [src('Armin van Buuren x Adam Beyer')],
+        sources: [src('Armin van Buuren b2b Adam Beyer')],
       },
     ],
   } as any;
@@ -226,14 +226,14 @@ test('an act you kept whole stays whole on reopen, even when the lookup still sa
   assert.equal(rows[0].b2b, undefined);
 });
 
-test('a saved act you did not keep whole is still split on reopen (legacy behaviour)', () => {
+test('a saved " x " act stays one act on reopen (docs/specs/artist-data-hygiene.md)', () => {
   const edition = {
     performances: [
       { artistKey: 'niiko x swae', name: 'Niiko X Swae', days: [], stages: [], status: 'billed', confidence: 1, sources: [src('Niiko X Swae')] },
     ],
   } as any;
   const rows = startRows([], edition);
-  assert.deepEqual(rows.map((r) => r.name), ['Niiko', 'Swae']);
+  assert.deepEqual(rows.map((r) => r.name), ['Niiko X Swae']);
 });
 
 test('replacing a confirmed lineup starts from the new version, keeping your own fixes', () => {
