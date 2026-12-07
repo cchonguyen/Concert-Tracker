@@ -1,6 +1,6 @@
 # Task Progress & Single-Slice Work Lock
 > Rule: Mark only ONE task line at a time with the active work tag.
-Finished slices move to `.spec/archive/HISTORY.md` and `.spec/archive/HISTORY-2026-11.md`. Specs are listed in `docs/README.md`.
+Finished slices move to `.spec/archive/HISTORY.md` , `.spec/archive/HISTORY-2026-11.md` and `.spec/archive/HISTORY-2026-12.md`. Specs are listed in `docs/README.md`.
 
 ## Bug fixes
 - [x] **Slice 50.2: Avoid NUL byte in nameGapsDismissed setting keys** [CORE / DATA] Replace \u0000 delimiter with JSON.stringify([editionId, artistKey]) in nameGapsDismissed so Postgres jsonb putSetting accepts it, and add a regression assertion. Target files: src/server/entities/routes.ts, tests/nameGapsDismiss.test.ts | Verify: npm run typecheck --silent && npm run lint --silent && npm test --silent
