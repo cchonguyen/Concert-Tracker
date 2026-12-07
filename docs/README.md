@@ -16,6 +16,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [specs/festival-import-v1.md](specs/festival-import-v1.md) | Approved by Charlie 2026-11-29: festival series upload through the tour import. Plan `.spec/plans/festival-import-v1.md`, slices 56.1 to 56.3. Building. |
 | [specs/system-audit-optimizations.md](specs/system-audit-optimizations.md) | Approved 2026-12-01: 3-slice Cloudflare, Supabase, cron, and API/UI optimization plan (Slices 57.1 to 57.3). Building. |
 | [specs/artist-portraits.md](specs/artist-portraits.md) | Approved 2026-12-07 (Option B): canonical artist portraits via MusicBrainz `url-rels` and Spotify `GET /v1/artists/{id}` (Slices 59.1 to 59.6; Wikidata/Wikimedia fallbacks deferred). Building Slice 59.1 (pauses at sample audit). |
+| [specs/artist-data-hygiene.md](specs/artist-data-hygiene.md) | Scope approved by Charlie 2026-12-07: keep artist data clean (letter folding, " x " names, key guard, ambiguous matches, same-date editions, "Same artist?" list). Plan `.spec/plans/artist-data-hygiene.md`, slices 60.1 to 60.8. Building. |
 | [specs/who-i-saw-lineup.md](specs/who-i-saw-lineup.md) | Built 2026-11-28 (Slices 52.1 to 52.3, auto-link fixes 52.1217 to 52.1225). The draft-edition catch-up is still running. |
 | [specs/canonical-genres.md](specs/canonical-genres.md) | Built (Slices 35.1 to 35.12, migration 0059). `AGENTS.md` links its rules here. |
 | [specs/genre-taxonomy-phase-a.md](specs/genre-taxonomy-phase-a.md) | Built (Slices 39.1 to 39.10, migration 0063). `AGENTS.md` links its rules here. |
