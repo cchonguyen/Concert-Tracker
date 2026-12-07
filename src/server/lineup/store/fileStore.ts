@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
   ArtistIdentity,
+  ArtistPortrait,
   BlocklistEntry,
   Correction,
   Edition,
@@ -14,6 +15,7 @@ import {
   ExtractionExample,
   LookupJob,
   PerformerClaim,
+  PortraitHealthCounts,
   QuotaUsage,
   SeriesKind,
   SeriesRecord,
@@ -53,7 +55,9 @@ import type { CachedResponse } from '../responseCache';
 import type { ArtistCleanupReport, ArtistCleanupRow } from '../../entities/artistCleanupCsv';
 import { emptyStatusCounts } from '../../entities/artistCleanupCsv';
 import {
+  artistNeedsPortrait,
   canonicalEditionPage,
+  computePortraitHealthCounts,
   editionMatchesStatusFilter,
   isVerifiedStatus,
   suggestEditionMatches,
@@ -101,6 +105,7 @@ interface FileState {
   imports: Record<string, EmailImport>;
   settings?: Record<string, unknown>;
   artists: Record<string, ArtistIdentity>;
+  artistPortraits?: Record<string, ArtistPortrait>; // canonical_artist_portraits (0071), by artistKey
   artistGenres?: Record<string, ArtistGenres>; // by `${source}|${key}`
   genreChanges?: GenreChange[]; // artist_genre_changes: append-only, only undoneAt is ever set
   genreVocab?: Record<string, VocabGenre>; // genres with their aliases and umbrellas (0060), by key
@@ -867,7 +872,14 @@ export class FileLineupStore implements LineupStore {
     if (artist.mbid && Object.values(state.artists).some((a) => a.key !== artist.key && a.mbid === artist.mbid)) {
       throw new ArtistIdTakenError(artist.key, artist.mbid);
     }
-    state.artists[artist.key] = clone(artist);
+    const prev = lookup(state.artists, artist.key);
+    const next = clone(artist);
+    if (next.alterEgoOf === undefined && prev?.alterEgoOf !== undefined) {
+      next.alterEgoOf = prev.alterEgoOf;
+    } else if (next.alterEgoOf !== undefined && !next.alterEgoOf.trim()) {
+      delete next.alterEgoOf;
+    }
+    state.artists[artist.key] = next;
     await this.save();
   }
 
@@ -883,8 +895,77 @@ export class FileLineupStore implements LineupStore {
 
   async deleteArtists(keys: string[]) {
     const state = await this.load();
-    for (const k of keys) delete state.artists[k];
+    for (const k of keys) {
+      delete state.artists[k];
+      if (state.artistPortraits) delete state.artistPortraits[k];
+    }
     await this.save();
+  }
+
+  // Canonical artist portraits (migration 0071, docs/specs/artist-portraits.md).
+  async getArtistPortrait(artistKey: string): Promise<ArtistPortrait | null> {
+    const p = lookup((await this.load()).artistPortraits, artistKey);
+    return p ? clone(p) : null;
+  }
+
+  async getArtistPortraits(artistKeys: string[]): Promise<ArtistPortrait[]> {
+    const portraits = (await this.load()).artistPortraits;
+    if (!portraits || !artistKeys.length) return [];
+    const unique = [...new Set(artistKeys)];
+    return clone(unique.map((k) => lookup(portraits, k)).filter((p): p is ArtistPortrait => Boolean(p)));
+  }
+
+  async listArtistPortraits(): Promise<ArtistPortrait[]> {
+    const portraits = Object.values((await this.load()).artistPortraits ?? {});
+    return clone(portraits.sort((a, b) => (a.artistKey < b.artistKey ? -1 : a.artistKey > b.artistKey ? 1 : 0)));
+  }
+
+  async upsertArtistPortrait(portrait: ArtistPortrait): Promise<void> {
+    assertNoPersonalFields(portrait);
+    const state = await this.load();
+    state.artistPortraits ??= {};
+    state.artistPortraits[portrait.artistKey] = clone(portrait);
+    await this.save();
+  }
+
+  async upsertArtistPortraits(portraits: ArtistPortrait[]): Promise<void> {
+    if (!portraits.length) return;
+    assertNoPersonalFields(portraits);
+    const state = await this.load();
+    state.artistPortraits ??= {};
+    for (const p of portraits) state.artistPortraits[p.artistKey] = clone(p);
+    await this.save();
+  }
+
+  async deleteArtistPortrait(artistKey: string): Promise<void> {
+    const state = await this.load();
+    if (!state.artistPortraits || !has(state.artistPortraits, artistKey)) return;
+    delete state.artistPortraits[artistKey];
+    await this.save();
+  }
+
+  async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {
+    const cap = Math.max(0, Math.floor(limit));
+    if (cap === 0) return [];
+    const state = await this.load();
+    const portraits = state.artistPortraits;
+    const artists = Object.values(state.artists).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const out: ArtistIdentity[] = [];
+    for (const a of artists) {
+      if (artistNeedsPortrait(a, lookup(portraits, a.key), now)) {
+        out.push(clone(a));
+        if (out.length >= cap) break;
+      }
+    }
+    return out;
+  }
+
+  async portraitHealthCounts(): Promise<PortraitHealthCounts> {
+    const state = await this.load();
+    const eligibleKeys = Object.values(state.artists)
+      .filter((a) => Boolean(a.mbid))
+      .map((a) => a.key);
+    return computePortraitHealthCounts(eligibleKeys, Object.values(state.artistPortraits ?? {}));
   }
 
   // Performances live inside their edition here.
@@ -2990,6 +3071,15 @@ function scopedFileStore(base: FileLineupStore, scope: UserScope): LineupStore {
           async undoOrbitChange() {
             ownerOnly(scope);
             throw new Error('unreachable');
+          },
+          async upsertArtistPortrait() {
+            ownerOnly(scope);
+          },
+          async upsertArtistPortraits() {
+            ownerOnly(scope);
+          },
+          async deleteArtistPortrait() {
+            ownerOnly(scope);
           },
         }),
     // Each member has their own records (user_entities and friends in Supabase).

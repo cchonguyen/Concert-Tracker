@@ -368,6 +368,38 @@ export interface ArtistIdentity {
   alterEgoOf?: string;
 }
 
+export type PortraitStatus = 'ready' | 'missing' | 'failed' | 'suppressed';
+export type PortraitSource = 'spotify' | 'manual' | 'none';
+
+export interface ArtistPortrait {
+  artistKey: string;
+  mbid?: string;
+  portraitStatus: PortraitStatus;
+  portraitKey?: string;
+  portraitKey96?: string;
+  portraitSource?: PortraitSource;
+  spotifyId?: string;
+  portraitLocked: boolean;
+  portraitFetchedAt?: string;
+  portraitError?: string;
+  sourceUrl?: string;
+  width?: number;
+  height?: number;
+  mime?: string;
+  retryAfter?: string;
+  updatedAt: string;
+}
+
+export interface PortraitHealthCounts {
+  eligibleWithMbid: number;
+  ready: number;
+  missing: number;
+  failed: number;
+  suppressed: number;
+  manual: number;
+  unfetched: number;
+}
+
 // Shared occurrences (migrations 0041 and 0042; not used by code yet) ----------------------------------
 
 export type EditionStatus = 'draft' | 'provisional' | 'verified';

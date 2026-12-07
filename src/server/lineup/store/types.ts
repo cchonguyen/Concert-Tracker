@@ -1,5 +1,6 @@
 import {
   ArtistIdentity,
+  ArtistPortrait,
   BlocklistEntry,
   Correction,
   CanonicalVenue,
@@ -18,6 +19,7 @@ import {
   ReviewQueueKind,
   LookupJob,
   PerformerClaim,
+  PortraitHealthCounts,
   QuotaUsage,
   SeriesKind,
   SeriesRecord,
@@ -478,6 +480,16 @@ export interface LineupStore {
   listArtists(): Promise<ArtistIdentity[]>;
   // Removes canonical artists (a merged-away one). Only after its performances moved.
   deleteArtists(keys: string[]): Promise<void>;
+  // Canonical artist portraits (migration 0071, docs/specs/artist-portraits.md).
+  // Shared catalog metadata only; assertNoPersonalFields enforced on writes.
+  getArtistPortrait(artistKey: string): Promise<ArtistPortrait | null>;
+  getArtistPortraits(artistKeys: string[]): Promise<ArtistPortrait[]>;
+  listArtistPortraits(): Promise<ArtistPortrait[]>;
+  upsertArtistPortrait(portrait: ArtistPortrait): Promise<void>;
+  upsertArtistPortraits(portraits: ArtistPortrait[]): Promise<void>;
+  deleteArtistPortrait(artistKey: string): Promise<void>;
+  listArtistsNeedingPortraits(limit: number, now?: Date): Promise<ArtistIdentity[]>;
+  portraitHealthCounts(): Promise<PortraitHealthCounts>;
   // Performances (edition links) of these artists, each with its edition ID.
   artistPerformances(keys: string[]): Promise<ArtistPerformanceRow[]>;
   // Writes performances as given, keyed by edition and artist (upsert).
@@ -810,4 +822,53 @@ export interface GenreVocabWriteMeta {
 export interface GenreVocabChangeQuery {
   limit?: number;
   id?: string;
+}
+
+// Portrait sweep eligibility (docs/specs/artist-portraits.md §6.2), shared by both stores:
+// canonical_artists with mbid IS NOT NULL where no portrait exists, or an unlocked row whose mbid
+// changed, or an unlocked failed row whose retry_after has passed (or is unset).
+export function artistNeedsPortrait(
+  artist: Pick<ArtistIdentity, 'mbid'>,
+  portrait: Pick<ArtistPortrait, 'mbid' | 'portraitStatus' | 'portraitLocked' | 'retryAfter'> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!artist.mbid) return false;
+  if (!portrait) return true;
+  if (portrait.portraitLocked) return false;
+  if ((portrait.mbid ?? null) !== artist.mbid) return true;
+  if (portrait.portraitStatus === 'failed') {
+    if (!portrait.retryAfter) return true;
+    const retryMs = Date.parse(portrait.retryAfter);
+    return Number.isNaN(retryMs) ? portrait.retryAfter <= now.toISOString() : retryMs <= now.getTime();
+  }
+  return false;
+}
+
+export function computePortraitHealthCounts(
+  eligibleArtistKeys: Iterable<string>,
+  portraits: Iterable<Pick<ArtistPortrait, 'artistKey' | 'portraitStatus' | 'portraitSource'>>,
+): PortraitHealthCounts {
+  const counts: PortraitHealthCounts = {
+    eligibleWithMbid: 0,
+    ready: 0,
+    missing: 0,
+    failed: 0,
+    suppressed: 0,
+    manual: 0,
+    unfetched: 0,
+  };
+  const seenPortraitKeys = new Set<string>();
+  for (const p of portraits) {
+    seenPortraitKeys.add(p.artistKey);
+    if (p.portraitStatus === 'ready') counts.ready++;
+    else if (p.portraitStatus === 'missing') counts.missing++;
+    else if (p.portraitStatus === 'failed') counts.failed++;
+    else if (p.portraitStatus === 'suppressed') counts.suppressed++;
+    if (p.portraitSource === 'manual') counts.manual++;
+  }
+  for (const key of eligibleArtistKeys) {
+    counts.eligibleWithMbid++;
+    if (!seenPortraitKeys.has(key)) counts.unfetched++;
+  }
+  return counts;
 }
