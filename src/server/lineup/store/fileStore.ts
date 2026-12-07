@@ -109,6 +109,8 @@ interface FileState {
   settings?: Record<string, unknown>;
   artists: Record<string, ArtistIdentity>;
   artistPortraits?: Record<string, ArtistPortrait>; // canonical_artist_portraits (0071), by artistKey
+  artistIdCollisions?: { artistKey: string; otherKey: string; mbid: string }[]; // artist_id_collisions (0074)
+  artistNotSame?: [string, string][]; // artist_not_same (0074), sorted pairs
   artistGenres?: Record<string, ArtistGenres>; // by `${source}|${key}`
   genreChanges?: GenreChange[]; // artist_genre_changes: append-only, only undoneAt is ever set
   genreVocab?: Record<string, VocabGenre>; // genres with their aliases and umbrellas (0060), by key
@@ -894,6 +896,44 @@ export class FileLineupStore implements LineupStore {
 
   async listArtists() {
     return clone(Object.values((await this.load()).artists));
+  }
+
+  async listArtistIdCollisions(): Promise<[string, string][]> {
+    const state = await this.load();
+    return (state.artistIdCollisions ?? [])
+      .filter((c) => state.artists[c.artistKey] && state.artists[c.otherKey])
+      .map((c) => [c.artistKey, c.otherKey]);
+  }
+
+  async recordArtistIdCollision(artistKey: string, mbid: string) {
+    const state = await this.load();
+    const other = Object.values(state.artists).find((a) => a.mbid === mbid && a.key !== artistKey)?.key;
+    if (!other) return;
+    state.artistIdCollisions ??= [];
+    if (!state.artistIdCollisions.some((c) => c.artistKey === artistKey && c.otherKey === other)) {
+      state.artistIdCollisions.push({ artistKey, otherKey: other, mbid });
+    }
+    await this.save();
+  }
+
+  async listArtistNotSame(): Promise<[string, string][]> {
+    const state = await this.load();
+    return clone(state.artistNotSame ?? []).filter(([a, b]) => state.artists[a] && state.artists[b]);
+  }
+
+  async addArtistNotSame(pairs: [string, string][]) {
+    const state = await this.load();
+    state.artistNotSame ??= [];
+    const have = new Set(state.artistNotSame.map(([a, b]) => `${a}|${b}`));
+    for (const [x, y] of pairs) {
+      if (x === y) continue;
+      const pair: [string, string] = x < y ? [x, y] : [y, x];
+      if (!have.has(pair.join('|'))) {
+        have.add(pair.join('|'));
+        state.artistNotSame.push(pair);
+      }
+    }
+    await this.save();
   }
 
   async deleteArtists(keys: string[]) {

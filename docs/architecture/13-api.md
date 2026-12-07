@@ -70,6 +70,10 @@ Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 | `DELETE /api/manage/canonical/artists/:key/aliases?name=` | Owner only. Remove an AKA |
 | `POST /api/manage/canonical/artist-cleanup/preview` | Owner only. Dry-run preview of a 15-column artist entity cleanup CSV (`canonical_artist_cleanup(..., p_dry_run => true)`, migration 0061) |
 | `POST /api/manage/canonical/artist-cleanup/apply` | Owner only. Single-transaction apply of a 15-column artist entity cleanup CSV (`canonical_artist_cleanup(..., p_dry_run => false)`, migration 0061) |
+| `GET /api/manage/canonical/same-artist` | Owner only. "Same artist?" list: MusicBrainz ID clashes (`artist_id_collisions`), near-miss names and " x " names whose halves are stored, minus pairs in `artist_not_same` (migration 0074, docs/specs/artist-data-hygiene.md) |
+| `POST /api/manage/canonical/same-artist/merge` | Owner only. `{from, into}`: one `merge_duplicate` row through `canonical_artist_cleanup` (keeps the old spelling as an alias); 409 with the reason when the cleanup cannot resolve it |
+| `POST /api/manage/canonical/same-artist/split` | Owner only. `{key}`: splits an " x " name into its halves as a b2b (`split_multi_artist`; halves not stored yet are added) |
+| `POST /api/manage/canonical/same-artist/different` | Owner only. `{kind, keys}`: remembers the pair (or the combined act with each half) in `artist_not_same` so it never comes back |
 | `POST /api/lookups/:id/run` | Retry now |
 | `POST /api/lookups/:id/stop` | Owner only: stop a queued or waiting lookup (it becomes `failed`, "Stopped by you."); Retry still works |
 | `POST /api/lookups/:id/confirm` | Save the reviewed lineup and learning data, and the event's seen acts |

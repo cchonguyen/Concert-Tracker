@@ -27,7 +27,8 @@ import {
   unifyArtists,
   withAkas,
 } from './canonicalManage';
-import { MAX_CLEANUP_ROWS, type ArtistCleanupRow } from './artistCleanupCsv';
+import { MAX_CLEANUP_ROWS, type ArtistCleanupReport, type ArtistCleanupRow } from './artistCleanupCsv';
+import { mergeCleanupRow, notSamePairsFor, sameArtistRows, splitCleanupRow, xHalves, type SameArtistKind } from './sameArtist';
 import { CanonicalHistoryCursorError, CanonicalHistoryEntry, CanonicalStoreError, computePortraitHealthCounts, EditionOccurrenceConflictError, isVerifiedStatus } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { brandsRouter } from '../brands/routes';
@@ -735,6 +736,78 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+  // "Same artist?" list (docs/specs/artist-data-hygiene.md): the owner answers each pair Merge, Split or Different.
+  // Merge and Split run through the same logged cleanup as the CSV upload; Different is remembered.
+  const SAME_ARTIST_BY = { actor: 'owner', reason: 'Same artist? answer' };
+  const sameArtistError = (res: Response, err: unknown) => {
+    if (err instanceof ManageError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
+    logServerError('entitiesRouter', err);
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  };
+  const keyParam = (body: unknown, name: string): string => {
+    const v = (body as Record<string, unknown> | null)?.[name];
+    if (typeof v !== 'string' || !v.trim()) throw new ManageError(`${name} is required.`, 400);
+    return v.trim();
+  };
+  const runSameArtistRow = async (res: Response, row: ArtistCleanupRow) => {
+    const report: ArtistCleanupReport = await store.runArtistCleanup([row], { dryRun: false, ...SAME_ARTIST_BY });
+    const failed = report.failedResolutions?.[0];
+    if (failed) return res.status(409).json({ error: failed.reason, report });
+    res.json({ report });
+  };
+  router.get('/manage/canonical/same-artist', ownerOnly as any, async (_req, res) => {
+    try {
+      const [artists, notSame, idCollisions] = await Promise.all([
+        store.listArtists(),
+        store.listArtistNotSame(),
+        store.listArtistIdCollisions(),
+      ]);
+      res.json({ checks: sameArtistRows(artists.map(({ key, name, mbid }) => ({ key, name, mbid })), { notSame, idCollisions }) });
+    } catch (err) {
+      sameArtistError(res, err);
+    }
+  });
+  router.post('/manage/canonical/same-artist/merge', ownerOnly as any, async (req, res) => {
+    try {
+      const fromKey = keyParam(req.body, 'from');
+      const intoKey = keyParam(req.body, 'into');
+      if (fromKey === intoKey) throw new ManageError('Pick two different artists to merge.', 400);
+      const [from, into] = await Promise.all([store.getArtist(fromKey), store.getArtist(intoKey)]);
+      if (!from || !into) throw new ManageError('One of these artists no longer exists. Refresh the list.', 404);
+      await runSameArtistRow(res, mergeCleanupRow(from, into));
+    } catch (err) {
+      sameArtistError(res, err);
+    }
+  });
+  router.post('/manage/canonical/same-artist/split', ownerOnly as any, async (req, res) => {
+    try {
+      const combo = await store.getArtist(keyParam(req.body, 'key'));
+      if (!combo) throw new ManageError('This artist no longer exists. Refresh the list.', 404);
+      const candidates = combo.name.split(/\s+[xX]\s+/).map((n) => normalizeName(n)).filter(Boolean);
+      const stored = new Map((await store.getArtists(candidates)).map((a) => [a.key, a]));
+      const halves = xHalves(combo, (k) => stored.get(k));
+      if (halves.length < 2) throw new ManageError('This name has no " x " to split on.', 400);
+      await runSameArtistRow(res, splitCleanupRow(combo, halves));
+    } catch (err) {
+      sameArtistError(res, err);
+    }
+  });
+  router.post('/manage/canonical/same-artist/different', ownerOnly as any, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { kind?: unknown; keys?: unknown };
+      const kinds: SameArtistKind[] = ['id_collision', 'near_name', 'x_name'];
+      if (!kinds.includes(body.kind as SameArtistKind)) throw new ManageError('kind must be id_collision, near_name or x_name.', 400);
+      if (!Array.isArray(body.keys) || body.keys.length < 2 || body.keys.some((k) => typeof k !== 'string' || !k)) {
+        throw new ManageError('keys must list at least two artists.', 400);
+      }
+      const pairs = notSamePairsFor({ kind: body.kind as SameArtistKind, keys: body.keys as string[] });
+      await store.addArtistNotSame(pairs);
+      res.json({ saved: pairs.length });
+    } catch (err) {
+      sameArtistError(res, err);
     }
   });
   // The approved series cleanup (docs/archive/series-cleanup.md): preview, then run, in batches of steps so one
