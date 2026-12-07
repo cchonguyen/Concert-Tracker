@@ -4,13 +4,22 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { ArtistIdentity, ArtistPortrait } from '../src/server/lineup/types.ts';
+import type { ArtistIdentity, ArtistPortrait, Edition, EditionPerformance } from '../src/server/lineup/types.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import { SupabaseLineupStore } from '../src/server/lineup/store/supabaseStore.ts';
 import { CanonicalStoreError, PersonalFieldError } from '../src/server/lineup/store/types.ts';
 
 const sql = readFileSync(new URL('../supabase/migrations/0071_artist_portraits.sql', import.meta.url), 'utf8');
 const code = sql
+  .split('\n')
+  .filter((l) => !l.trim().startsWith('--'))
+  .join('\n');
+
+const sql0073 = readFileSync(
+  new URL('../supabase/migrations/0073_prioritize_portrait_backfill.sql', import.meta.url),
+  'utf8',
+);
+const code0073 = sql0073
   .split('\n')
   .filter((l) => !l.trim().startsWith('--'))
   .join('\n');
@@ -86,6 +95,36 @@ test('0071 creates canonical_artist_portraits with checks, cascade FK, indexes, 
   assert.doesNotMatch(code, /for (insert|update|delete|all)/i, 'no member write policy');
   for (const forbidden of ['companions', 'notes', 'rating', 'price', 'attendance', 'user_id']) {
     assert.ok(!new RegExp(`\\b${forbidden}\\b`, 'i').test(code), `must not contain personal column ${forbidden}`);
+  }
+});
+
+test('0073 creates prioritized artists_needing_portraits RPC with search_path and service_role lockdown', () => {
+  assert.match(code0073, /create or replace function public\.artists_needing_portraits\s*\(/i);
+  assert.match(code0073, /p_limit int/i);
+  assert.match(code0073, /p_now timestamptz default now\(\)/i);
+  assert.match(
+    code0073,
+    /returns table\s*\(\s*key text,\s*name text,\s*mbid text,\s*resolved_at timestamptz,\s*alter_ego_of text\s*\)/i,
+  );
+  assert.match(code0073, /language sql/i);
+  assert.match(code0073, /\bstable\b/i);
+  assert.match(code0073, /set search_path\s*=\s*''/i);
+  assert.match(code0073, /from public\.canonical_artists/i);
+  assert.match(code0073, /left join public\.canonical_artist_portraits/i);
+  assert.match(code0073, /from public\.performances/i);
+  assert.match(code0073, /count\s*\(\s*distinct edition_id\s*\)/i);
+  assert.match(code0073, /order by coalesce\s*\(\s*perf\.edition_count\s*,\s*0\s*\)\s*desc\s*,\s*a\.key asc/i);
+  assert.match(code0073, /limit greatest\s*\(\s*coalesce\s*\(\s*p_limit\s*,\s*0\s*\)\s*,\s*0\s*\)/i);
+  assert.match(
+    code0073,
+    /revoke all on function public\.artists_needing_portraits\(int, timestamptz\) from public, anon, authenticated/i,
+  );
+  assert.match(
+    code0073,
+    /grant execute on function public\.artists_needing_portraits\(int, timestamptz\) to service_role/i,
+  );
+  for (const forbidden of ['companions', 'notes', 'rating', 'price', 'attendance', 'user_id']) {
+    assert.ok(!new RegExp(`\\b${forbidden}\\b`, 'i').test(code0073), `must not contain personal column ${forbidden}`);
   }
 });
 
@@ -297,6 +336,67 @@ test('FileLineupStore: listArtistsNeedingPortraits eligibility rules and portrai
   });
 });
 
+test('FileLineupStore: listArtistsNeedingPortraits prioritizes distinct edition appearances DESC then key ASC', async () => {
+  const { store } = await freshFileStore();
+  const now = new Date('2026-12-07T12:00:00.000Z');
+
+  const perf = (artistKey: string, slotId?: string): EditionPerformance => ({
+    artistKey,
+    ...(slotId ? { slotId } : {}),
+    name: artistKey,
+    days: [],
+    stages: [],
+    status: 'performed',
+    confidence: 1,
+    sources: [],
+  });
+  const edition = (id: string, performances: EditionPerformance[]): Edition => ({
+    id,
+    key: `ed-${id}`,
+    year: 2026,
+    name: `Show ${id}`,
+    status: 'verified',
+    updatedAt: '2026-12-07T00:00:00.000Z',
+    performances,
+  });
+
+  for (const key of ['a-zero', 'b-one', 'c-ready-three', 'm-dup-same-edition', 'y-two', 'z-three']) {
+    await store.upsertArtist({ key, name: key, mbid: `mb-${key}` });
+  }
+  await store.upsertArtistPortrait(samplePortrait('c-ready-three', { mbid: 'mb-c-ready-three', portraitStatus: 'ready' }));
+
+  // z-three: 3 distinct editions
+  // y-two: 2 distinct editions
+  // b-one: 1 distinct edition
+  // m-dup-same-edition: 2 performances on the SAME edition (counts as 1 distinct edition, NOT 2)
+  // a-zero: 0 editions (alphabetically first, must still come last)
+  // c-ready-three: 3 distinct editions, already ready (must be excluded)
+  await store.upsertEdition(
+    edition('ed-1', [
+      perf('z-three'),
+      perf('y-two'),
+      perf('b-one'),
+      perf('m-dup-same-edition', 'slot-1'),
+      perf('m-dup-same-edition', 'slot-2'),
+      perf('c-ready-three'),
+    ]),
+  );
+  await store.upsertEdition(edition('ed-2', [perf('z-three'), perf('y-two'), perf('c-ready-three')]));
+  await store.upsertEdition(edition('ed-3', [perf('z-three'), perf('c-ready-three')]));
+
+  const all = await store.listArtistsNeedingPortraits(10, now);
+  assert.deepEqual(
+    all.map((a) => a.key),
+    ['z-three', 'y-two', 'b-one', 'm-dup-same-edition', 'a-zero'],
+  );
+
+  const topTwo = await store.listArtistsNeedingPortraits(2, now);
+  assert.deepEqual(
+    topTwo.map((a) => a.key),
+    ['z-three', 'y-two'],
+  );
+});
+
 // 3. SupabaseLineupStore unit tests (mocked client) ------------------------------------------------------
 
 interface RecordedQuery {
@@ -304,9 +404,18 @@ interface RecordedQuery {
   ops: Array<[string, ...unknown[]]>;
 }
 
-function fakeSupabase(handler: (q: RecordedQuery) => { data: unknown; error: { message: string; code?: string } | null }) {
+interface RecordedRpc {
+  fn: string;
+  params: Record<string, unknown> | undefined;
+}
+
+function fakeSupabase(
+  handler: (q: RecordedQuery) => { data: unknown; error: { message: string; code?: string } | null },
+  rpcHandler?: (call: RecordedRpc) => { data: unknown; error: { message: string; code?: string } | null },
+) {
   const log: RecordedQuery[] = [];
-  const db = {
+  const rpcLog: RecordedRpc[] = [];
+  const db: Record<string, unknown> = {
     from(table: string) {
       const entry: RecordedQuery = { table, ops: [] };
       const builder: any = new Proxy(
@@ -329,7 +438,14 @@ function fakeSupabase(handler: (q: RecordedQuery) => { data: unknown; error: { m
       return builder;
     },
   };
-  return { db: db as any, log };
+  if (rpcHandler) {
+    db.rpc = (fn: string, params?: Record<string, unknown>) => {
+      const call: RecordedRpc = { fn, params };
+      rpcLog.push(call);
+      return Promise.resolve(rpcHandler(call));
+    };
+  }
+  return { db: db as any, log, rpcLog };
 }
 
 test('SupabaseLineupStore: alter_ego_of read mapping across all 4 readers and non-destructive upsertArtist', async () => {
@@ -654,5 +770,85 @@ test('SupabaseLineupStore: listArtistsNeedingPortraits and portraitHealthCounts'
       manual: 1,
       unfetched: 1, // 'e'
     });
+  }
+});
+
+test('SupabaseLineupStore: listArtistsNeedingPortraits uses artists_needing_portraits RPC in 1 call and falls back cleanly before 0073', async () => {
+  const now = new Date('2026-12-07T12:00:00.000Z');
+
+  // 1. RPC succeeds: returns prioritized order in 1 RPC call without touching table scan.
+  {
+    const { db, log, rpcLog } = fakeSupabase(
+      () => {
+        throw new Error('fallback table query must not run when RPC succeeds');
+      },
+      () => ({
+        data: [
+          { key: 'z-top', name: 'Z Top', mbid: 'mb-z', resolved_at: '2026-12-01T00:00:00.000Z', alter_ego_of: null },
+          { key: 'a-next', name: 'A Next', mbid: 'mb-a', resolved_at: null, alter_ego_of: 'z-top' },
+        ],
+        error: null,
+      }),
+    );
+
+    const out = await new SupabaseLineupStore(db).listArtistsNeedingPortraits(5, now);
+    assert.equal(rpcLog.length, 1);
+    assert.deepEqual(rpcLog[0], {
+      fn: 'artists_needing_portraits',
+      params: { p_limit: 5, p_now: now.toISOString() },
+    });
+    assert.equal(log.length, 0);
+    assert.deepEqual(out, [
+      { key: 'z-top', name: 'Z Top', mbid: 'mb-z', resolvedAt: '2026-12-01T00:00:00.000Z' },
+      { key: 'a-next', name: 'A Next', mbid: 'mb-a', resolvedAt: undefined, alterEgoOf: 'z-top' },
+    ]);
+  }
+
+  // 2. RPC missing (PGRST202 and 42883): falls back cleanly to canonical_artists table scan.
+  for (const missingErr of [
+    { code: 'PGRST202', message: 'Could not find the function public.artists_needing_portraits(p_limit, p_now) in the schema cache' },
+    { code: '42883', message: 'function public.artists_needing_portraits(integer, timestamp with time zone) does not exist' },
+  ]) {
+    const { db, log, rpcLog } = fakeSupabase(
+      () => ({
+        data: [
+          { key: 'a-unfetched', name: 'A', mbid: 'mb-a', resolved_at: null, alter_ego_of: null, canonical_artist_portraits: null },
+          {
+            key: 'b-ready',
+            name: 'B',
+            mbid: 'mb-b',
+            resolved_at: null,
+            alter_ego_of: null,
+            canonical_artist_portraits: { mbid: 'mb-b', portrait_status: 'ready', portrait_locked: false, retry_after: null },
+          },
+        ],
+        error: null,
+      }),
+      () => ({ data: null, error: missingErr }),
+    );
+
+    const out = await new SupabaseLineupStore(db).listArtistsNeedingPortraits(5, now);
+    assert.equal(rpcLog.length, 1);
+    assert.equal(log.length, 1);
+    assert.equal(log[0].table, 'canonical_artists');
+    assert.deepEqual(
+      out.map((a) => a.key),
+      ['a-unfetched'],
+    );
+  }
+
+  // 3. Unexpected DB errors from RPC propagate cleanly instead of falling back silently.
+  {
+    const { db, log } = fakeSupabase(
+      () => {
+        throw new Error('must not fall back on unexpected DB error');
+      },
+      () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }),
+    );
+    await assert.rejects(
+      () => new SupabaseLineupStore(db).listArtistsNeedingPortraits(5, now),
+      /statement timeout/,
+    );
+    assert.equal(log.length, 0);
   }
 });
