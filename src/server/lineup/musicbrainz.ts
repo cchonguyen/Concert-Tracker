@@ -47,7 +47,7 @@ async function mbGet<T>(fetcher: Fetcher, url: string): Promise<T> {
   if (TRANSIENT_STATUSES.has(res.status)) {
     throw new MusicBrainzUnavailableError(
       `MusicBrainz is unavailable (HTTP ${res.status}).`,
-      res.status === 429 ? retryAfterSeconds(res.headers?.['retry-after']) : undefined,
+      res.status === 429 || res.status === 503 ? retryAfterSeconds(res.headers?.['retry-after']) : undefined,
     );
   }
   return parseJson<T>(res);
@@ -85,4 +85,61 @@ export async function artistGenreTags(fetcher: Fetcher, mbid: string): Promise<A
   const url = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=genres&fmt=json`;
   const data = await mbGet<{ genres?: Array<{ name: string; count?: number }> }>(fetcher, url);
   return (data.genres ?? []).map((g) => ({ name: g.name, count: g.count ?? 1 }));
+}
+
+export interface MbUrlRelation {
+  type?: string;
+  'target-type'?: string;
+  ended?: boolean;
+  url?: { resource?: string };
+}
+
+export interface ArtistUrlRelsResult {
+  mbid: string;
+  spotifyId?: string;
+  spotifyUrl?: string;
+  // Passive zero-extra-request diagnostic from the already-fetched url-rels payload.
+  hasWikidataRel: boolean;
+}
+
+const SPOTIFY_ARTIST_URL_RE = /^https?:\/\/(?:open|play)\.spotify\.com\/artist\/([A-Za-z0-9]{22})(?:[/?#]|$)/i;
+const WIKIDATA_URL_RE = /^https?:\/\/(?:www\.)?wikidata\.org\/wiki\/Q\d+(?:[/?#]|$)/i;
+const ALLOWED_SPOTIFY_REL_TYPES = new Set(['streaming', 'free streaming', 'social network']);
+
+export function parseArtistUrlRels(mbid: string, relations?: MbUrlRelation[]): ArtistUrlRelsResult {
+  let spotifyId: string | undefined;
+  let hasWikidataRel = false;
+
+  for (const rel of relations ?? []) {
+    if (rel['target-type'] !== 'url' || rel.ended === true) continue;
+    const resource = rel.url?.resource?.trim();
+    if (!resource) continue;
+
+    if (!hasWikidataRel && WIKIDATA_URL_RE.test(resource)) {
+      hasWikidataRel = true;
+    }
+
+    if (!spotifyId) {
+      const relType = rel.type?.trim().toLowerCase();
+      if (!relType || ALLOWED_SPOTIFY_REL_TYPES.has(relType)) {
+        const match = SPOTIFY_ARTIST_URL_RE.exec(resource);
+        if (match) spotifyId = match[1];
+      }
+    }
+  }
+
+  return {
+    mbid,
+    ...(spotifyId ? { spotifyId, spotifyUrl: `https://open.spotify.com/artist/${spotifyId}` } : {}),
+    hasWikidataRel,
+  };
+}
+
+// Stage A of canonical artist portrait resolution (docs/specs/artist-portraits.md §3.2):
+// extracts a direct Spotify artist relation and passively notes whether a Wikidata
+// relation exists without making any extra requests.
+export async function artistUrlRels(fetcher: Fetcher, mbid: string): Promise<ArtistUrlRelsResult> {
+  const url = `https://musicbrainz.org/ws/2/artist/${encodeURIComponent(mbid)}?inc=url-rels&fmt=json`;
+  const data = await mbGet<{ relations?: MbUrlRelation[] }>(fetcher, url);
+  return parseArtistUrlRels(mbid, data.relations);
 }

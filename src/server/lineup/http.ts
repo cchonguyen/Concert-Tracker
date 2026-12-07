@@ -6,7 +6,7 @@ import { currentBudget } from './budget';
 // Hosts that retry a 429 or 503 by default (up to two more tries, waiting as the server asks).
 const RETRY_HOSTS = new Set(['musicbrainz.org', 'api.setlist.fm']);
 
-const HOST_INTERVAL_MS: Record<string, number> = {
+export const HOST_INTERVAL_MS: Record<string, number> = {
   'api.search.brave.com': 1100,
   'musicbrainz.org': 1500,
   'api.setlist.fm': 600,
@@ -16,6 +16,9 @@ const HOST_INTERVAL_MS: Record<string, number> = {
   'web.archive.org': 1000,
   'geocoding-api.open-meteo.com': 200,
   'archive-api.open-meteo.com': 200,
+  'accounts.spotify.com': 500,
+  'api.spotify.com': 300,
+  'i.scdn.co': 200,
 };
 const DEFAULT_INTERVAL_MS = 500;
 
@@ -56,6 +59,7 @@ export const SECRET_ENV = [
   'GOOGLE_PICKER_API_KEY',
   'RESEND_API_KEY',
   'EMAIL_UNSUBSCRIBE_SECRET',
+  'SPOTIFY_CLIENT_SECRET',
 ];
 
 // Last line of defence for text shown to people: removes configured secret
@@ -121,11 +125,13 @@ async function fetchFollowingRedirects(
   start: string,
   host: string,
   init: RequestInit,
+  fetchImpl: typeof fetch = fetch,
 ): Promise<{ res: Response; url: string }> {
   let target = start;
   for (let hops = 0; ; hops++) {
     currentBudget()?.take();
-    const res = await fetch(target, { ...init, redirect: 'manual' }).catch((err) => {
+    const res = await fetchImpl(target, { ...init, redirect: 'manual' }).catch((err) => {
+      if (init.signal?.aborted) throw err;
       const cause = (err as { cause?: { code?: string } })?.cause?.code;
       throw new Error(`Could not reach ${host}${cause ? ` (${cause})` : ''}: ${err instanceof Error ? err.message : String(err)}`);
     });
@@ -245,4 +251,233 @@ export function parseJson<T>(res: FetchResponse): T {
 export function logServerError(label: string, err: unknown): void {
   const detail = err instanceof Error ? err.stack ?? err.message : String(err);
   console.error(`${label}:`, redactSecrets(detail));
+}
+
+export type AllowedImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
+export const ALLOWED_IMAGE_MIMES: ReadonlySet<AllowedImageMime> = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+export const DEFAULT_BINARY_MAX_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const DEFAULT_BINARY_TIMEOUT_MS = 10_000;
+
+export type BinaryFetchErrorCode =
+  | 'download_too_large'
+  | 'invalid_mime'
+  | 'http_error'
+  | 'timeout'
+  | 'fetch_error';
+
+export class BinaryFetchError extends Error {
+  public readonly url: string;
+
+  constructor(
+    public readonly code: BinaryFetchErrorCode,
+    url: string,
+    message: string,
+    public readonly status?: number,
+  ) {
+    const safeUrl = redactUrl(url);
+    super(message);
+    this.url = safeUrl;
+  }
+}
+
+// Validates file signature magic bytes for JPEG, PNG, and WebP so misconfigured
+// HTML/JSON responses served with image/* headers are rejected before storage.
+export function detectImageMime(bytes: Uint8Array): AllowedImageMime | null {
+  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    bytes.byteLength >= 12 &&
+    bytes[0] === 0x52 && // R
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x46 && // F
+    bytes[8] === 0x57 && // W
+    bytes[9] === 0x45 && // E
+    bytes[10] === 0x50 && // P
+    bytes[11] === 0x42 // B
+  ) {
+    return 'image/webp';
+  }
+  return null;
+}
+
+export interface FetchBinaryOptions {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  maxBytes?: number;
+  allowedMimes?: ReadonlySet<string>;
+  waitTurn?: (host: string) => Promise<void>;
+  fetchImpl?: typeof fetch;
+}
+
+export interface FetchBinaryResponse {
+  url: string;
+  status: number;
+  contentType: AllowedImageMime;
+  bytes: Uint8Array;
+}
+
+const binaryNextSlot = new Map<string, number>();
+
+async function waitBinaryTurn(host: string): Promise<void> {
+  const interval = HOST_INTERVAL_MS[host] ?? DEFAULT_INTERVAL_MS;
+  const now = Date.now();
+  const slot = Math.max(now, binaryNextSlot.get(host) ?? 0);
+  binaryNextSlot.set(host, slot + interval);
+  if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
+}
+
+async function readBinaryCapped(res: Response, maxBytes: number, url: string): Promise<Uint8Array> {
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      throw new BinaryFetchError('download_too_large', url, `Binary response exceeds ${maxBytes} bytes`);
+    }
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (total + value.byteLength > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new BinaryFetchError('download_too_large', url, `Binary response exceeds ${maxBytes} bytes`);
+    }
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+// Binary image download helper sharing the same SSRF, AXS, redirect, spacing,
+// and budget guards as createRateLimitedFetcher(), without decoding through TextDecoder.
+export async function fetchBinary(url: string, opts: FetchBinaryOptions = {}): Promise<FetchBinaryResponse> {
+  const parsed = assertPublicHttpUrl(url);
+  assertNotAxs(parsed);
+  const host = parsed.hostname.replace(/^www\./, '');
+  const maxBytes = opts.maxBytes ?? DEFAULT_BINARY_MAX_BYTES;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_BINARY_TIMEOUT_MS;
+  const allowedMimes = opts.allowedMimes ?? ALLOWED_IMAGE_MIMES;
+  const wait = opts.waitTurn ?? waitBinaryTurn;
+
+  await wait(host);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let res: Response;
+    let finalUrl: string;
+    try {
+      const out = await fetchFollowingRedirects(
+        url,
+        host,
+        {
+          signal: controller.signal,
+          headers: { 'User-Agent': userAgent(), ...opts.headers },
+        },
+        opts.fetchImpl ?? fetch,
+      );
+      res = out.res;
+      finalUrl = out.url;
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new BinaryFetchError('timeout', url, `Timed out downloading ${redactUrl(url)} after ${timeoutMs}ms`);
+      }
+      if (err instanceof BinaryFetchError) throw err;
+      throw new BinaryFetchError(
+        'fetch_error',
+        url,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+
+    if (res.status < 200 || res.status >= 300) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new BinaryFetchError(
+        'http_error',
+        finalUrl,
+        `HTTP ${res.status} for ${redactUrl(finalUrl)}`,
+        res.status,
+      );
+    }
+
+    const rawContentType = res.headers.get('content-type') ?? '';
+    const contentType = rawContentType.split(';')[0].trim().toLowerCase();
+    if (!allowedMimes.has(contentType)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new BinaryFetchError(
+        'invalid_mime',
+        finalUrl,
+        `Unsupported Content-Type "${contentType || '(none)'}" for ${redactUrl(finalUrl)}`,
+      );
+    }
+
+    const declared = res.headers.get('content-length');
+    if (declared !== null && declared.trim() !== '') {
+      const declaredNum = Number(declared);
+      if (Number.isFinite(declaredNum) && declaredNum > maxBytes) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new BinaryFetchError(
+          'download_too_large',
+          finalUrl,
+          `Response from ${host} is larger than ${maxBytes} bytes`,
+        );
+      }
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = await readBinaryCapped(res, maxBytes, finalUrl);
+    } catch (err) {
+      if (controller.signal.aborted) {
+        throw new BinaryFetchError('timeout', finalUrl, `Timed out reading ${redactUrl(finalUrl)} after ${timeoutMs}ms`);
+      }
+      if (err instanceof BinaryFetchError) throw err;
+      throw new BinaryFetchError('fetch_error', finalUrl, err instanceof Error ? err.message : String(err));
+    }
+
+    const detected = detectImageMime(bytes);
+    if (!detected || !allowedMimes.has(detected) || detected !== contentType) {
+      throw new BinaryFetchError(
+        'invalid_mime',
+        finalUrl,
+        `Magic bytes (${detected ?? 'unknown'}) do not match Content-Type "${contentType}" for ${redactUrl(finalUrl)}`,
+      );
+    }
+
+    return {
+      url: finalUrl,
+      status: res.status,
+      contentType: detected,
+      bytes,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
