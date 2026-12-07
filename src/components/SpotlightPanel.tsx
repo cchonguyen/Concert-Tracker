@@ -14,7 +14,14 @@ function cardTitle(card: SpotlightCard): string {
   if (card.kind === 'comingUp') return 'Coming up';
   if (card.kind === 'onThisDay') return 'On this day';
   if (card.kind === 'mostSeen') return `Most seen in ${card.data.year}`;
+  if (card.kind === 'nextMilestone') return 'Next milestone';
   return card.data.kind === 'streak' ? 'Streak' : 'Since your last show';
+}
+
+function milestoneUnit(kind: 'shows' | 'artists' | 'venues', n: number): string {
+  if (kind === 'shows') return n === 1 ? 'show' : 'shows';
+  if (kind === 'artists') return n === 1 ? 'artist' : 'artists';
+  return n === 1 ? 'venue' : 'venues';
 }
 
 function formatDay(d: string): string {
@@ -186,6 +193,25 @@ export const SpotlightPanel: React.FC<SpotlightPanelProps> = ({ cards, onOpenEve
               <span>{`${card.data.runnerUp.name}, ${card.data.runnerUp.count} shows`}</span>
             </p>
           )}
+        </div>
+      )}
+
+      {card.kind === 'nextMilestone' && (
+        <div className="space-y-2">
+          <div className="space-y-0.5">
+            <p className="font-display text-lg text-text">
+              {`${card.data.remaining} ${milestoneUnit(card.data.kind, card.data.remaining)} to ${card.data.target.toLocaleString()}`}
+            </p>
+            <p className="text-xs text-text-muted">
+              {`${card.data.current.toLocaleString()} of ${card.data.target.toLocaleString()} ${card.data.kind} so far.`}
+            </p>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden bg-line" aria-hidden="true">
+            <div
+              className="h-full bg-accent"
+              style={{ width: `${Math.min(100, Math.round((card.data.current / card.data.target) * 100))}%` }}
+            />
+          </div>
         </div>
       )}
 
