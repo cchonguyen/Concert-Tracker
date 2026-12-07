@@ -28,7 +28,6 @@ export const COOLING_MIN_BEFORE_SETS = 5;
 export const COOLING_LIMIT = 2;
 export const GONE_QUIET_MIN_SETS = 5;
 export const GONE_QUIET_MONTHS = 18;
-export const COMING_UP_LIMIT = 3;
 export const FIRSTS_MIN_SETS = 10;
 export const MILESTONE_MARKS = [10, 25, 50, 100, 250] as const;
 export const MILESTONE_NEAR_WITHIN = 5;
@@ -101,17 +100,6 @@ export interface GoneQuietGenre {
   lastEvent: string;
   lastEventId: string;
   lastAct: string;
-}
-
-export interface ComingUpItem {
-  key: string;
-  name: string;
-  actName: string;
-  eventName: string;
-  eventId: string;
-  venue?: string;
-  date: string | null;
-  firstSince?: string;
 }
 
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -488,47 +476,6 @@ export function goneQuiet(
   today: string,
 ): GoneQuietGenre | null {
   return allGoneQuiet(events, byArtist, vocab, today)[0] ?? null;
-}
-
-export function comingUp(
-  events: LoggedEvent[],
-  byArtist: Map<string, ArtistGenres>,
-  _vocab: GenreVocabulary | undefined,
-  today: string,
-  quietSince?: Map<string, string>,
-): ComingUpItem[] {
-  const upcoming = events
-    .filter((e) => attendanceOf(e, today) === 'upcoming')
-    .sort((a, b) => (eventSortDate(a) ?? '9999-99-99').localeCompare(eventSortDate(b) ?? '9999-99-99') || a.name.localeCompare(b.name));
-
-  const seenKeys = new Set<string>();
-  const out: ComingUpItem[] = [];
-
-  for (const e of upcoming) {
-    const date = eventDisplayDate(e);
-    for (const s of e.seen) {
-      const g = byArtist.get(s.key);
-      if (!g?.genres.length) continue;
-      for (const x of g.genres) {
-        const k = genreKey(x.style);
-        if (!k || seenKeys.has(k)) continue;
-        seenKeys.add(k);
-        out.push({
-          key: k,
-          name: x.style,
-          actName: s.name,
-          eventName: e.name,
-          eventId: e.id,
-          venue: e.venue,
-          date,
-          firstSince: quietSince?.get(k),
-        });
-        if (out.length >= COMING_UP_LIMIT) return out;
-      }
-    }
-  }
-
-  return out;
 }
 
 export interface GenreFirstItem {
