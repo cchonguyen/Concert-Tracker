@@ -202,6 +202,7 @@ export async function runResolvePortraits(
     const pendingFailures: Array<{
       trace: PortraitResolveTrace;
       errorCode: string;
+      errorDetail?: string;
     }> = [];
 
     let readyCount = 0;
@@ -238,6 +239,7 @@ export async function runResolvePortraits(
         pendingFailures.push({
           trace,
           errorCode: trace.error ?? 'fetch_error',
+          errorDetail: trace.errorDetail,
         });
         continue;
       }
@@ -283,7 +285,8 @@ export async function runResolvePortraits(
       } catch (err) {
         if (err instanceof BudgetExhausted) throw err;
         const code = err instanceof PortraitResizeError ? err.code : 'storage_error';
-        pendingFailures.push({ trace, errorCode: code });
+        const detail = err instanceof Error ? err.message : String(err);
+        pendingFailures.push({ trace, errorCode: code, errorDetail: detail });
       }
     }
 
@@ -388,9 +391,19 @@ export async function runResolvePortraits(
         job.waitingReason = undefined;
         shouldRequeue = false;
       }
+      const firstFailure = pendingFailures[0];
+      let failureSummary = '';
+      if (firstFailure) {
+        const cleanDetail = firstFailure.errorDetail
+          ? redactSecrets(firstFailure.errorDetail).trim().replace(/\.+$/, '')
+          : '';
+        failureSummary = cleanDetail
+          ? ` (${firstFailure.errorCode}: ${cleanDetail})`
+          : ` (${firstFailure.errorCode})`;
+      }
       appendLog(
         job,
-        `Resolved ${readyCount} portrait(s), ${missingCount} missing, ${failedCount} failed.`,
+        `Resolved ${readyCount} portrait(s), ${missingCount} missing, ${failedCount} failed${failureSummary}.`,
         now,
       );
     }
