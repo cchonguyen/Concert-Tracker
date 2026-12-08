@@ -1,6 +1,6 @@
 # Artist photo showcase (big uses of artist portraits)
 
-Status: Approved scope, not built. Charlie asked for this on 2026-12-07 and picked the ideas on 2026-12-08. Built on top of [artist-portraits.md](artist-portraits.md).
+Status: Approved, not built. Charlie asked for this on 2026-12-07 and picked the ideas on 2026-12-08. Built on top of [artist-portraits.md](artist-portraits.md).
 Mockups (round 3, the approved look): https://claude.ai/artifact/XWz8MZfc6HCpsMsLhZC4Df
 
 ## Why
@@ -16,7 +16,7 @@ Parked, not in this spec: **3. Ticket stub art** (Charlie wants a separate mocku
 
 ## Charlie's look decisions (2026-12-08)
 - **Banners (1 and 2):** the photo sits on the right and takes up **at most half** of the banner. It fades into a dark accent wash on the left, so left-aligned text stays readable. The wash is dark: about 24% accent over near-black at the left edge, falling to near-black at the right. On the event header the photo is two-tone (greyscale, multiplied with the accent and second colour).
-- **Ranking (4):** a grid of tiles, not overlapping cutouts. Every photo gets the same treatment, and names and counts sit in a strip below each photo, never over a face. The look is **4A Torn paper** (recommended, awaiting Charlie's pick in round 4; 4B Gig poster and 4C Flyer wall are the alternatives in the mockup). Round 3's overlapping collage and round 2's polaroids were rejected: overlapping hid faces and names, toning only some photos looked uneven, and polaroids clashed with the site.
+- **Ranking (4):** a grid of tiles, not overlapping cutouts. Every photo gets the same treatment, and names and counts sit in a strip below each photo, never over a face. The look is **4A Torn paper**, which Charlie picked on 2026-12-08 over 4B Gig poster and 4C Flyer wall. Round 3's overlapping collage and round 2's polaroids were rejected: overlapping hid faces and names, toning only some photos looked uneven, and polaroids clashed with the site.
 - **Share (6) and Year in review (7):** as mocked up.
 - Corners follow the current square-corner tokens (slices 60.1373 to 60.1375), not the rounded corners in the mockups.
 
@@ -56,7 +56,7 @@ Parked, not in this spec: **3. Ticket stub art** (Charlie wants a separate mocku
 - Ranking (Artists > Most seen) gets a third view in its existing `Segmented` control: **Photos**, beside the detailed and compact views. The choice is remembered under the same `VIEW_KEY`.
 - It shows the top 10 by times seen (ties by name, as the list does) in a fixed 6-column grid with no overlap. #1 takes 3×3 cells, #2 takes 2×2, #3 to #7 take one cell each, and #8 to #10 take wide 2×1 cells. The layout map lives in a pure helper (`src/services/rankingTiles.ts`, tested). It returns grid areas for any count from 1 to 10, so a member with fewer artists gets a smaller grid with no holes.
 - Each tile is a photo (cover, `object-position: 50% 22%`) with a label strip underneath: rank, name (wrapping to two lines, no ellipsis) and a pink count numeral ("16×"). #1 also shows "first to latest year" in mono. Nothing is drawn over the photo.
-- **4A Torn paper treatment:** full colour on every tile. The photo has a torn top edge (`clip-path`), each tile tilts by a fixed -1.4 to 1.3 degrees, every third tile has `PostIt`-style tape on its top edge, and label strips alternate paper and pink with the post-it shadow. (4B: every photo two-tone in accent and pink on a paper sheet, dark strips. 4C: halftone dots, name band on top, round pink count sticker. Swap the treatment if Charlie picks another; the grid and helper stay the same.)
+- **4A Torn paper treatment:** full colour on every tile. The photo has a torn top edge (`clip-path`), each tile tilts by a fixed -1.4 to 1.3 degrees, every third tile has `PostIt`-style tape on its top edge, and label strips alternate paper and pink with the post-it shadow. 
 - Tiles without `urlLg` use the small portrait for one-cell tiles and the letter tile for #1 and #2.
 - Hover or focus straightens and lifts a tile (off under reduced motion). Tap opens the artist page. Under 700 px the grid is two columns, #1 spans 2×2 and the rest are one cell each.
 

@@ -47,7 +47,7 @@ Finished slices move to `.spec/archive/HISTORY.md`, `.spec/archive/HISTORY-2026-
 - [ ] **Slice 62.2: PhotoBanner** [UI / VISUAL] Photo on the right half, dark accent wash, fade, duotone option. Target files: src/components/ui/PhotoBanner.tsx, docs/design-system/
 - [ ] **Slice 62.3: Artist page** [UI / VISUAL] Banner, post-it counts, full show list. Target files: src/components/ArtistPage.tsx, src/components/ArtistsView.tsx, src/services/nav.ts
 - [ ] **Slice 62.4: Event header banner** [UI / VISUAL] Duotone banner for shows named after one act. Target files: src/components/PosterHeader.tsx, src/components/EventDetail.tsx
-- [ ] **Slice 62.5: Ranking photo tiles** [CORE / DATA] Photos view with the look Charlie picks in round 4. Target files: src/services/rankingTiles.ts, src/components/RankingTiles.tsx, src/components/ArtistsView.tsx, tests
+- [ ] **Slice 62.5: Ranking photo tiles** [CORE / DATA] Photos view, 4A Torn paper look (Charlie's pick). Target files: src/services/rankingTiles.ts, src/components/RankingTiles.tsx, src/components/ArtistsView.tsx, tests
 - [ ] **Slice 62.6: Most seen share card** [UI / VISUAL] Canvas card and share page collage. Target files: src/components/ShareCards.tsx, src/server/share/page.ts
 - [ ] **Slice 62.7: Share link preview image** [CORE / DATA] Owner opt-in PNG in R2 and og tags. Target files: src/server/share/routes.ts, src/server/share/page.ts, src/server/share/card.ts, src/components/SharePanel.tsx, docs/architecture/18-public-pages.md, tests
 - [ ] **Slice 62.8: Year in review story** [CORE / DATA] yearStory and swipe story. Target files: src/services/yearStory.ts, src/components/YearStory.tsx, src/components/StatsView.tsx, tests

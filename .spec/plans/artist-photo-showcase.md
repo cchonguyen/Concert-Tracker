@@ -23,7 +23,7 @@ Slices:
 - 62.2 [UI / VISUAL] Shared `PhotoBanner` (photo right half, dark accent wash, fade) and design-system entry.
 - 62.3 [UI / VISUAL] Artist page with banner, post-it counts and show list.
 - 62.4 [UI / VISUAL] Event detail header banner for shows named after one act.
-- 62.5 [CORE / DATA] Ranking photo tiles view (look picked by Charlie in round 4) and tested layout helper.
+- 62.5 [CORE / DATA] Ranking photo tiles view (4A Torn paper, picked by Charlie) and tested layout helper.
 - 62.6 [UI / VISUAL] "Most seen" share card and share page collage.
 - 62.7 [CORE / DATA] Share link preview image (owner opt-in, R2, og tags).
 - 62.8 [CORE / DATA] Year in review story with tested `yearStory`.
