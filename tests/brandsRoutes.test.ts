@@ -57,15 +57,19 @@ test('errors map to HTTP statuses; unknown errors are 500', () => {
   assert.deepEqual(brandErrorStatus(new Error('boom')), { status: 500, error: 'boom' });
 });
 
-test('list returns each brand with its series and edition counts', async () => {
+test('list returns each brand with its series, editions and counts', async () => {
   const store = createMemoryBrandStore(
     [{ id: 'b-edc', name: 'EDC', aliases: [], organizationId: null }],
-    [{ slug: 'edc-las-vegas', brandId: 'b-edc' }],
-    ['edc-las-vegas', 'edc-las-vegas'],
+    [{ slug: 'edc-las-vegas', brandId: 'b-edc', name: 'EDC Las Vegas' }],
+    [
+      { id: 'e1', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2024', year: 2024, startDate: '2024-05-17', status: 'verified' },
+      { id: 'e2', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2025', year: 2025, startDate: '2025-05-16', status: 'verified' },
+    ],
   );
   const rows = await brandActions(store).list();
   assert.deepEqual(
     rows.map((r) => [r.id, r.seriesCount, r.editionCount]),
     [['b-edc', 1, 2]],
   );
+  assert.deepEqual(rows[0].series.map((s) => [s.slug, s.name, s.editions.map((e) => e.id)]), [['edc-las-vegas', 'EDC Las Vegas', ['e2', 'e1']]]);
 });

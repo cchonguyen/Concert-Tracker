@@ -8,6 +8,14 @@ export interface BrandRecord {
   organizationId: string | null;
   seriesCount: number;
   editionCount: number;
+  // The brand's series by name, each with its shared editions newest first.
+  series: BrandSeries[];
+}
+
+export interface BrandSeries {
+  slug: string;
+  name: string;
+  editions: Array<{ id: string; name: string; year?: number | null; startDate?: string | null; status?: string | null }>;
 }
 
 // One applied change. `undoneAt` is set once it has been undone.
@@ -32,7 +40,8 @@ const patch = (body: unknown): RequestInit => ({ method: 'PATCH', body: JSON.str
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
 export const brandsApi = {
-  list: () => call<{ brands: BrandRecord[] }>('/api/manage/brands').then((r) => r.brands),
+  list: () =>
+    call<{ brands: BrandRecord[] }>('/api/manage/brands').then((r) => r.brands.map((b) => ({ ...b, series: b.series ?? [] }))),
   rename: (id: string, name: string) =>
     call<BrandHistoryEntry>(`/api/manage/brands/${encodeURIComponent(id)}`, patch({ name })),
   // organizationId null detaches the brand from its organization.

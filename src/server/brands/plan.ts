@@ -13,21 +13,57 @@ export interface BrandRow {
 export interface SeriesLink {
   slug: string;
   brandId: string | null;
+  name?: string; // the series' shared name; the slug stands in when it is missing
 }
 
-// A brand as the Brands tab shows it: how many series and editions it has.
+// One shared edition, as much as the Brands tab needs to list and link it.
+export interface EditionBrief {
+  id: string;
+  seriesSlug: string;
+  name: string;
+  year?: number | null;
+  startDate?: string | null;
+  status?: string | null;
+}
+
+export interface BrandSeriesRow {
+  slug: string;
+  name: string;
+  editions: Array<Omit<EditionBrief, 'seriesSlug'>>;
+}
+
+// A brand as the Brands tab shows it: its series, each with its editions, plus the counts.
 export interface BrandListRow extends BrandRow {
   seriesCount: number;
   editionCount: number;
+  series: BrandSeriesRow[];
 }
 
-// Counts per brand. A series counts once; each edition counts toward its series' brand.
-export function brandCounts(brands: readonly BrandRow[], series: readonly SeriesLink[], editionSeriesSlugs: readonly string[]): BrandListRow[] {
-  const brandOf = new Map(series.map((s) => [s.slug, s.brandId]));
+// Newest first: start date, then year; editions with neither go last, by name.
+const sortKey = (e: EditionBrief): string => e.startDate ?? (e.year ? `${e.year}` : '');
+const newestFirst = (a: EditionBrief, b: EditionBrief): number => {
+  const ka = sortKey(a);
+  const kb = sortKey(b);
+  if (ka !== kb) return ka < kb ? 1 : -1;
+  return a.name.localeCompare(b.name);
+};
+
+// Series and editions per brand. A series counts once; each edition counts toward its
+// series' brand. Series are listed by name, editions newest first.
+export function brandCounts(brands: readonly BrandRow[], series: readonly SeriesLink[], editions: readonly EditionBrief[]): BrandListRow[] {
+  const bySeries = new Map<string, EditionBrief[]>();
+  for (const e of editions) bySeries.set(e.seriesSlug, [...(bySeries.get(e.seriesSlug) ?? []), e]);
   return brands.map((b) => {
-    const seriesCount = series.filter((s) => s.brandId === b.id).length;
-    const editionCount = editionSeriesSlugs.filter((slug) => brandOf.get(slug) === b.id).length;
-    return { ...b, aliases: [...b.aliases], seriesCount, editionCount };
+    const own: BrandSeriesRow[] = series
+      .filter((s) => s.brandId === b.id)
+      .map((s) => ({
+        slug: s.slug,
+        name: s.name?.trim() || s.slug,
+        editions: [...(bySeries.get(s.slug) ?? [])].sort(newestFirst).map(({ seriesSlug: _slug, ...rest }) => rest),
+      }))
+      .sort((x, y) => x.name.localeCompare(y.name));
+    const editionCount = own.reduce((n, s) => n + s.editions.length, 0);
+    return { ...b, aliases: [...b.aliases], seriesCount: own.length, editionCount, series: own };
   });
 }
 
