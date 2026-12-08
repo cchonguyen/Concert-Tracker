@@ -20,6 +20,8 @@ import { PostIt } from './ui/PostIt';
 import { Segmented } from './ui/Segmented';
 import { ArtistAvatar } from './ui/ArtistAvatar';
 import { useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
+import { yearStory } from '../services/yearStory';
+import { YearStory } from './YearStory';
 
 // Count tiles are post-its (docs/specs/landing-look.md): tilts and tones repeat in this order.
 const NOTE_TILTS = [-1.25, 1, -0.75, 1.25, -0.5, 0.75];
@@ -399,6 +401,9 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
   const reviewYears = years.filter((y) => y.events > 0).map((y) => y.year).reverse();
   const year = pickedYear ?? reviewYears[0];
   const review = useMemo(() => (year ? yearInReview(past, year) : null), [past, year]);
+  // "Play your year" (docs/specs/artist-photo-showcase.md §7): built only when opened.
+  const [storyOpen, setStoryOpen] = useState(false);
+  const story = useMemo(() => (storyOpen && year ? yearStory(past, year, portraits) : []), [storyOpen, past, year, portraits]);
   const prevEvents = useMemo(
     () => (year && years.some((y) => y.year === year - 1 && y.events > 0) ? yearInReview(past, year - 1).events : undefined),
     [past, years, year],
@@ -504,6 +509,14 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
             </div>
           </div>
           <YearTicket review={review} prevEvents={prevEvents} />
+          <button
+            type="button"
+            onClick={() => setStoryOpen(true)}
+            className="btn-pop inline-flex min-h-11 items-center gap-2 rounded-control bg-accent-fill px-4 py-2 text-sm font-semibold text-on-accent sm:min-h-9"
+          >
+            <span aria-hidden="true">▶</span> Play your {year}
+          </button>
+          {storyOpen && story.length > 0 && <YearStory year={year} cards={story} onClose={() => setStoryOpen(false)} />}
           <ul className="space-y-1 text-sm text-text-muted">
             {review.topArtist && (
               <li className="flex items-center gap-2">
