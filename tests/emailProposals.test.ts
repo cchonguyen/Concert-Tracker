@@ -55,3 +55,13 @@ test('proposals: unreadable rows keep the subject; flags map to the host names',
   assert.equal(rows.find((r) => r.status === 'unreadable')?.name, 'Order 123');
   assert.deepEqual(rows.find((r) => r.status === 'new')?.flags, ['transferred_away']);
 });
+
+test('proposals: an unreadable row keeps why; a later scan that reads the email clears it', () => {
+  const unreadable = proposal({ status: 'unreadable', name: undefined, rawSubject: 'Order 123', unreadableReason: 'No readable event date.' });
+  const [row] = mergeProposals([], [unreadable], scanned, [], now);
+  assert.equal(row.unreadableReason, 'No readable event date.');
+  const [fixed] = mergeProposals([row], [proposal()], scanned, [], now);
+  assert.equal(fixed.status, 'new');
+  assert.equal(fixed.name, 'Bonobo');
+  assert.equal(fixed.unreadableReason, undefined);
+});

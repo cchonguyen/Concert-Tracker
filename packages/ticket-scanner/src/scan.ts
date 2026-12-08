@@ -222,6 +222,7 @@ function group(outcomes: Outcome[]): EmailImportProposal[] {
       const p = blank(key, o.seller);
       p.status = 'unreadable';
       p.rawSubject = o.email.subject;
+      p.unreadableReason = o.unreadable ?? 'No event was read from the email.';
       link(p, o);
       byKey.set(key, p);
       continue;
@@ -235,6 +236,7 @@ function group(outcomes: Outcome[]): EmailImportProposal[] {
       const p = blank(key, o.seller);
       p.status = 'unreadable';
       p.rawSubject = o.email.subject;
+      p.unreadableReason = 'The event name read is not in the email.';
       link(p, o);
       byKey.set(key, p);
       continue;

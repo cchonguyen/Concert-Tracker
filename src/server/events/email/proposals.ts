@@ -63,6 +63,12 @@ export function mergeProposals(
       // The new reader understood an email the old one could not.
       row.status = 'new';
       row.name = undefined;
+      row.unreadableReason = undefined;
+      touched = true;
+    }
+    const reason = typeof p.unreadableReason === 'string' ? p.unreadableReason.slice(0, 200) : undefined;
+    if (row.status === 'unreadable' && p.status === 'unreadable' && reason && row.unreadableReason !== reason) {
+      row.unreadableReason = reason;
       touched = true;
     }
     for (const m of messages) {

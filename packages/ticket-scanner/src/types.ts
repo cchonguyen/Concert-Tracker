@@ -52,5 +52,6 @@ export interface EmailImportProposal {
     sentAt: string;
   }>;
   rawSubject?: string; // kept on 'unreadable' and 'skipped' rows so the user can find the email
+  unreadableReason?: string; // why no reader understood an 'unreadable' row's email, so the reader can be fixed
   messageLinks: string[];
 }

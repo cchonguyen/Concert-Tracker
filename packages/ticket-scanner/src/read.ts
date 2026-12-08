@@ -56,10 +56,12 @@ export function venueFrom(line: string | undefined): Quoted | undefined {
   return quoted(v);
 }
 
-// "Hollywood, CA" or "Los Angeles, California" as "City, ST".
+// "Hollywood, CA" or "Los Angeles, California" as "City, ST". A postal
+// code after it ("Toronto, ON - M3K 2B6", "Las Vegas, NV - 89115") is read
+// past; the quote keeps the whole line.
 export function cityFrom(text: string | undefined): Quoted | undefined {
   const t = text?.trim();
-  const m = t?.match(/^([^,\d]+),\s*([A-Za-z .]+)$/);
+  const m = t?.replace(/\s*-?\s*(?:\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/, '').match(/^([^,\d]+),\s*([A-Za-z .]+)$/);
   if (!m || /^(tba|tbd)$/i.test(m[1].trim())) return undefined;
   const label = cityLabel(m[1], m[2]);
   return label && label !== m[1].trim() ? quoted(label, t!) : undefined;
@@ -83,8 +85,10 @@ export function count(line: string | undefined): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+// As written. A dollar sign with a country before it ("CA$848.00") keeps
+// the prefix, so it is never taken for US dollars.
 export function money(line: string | undefined): string | undefined {
-  const m = line?.match(/(?:[$€£]\s?[\d,]+(?:\.\d{2})?|\bfree\b)/i);
+  const m = line?.match(/(?:(?:\b[A-Z]{1,3})?[$€£]\s?[\d,]+(?:\.\d{2})?|\bfree\b)/i);
   return m?.[0].replace(/\s+/g, '');
 }
 
