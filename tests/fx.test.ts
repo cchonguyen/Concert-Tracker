@@ -48,3 +48,13 @@ test('money: a price is written in its own currency, with a rough US figure', ()
   assert.equal(usdHint(40, undefined, rates), '');
   assert.equal(usdHint(168, 'EUR', rates), '');
 });
+
+// Slice 64.4: totals convert to US dollars with the rates; a price with no rate is left out.
+import { summarize } from '../src/services/table.ts';
+test('summarize totals convert other currencies and skip ones with no rate', () => {
+  const ev = (id: string, ticketPrice: number, ticketCurrency?: string) => ({ id, name: id, startDate: '2026-01-01', companions: [], seen: [], ticketPrice, ...(ticketCurrency ? { ticketCurrency } : {}) }) as any;
+  const rows = [ev('a', 100), ev('b', 150, 'CAD'), ev('c', 50, 'JPY')];
+  const s = summarize(rows, '2026-12-08', { CAD: 1.5 });
+  assert.equal(s.totalPrice, 200);
+  assert.equal(s.priced, 2);
+});

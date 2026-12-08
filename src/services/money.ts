@@ -2,8 +2,6 @@
 // price without a currency is US dollars. Rates are units per US dollar, from
 // GET /api/fx; a rough estimate, never the rate on the day you paid.
 
-import { isSampleMode } from './sampleMode';
-
 export type FxTable = Record<string, number>;
 
 const SIGNS: Record<string, string> = { USD: '$', CAD: 'CA$', AUD: 'A$', NZD: 'NZ$', MXN: 'MX$', EUR: '€', GBP: '£' };
@@ -31,16 +29,4 @@ export function usdHint(value: number, currency: string | undefined, rates: FxTa
   if (!currency || currency === 'USD') return '';
   const usd = toUsd(value, currency, rates);
   return usd === undefined ? '' : `≈ US$${Math.round(usd).toLocaleString('en-US')}`;
-}
-
-let cached: Promise<FxTable | null> | null = null;
-
-// The rates, asked for once per page load; never in sample mode.
-export function loadFx(fetchImpl: typeof fetch = fetch): Promise<FxTable | null> {
-  if (isSampleMode()) return Promise.resolve(null);
-  cached ??= fetchImpl('/api/fx', { credentials: 'same-origin' })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((body) => (body && typeof body.rates === 'object' ? (body.rates as FxTable) : null))
-    .catch(() => null);
-  return cached;
 }

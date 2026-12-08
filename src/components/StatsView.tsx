@@ -1,5 +1,6 @@
 import { levelOf } from '../server/events/genreVocabulary';
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
+import { useFx } from './useFx';
 import { motion, useReducedMotion } from 'motion/react';
 import { genresApi, GenresList, LoggedEvent } from '../services/lineupApi';
 import { formatSets, genreMix, genresByArtist } from '../services/genres';
@@ -408,7 +409,8 @@ export const StatsView: React.FC<StatsViewProps> = ({ events, onOpen, onOpenTabl
     [past, year, byArtist, genreData.vocabulary, today],
   );
   const f = useMemo(() => facts(past), [past]);
-  const totals = useMemo(() => allTime(events, today), [events, today]);
+  const fx = useFx(events);
+  const totals = useMemo(() => allTime(events, today, fx), [events, today, fx]);
   const ranks = useMemo(
     () => Object.fromEntries((['artist', 'venue', 'city', 'companion'] as RankBy[]).map((by) => [by, top(past, by, 8)])) as Record<RankBy, Ranked[]>,
     [past],

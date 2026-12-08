@@ -14,6 +14,8 @@ import { PostIt } from './ui/PostIt';
 import { NameList } from './ui/NameList';
 import { Segmented } from './ui/Segmented';
 import { PhotoLayer } from './ui/PhotoBanner';
+import { priceLabel, usdHint } from '../services/money';
+import { useFx } from './useFx';
 
 export type TearState = 'idle' | 'tearing' | 'torn';
 
@@ -57,6 +59,7 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
   const wide = useWide();
   const [photoFailed, setPhotoFailed] = useState(false);
   useEffect(() => setPhotoFailed(false), [photoUrl]);
+  const fx = useFx([event]);
   const photo = photoUrl && !photoFailed ? photoUrl : undefined;
   const lines = ticketLines(
     title,
@@ -78,7 +81,10 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
   const parts = shortDate(event);
   const admit = event.peopleLocked ? Number.NaN : admitCount(event.companions);
   const factItems: Array<{ k: string; v: string }> = [];
-  if (event.ticketPrice != null) factItems.push({ k: 'PRICE', v: money(event.ticketPrice) });
+  if (event.ticketPrice != null) {
+    const hint = usdHint(event.ticketPrice, event.ticketCurrency, fx);
+    factItems.push({ k: 'PRICE', v: event.ticketCurrency ? `${priceLabel(event.ticketPrice, event.ticketCurrency)}${hint ? ` (${hint})` : ''}` : money(event.ticketPrice) });
+  }
   if (facts?.orderLast4) factItems.push({ k: 'ORDER', v: `…${facts.orderLast4}` });
   if (facts?.seller) factItems.push({ k: 'SELLER', v: facts.seller });
   if (facts?.tickets != null) factItems.push({ k: 'TICKETS', v: String(facts.tickets) });
@@ -113,6 +119,7 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
   const sentence = stubSentence({
     admit,
     price: event.ticketPrice ?? undefined,
+    currency: event.ticketCurrency,
     went: state === 'went' && dateLine ? dateLine : undefined,
   });
 
