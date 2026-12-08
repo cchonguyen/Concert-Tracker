@@ -757,6 +757,7 @@
         "minHeight": "minimum height (default 320); grows with content",
         "children": "left-side content, e.g. a PosterHeading and PostIt counts"
       },
+      "exports": "PhotoLayer: the masked photo and duotone on their own, for surfaces that keep their own background (the event ticket header places it at z-index -1 inside the isolated ticket, above the paper and under the words)",
       "states": [
         "photo",
         "wash only (no large photo, or it failed to load)"

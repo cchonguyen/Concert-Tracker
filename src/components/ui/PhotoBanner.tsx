@@ -37,6 +37,57 @@ function useNarrow(query = '(max-width: 599px)'): boolean {
   return narrow;
 }
 
+// The photo itself, faded in from its left edge (and its bottom when narrow), in colour or duotone.
+// Decorative: empty alt, aria-hidden. The parent places and sizes it; PhotoBanner and the event header use it.
+export function PhotoLayer({
+  src,
+  tone = 'wash',
+  narrow = false,
+  className = '',
+  style,
+  onError,
+}: {
+  src: string;
+  tone?: 'wash' | 'duotone';
+  narrow?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  onError?: () => void;
+}) {
+  const mask = narrow ? NARROW_FADE : SIDE_FADE;
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none overflow-hidden ${className}`}
+      style={{
+        WebkitMaskImage: mask,
+        maskImage: mask,
+        ...(narrow ? { WebkitMaskComposite: 'source-in', maskComposite: 'intersect' } : {}),
+        ...style,
+      }}
+    >
+      <img
+        src={src}
+        alt=""
+        decoding="async"
+        className="h-full w-full object-cover"
+        style={{ objectPosition: '50% 25%', ...(tone === 'duotone' ? { filter: 'grayscale(1) contrast(1.1)' } : {}) }}
+        onError={onError}
+      />
+      {tone === 'duotone' && (
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'linear-gradient(90deg, var(--accent-500), color-mix(in oklab, var(--la-second) 70%, var(--accent-500)))',
+            mixBlendMode: 'multiply',
+            opacity: 0.85,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 // A wide banner with an artist photo on the right (docs/specs/artist-photo-showcase.md §2).
 // "Big only when sharp": callers pass only a large variant; with none (or if it fails to load)
 // the banner keeps the same layout and height and shows the wash alone.
@@ -46,14 +97,6 @@ export function PhotoBanner({ src, tone = 'wash', minHeight = 320, className = '
   useEffect(() => setFailed(false), [src]);
   const showPhoto = Boolean(src) && !failed;
 
-  const mask = narrow ? NARROW_FADE : SIDE_FADE;
-  const photoBox: CSSProperties = {
-    width: narrow ? '72%' : '50%',
-    WebkitMaskImage: mask,
-    maskImage: mask,
-    ...(narrow ? { WebkitMaskComposite: 'source-in', maskComposite: 'intersect' } : {}),
-  };
-
   return (
     <div
       className={`relative isolate flex items-end overflow-hidden ${className}`}
@@ -61,26 +104,14 @@ export function PhotoBanner({ src, tone = 'wash', minHeight = 320, className = '
       data-photo={showPhoto ? 'yes' : 'no'}
     >
       {showPhoto && (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 -z-10" style={photoBox}>
-          <img
-            src={src!}
-            alt=""
-            decoding="async"
-            className="h-full w-full object-cover"
-            style={{ objectPosition: '50% 25%', ...(tone === 'duotone' ? { filter: 'grayscale(1) contrast(1.1)' } : {}) }}
-            onError={() => setFailed(true)}
-          />
-          {tone === 'duotone' && (
-            <div
-              className="absolute inset-0"
-              style={{
-                background: 'linear-gradient(90deg, var(--accent-500), color-mix(in oklab, var(--la-second) 70%, var(--accent-500)))',
-                mixBlendMode: 'multiply',
-                opacity: 0.85,
-              }}
-            />
-          )}
-        </div>
+        <PhotoLayer
+          src={src!}
+          tone={tone}
+          narrow={narrow}
+          onError={() => setFailed(true)}
+          className="absolute inset-y-0 right-0 -z-10"
+          style={{ width: narrow ? '72%' : '50%' }}
+        />
       )}
       <div className="w-full px-[clamp(18px,4vw,40px)] py-7">{children}</div>
     </div>

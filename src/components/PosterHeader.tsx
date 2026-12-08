@@ -13,6 +13,7 @@ import { Button } from './ui/Button';
 import { PostIt } from './ui/PostIt';
 import { NameList } from './ui/NameList';
 import { Segmented } from './ui/Segmented';
+import { PhotoLayer } from './ui/PhotoBanner';
 
 export type TearState = 'idle' | 'tearing' | 'torn';
 
@@ -46,12 +47,17 @@ interface Props {
   showNumber: number | null; // Your place among the shows you went to, when counted.
   tear: TearState;
   onWhoSaw: () => void; // Opens the Who you saw section.
+  // Large photo of the act the show is named after (docs/specs/artist-photo-showcase.md §4), or none.
+  photoUrl?: string;
 }
 
 // The top of the event detail: a true ticket. The body has the kicker, the big line (rules in src/services/ticket.ts),
 // the date and the place. The stub end has only the pieces the event has, in the order docs/archive/ticket-stub.md gives.
-export function PosterHeader({ title, dateLine, placeLine, kind, event, state, seen, inferredBilling = {}, facts, showNumber, tear, onWhoSaw }: Props) {
+export function PosterHeader({ title, dateLine, placeLine, kind, event, state, seen, inferredBilling = {}, facts, showNumber, tear, onWhoSaw, photoUrl }: Props) {
   const wide = useWide();
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => setPhotoFailed(false), [photoUrl]);
+  const photo = photoUrl && !photoFailed ? photoUrl : undefined;
   const lines = ticketLines(
     title,
     seen.map((s): TicketAct => (s.role ? { name: s.name, role: s.role } : { name: s.name, role: inferredBilling[s.key]?.role, inferred: Boolean(inferredBilling[s.key]) })),
@@ -110,8 +116,26 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
     went: state === 'went' && dateLine ? dateLine : undefined,
   });
 
+  // The photo sits in the ticket body's right part, behind the text (the ticket is isolated; at z -1, after the paper ::before in tree order, it paints
+  // above its paper and below its words). Columns: up to the stub. Rows: the body area above the stub.
+  const photoLayer = photo ? (
+    <PhotoLayer
+      src={photo}
+      tone="duotone"
+      narrow={!wide}
+      onError={() => setPhotoFailed(true)}
+      className="absolute z-[-1] opacity-90 [:root[data-theme=light]_&]:opacity-60"
+      style={
+        wide
+          ? { top: 0, bottom: 0, right: 'var(--ticket-stub-w)', width: '42%' }
+          : { top: 0, right: 0, width: '62%', height: 'var(--notch-y, 60%)' }
+      }
+    />
+  ) : null;
+
   const body = (
     <>
+      {photoLayer}
       {kicker.length > 0 && <TicketKicker items={kicker} />}
       <TicketHeadline names={lines.big} />
       {lines.showEventLine && <TicketEventLine>{title}</TicketEventLine>}
@@ -154,6 +178,7 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
         stub={stub}
         tearing={tear === 'tearing'}
         torn={tear === 'torn'}
+        className={photo ? 'isolate' : ''}
       />
     </header>
   );
