@@ -203,3 +203,30 @@ test('share page stats match the app\'s Stats for the same events', () => {
 test('escapeHtml covers the five characters', () => {
   assert.equal(escapeHtml(`<a href="x" title='y'>&</a>`), '&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;');
 });
+
+test('the share page collage uses large portraits for the six most seen, and only when one has a photo', async () => {
+  const { withCollagePhotos } = await import('../src/server/share/door.ts');
+  const base = buildShareView([], settings, new Date('2026-06-01T00:00:00Z'), {});
+  const names = ['Bonobo', 'Odesza', 'Tycho', 'Kiasmos', 'Lane 8', 'Rufus', 'Seventh <Act>'];
+  const view = { ...base, mostSeen: names.map((name, i) => ({ name, count: 10 - i })) };
+  const rows = [
+    { artistKey: 'bonobo', portraitStatus: 'ready', portraitKey: 'artists/a.webp', portraitKeyLg: 'artists/a-640.webp' },
+    { artistKey: 'tycho', portraitStatus: 'ready', portraitKey: 'artists/b.webp', portraitKeyLg: 'artists/b-640.webp', portraitKeepSmall: true },
+    { artistKey: 'odesza', portraitStatus: 'ready', portraitKey: 'artists/c.webp' },
+  ];
+  let asked: string[] = [];
+  const store = { getArtistPortraits: async (keys: string[]) => ((asked = keys), rows) } as never;
+  const out = await withCollagePhotos(store, view);
+  assert.equal(asked.length, 6, 'only the six most seen are looked up');
+  assert.equal(out.mostSeen[0].photo, '/portraits/artists/a-640.webp');
+  assert.equal(out.mostSeen[1].photo, undefined, 'no large variant');
+  assert.equal(out.mostSeen[2].photo, undefined, 'kept small by the owner');
+  const html = renderSharePage(out);
+  assert.match(html, /<div class="collage">/);
+  assert.equal((html.match(/<figure>/g) ?? []).length, 6);
+  assert.ok(!html.includes('Seventh <Act>'), 'names are escaped');
+
+  assert.ok(!renderSharePage(view).includes('class="collage"'), 'no photos, no collage');
+  const broken = { getArtistPortraits: async () => { throw new Error('down'); } } as never;
+  assert.deepEqual(await withCollagePhotos(broken, view), view);
+});

@@ -27,6 +27,7 @@ main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
 h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-0.015em}
 h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:32px 0 12px}h3{font-size:16px;font-weight:800;margin:20px 0 8px;color:var(--ink)}
 .sub{color:var(--quiet);margin:0 0 20px}
+.collage{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 20px}.collage figure{margin:0;position:relative;aspect-ratio:1;overflow:hidden;background:var(--card);border:1px solid var(--line-strong)}.collage img{width:100%;height:100%;object-fit:cover;object-position:50% 22%;display:block}.collage .l{display:flex;align-items:center;justify-content:center;height:100%;font:700 34px 'Newsreader',Georgia,serif;color:var(--quiet)}.collage figcaption{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 6px;font-size:12px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgb(0 0 0 / .72))}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
 .tile{background:var(--card);border:1px solid var(--line-strong);border-radius:12px;padding:10px 12px}
 .tile b{display:block;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}.tile span{color:var(--quiet);font-size:13px}
@@ -69,10 +70,22 @@ export function renderSharePage(v: ShareView): string {
       tile(t.countries, 'countries'),
     ].join('')}</div>`,
   ];
-  if (v.mostSeen.length)
+  if (v.mostSeen.length) {
+    // The collage shows only when at least one of the six has a photo; the rest get their initial.
+    const six = v.mostSeen.slice(0, 6);
+    if (six.some((r) => r.photo))
+      parts.push(
+        `<div class="collage">${six
+          .map(
+            (r) =>
+              `<figure>${r.photo ? `<img src="${escapeHtml(r.photo)}" alt="" loading="lazy">` : `<div class="l">${escapeHtml(r.name.trim().charAt(0).toUpperCase())}</div>`}<figcaption>${escapeHtml(r.name)}</figcaption></figure>`,
+          )
+          .join('')}</div>`,
+      );
     parts.push(
       `<h2>Most seen</h2><ol class="rank">${v.mostSeen.map((r) => `<li><span>${escapeHtml(r.name)}</span><span class="n">${plural(r.count, 'time')}</span></li>`).join('')}</ol>`,
     );
+  }
   if (v.series.length)
     parts.push(
       `<h2>Back again</h2><ul class="series">${v.series.map((s) => `<li><span>${escapeHtml(s.name)}</span><span class="n">${s.years.join(', ')}</span></li>`).join('')}</ul>`,
