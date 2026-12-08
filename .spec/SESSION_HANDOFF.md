@@ -1,6 +1,7 @@
 # Session Handoff
 
-- **Last Active Platform:** Antigravity (Gemini)
+- **Last Active Platform:** Claude Code (cloud)
+- **Artist photo showcase (2026-12-08, done):** slices 62.1 to 62.8 built and merged (spec `docs/specs/artist-photo-showcase.md`; PRs #1399, #1411, #1413, #1415, #1417, #1425, #1427, #1429). Migration 0076 applied by Charlie. Large photos, `PhotoBanner`, artist page, event header photo, Ranking "Photos" tiles, Most seen share card and share page collage, opt-in link preview picture, "Play your year" story. Parked by Charlie: ticket stub art, festival lineup collage.
 - **Brand links (2026-12-08, done):** Manage > Global archive > Brands lists each brand's series and all their editions as links, folded until tapped (slices 63.1, 63.2; PRs #1400, #1403; spec `docs/specs/brand-links.md`). No migration.
 - **Spotlight panel (2026-12-07, done):** slices 61.1 to 61.4 built and live (PRs #1376, #1379, #1384, #1385; spec `docs/specs/spotlight-panel.md`). Unused `comingUp()` in `genreInsights.ts` removed.
 - **Active Branch / State:** `claude/project-thread-aad8m8`: tour ingestion v1 (plan `.spec/plans/tour-ingestion-v1.md`). Merged to main: #1250 (54.1 to 54.4), #1259 (54.5), #1261 (54.6), #1265 (54.7), #1267 (54.8), #1269 (54.9), #1271 (54.10), #1273 (54.15), #1274 (54.17, Charlie's own budget fix). Migration 0065 applied (Charlie, 2026-11-28). #1277 (54.1276). #1279 (54.16). #1281 (54.1280). Slices 54.1282 (tour import saves verified, #1282) and 54.1283 (close-venue match, #1283) share one PR.
