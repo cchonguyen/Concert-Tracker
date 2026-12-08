@@ -131,7 +131,11 @@ test('brandCounts counts each brand\'s series, and its editions through those se
     { slug: 'escape', brandId: 'b-ins' },
     { slug: 'loose', brandId: null },
   ];
-  const editions = ['edc-las-vegas', 'edc-las-vegas', 'edc-las-vegas', 'edc-orlando', 'escape', 'loose'];
+  const editions = ['edc-las-vegas', 'edc-las-vegas', 'edc-las-vegas', 'edc-orlando', 'escape', 'loose'].map((seriesSlug, i) => ({
+    id: `e${i}`,
+    seriesSlug,
+    name: `${seriesSlug} ${i}`,
+  }));
   const rows = brandCounts(brands, series, editions);
   assert.deepEqual(
     rows.map((r) => [r.id, r.seriesCount, r.editionCount]),
@@ -140,4 +144,31 @@ test('brandCounts counts each brand\'s series, and its editions through those se
       ['b-edc', 2, 4],
     ],
   );
+});
+
+test('brandCounts lists each brand\'s series by name with editions newest first', () => {
+  const brands = [{ id: 'b-edc', name: 'EDC', aliases: [], organizationId: null }];
+  const series = [
+    { slug: 'edc-orlando', brandId: 'b-edc', name: 'EDC Orlando' },
+    { slug: 'edc-las-vegas', brandId: 'b-edc', name: 'EDC Las Vegas' },
+    { slug: 'zz-edc-mexico', brandId: 'b-edc' },
+  ];
+  const editions = [
+    { id: 'lv23', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2023', year: 2023, startDate: '2023-05-19' },
+    { id: 'lv25', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2025', year: 2025, startDate: '2025-05-16' },
+    { id: 'lv24', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2024', year: 2024 },
+    { id: 'lvx', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas (undated)' },
+    { id: 'or', seriesSlug: 'edc-orlando', name: 'EDC Orlando 2024', startDate: '2024-11-08', status: 'verified' },
+  ];
+  const [row] = brandCounts(brands, series, editions);
+  assert.deepEqual(
+    row.series.map((s) => [s.slug, s.name, s.editions.map((e) => e.id)]),
+    [
+      ['edc-las-vegas', 'EDC Las Vegas', ['lv25', 'lv24', 'lv23', 'lvx']],
+      ['edc-orlando', 'EDC Orlando', ['or']],
+      ['zz-edc-mexico', 'zz-edc-mexico', []],
+    ],
+  );
+  assert.equal(row.editionCount, 5);
+  assert.deepEqual(row.series[1].editions[0], { id: 'or', name: 'EDC Orlando 2024', startDate: '2024-11-08', status: 'verified' });
 });
