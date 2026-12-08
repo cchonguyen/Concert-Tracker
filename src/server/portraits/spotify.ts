@@ -80,6 +80,8 @@ export interface SpotifyArtistPortraitCandidate {
   name?: string;
   spotifyUrl: string;
   image: SpotifyImage | null;
+  // Large variant source (docs/specs/artist-photo-showcase.md §1): short side >= 600, else null.
+  largeImage?: SpotifyImage | null;
 }
 
 interface SpotifyArtistRaw {
@@ -133,6 +135,27 @@ export function selectSpotifyPortraitImage(
 
   if (withDims.length === 0 && unknownDims.length > 0) return unknownDims[0];
   return null;
+}
+
+export const LARGE_PORTRAIT_MIN_SHORT_SIDE = 600;
+
+// Picks the source for the large (640 px) variant: the largest HTTPS image whose short side is
+// at least 600 px and that is square-ish (max/min <= 1.2). Unknown sizes never qualify, so a small
+// image is never stretched to banner size.
+export function selectSpotifyLargeImage(
+  images: Array<{ url?: string; width?: number | null; height?: number | null }> | undefined,
+): SpotifyImage | null {
+  let best: { url: string; width: number; height: number } | null = null;
+  for (const img of images ?? []) {
+    if (typeof img?.url !== 'string' || !/^https:\/\//i.test(img.url.trim())) continue;
+    const w = typeof img.width === 'number' && Number.isFinite(img.width) ? img.width : 0;
+    const h = typeof img.height === 'number' && Number.isFinite(img.height) ? img.height : 0;
+    const min = Math.min(w, h);
+    const max = Math.max(w, h);
+    if (min < LARGE_PORTRAIT_MIN_SHORT_SIDE || max / min > 1.2) continue;
+    if (!best || min > Math.min(best.width, best.height)) best = { url: img.url.trim(), width: w, height: h };
+  }
+  return best;
 }
 
 interface CachedToken {
@@ -491,6 +514,7 @@ export async function fetchSpotifyArtistsBatch(
       ...(raw.name ? { name: raw.name } : {}),
       spotifyUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/artist/${resolvedId}`,
       image: selectSpotifyPortraitImage(raw.images),
+      largeImage: selectSpotifyLargeImage(raw.images),
     });
   }
 

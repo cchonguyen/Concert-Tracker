@@ -588,3 +588,56 @@ export async function preparePortraitVariants(
     ],
   };
 }
+
+export const PORTRAIT_LARGE_SIZE = 640;
+export const PORTRAIT_LARGE_QUALITY = 80;
+export const PORTRAIT_LARGE_MIN_SHORT_SIDE = 600;
+
+export interface PreparedLargePortrait {
+  key: string;
+  bytes: Uint8Array;
+  contentType: ImageMime;
+  // Short side of the stored variant.
+  width: number;
+}
+
+// Prepares the large (640 px) variant for banners and tiles (docs/specs/artist-photo-showcase.md §1).
+// Returns null when the image's short side is under 600 px: a small image is never stretched.
+// With env.IMAGES: 640x640 cover WebP (q80, gravity x 0.5 y 0.2). Without it (local Node dev):
+// stores the validated source bytes under a -640 key.
+export async function prepareLargePortraitVariant(
+  input: PreparePortraitInput,
+  opts: PreparePortraitOptions = {},
+): Promise<PreparedLargePortrait | null> {
+  const maxBytes = opts.maxInputBytes ?? PORTRAIT_MAX_INPUT_BYTES;
+  if (input.bytes.byteLength === 0 || input.bytes.byteLength > maxBytes) return null;
+  const detected = detectPortraitMime(input.bytes);
+  if (!detected) return null;
+  if (input.mime) {
+    const normalizedMime = input.mime.split(';')[0].trim().toLowerCase();
+    if (normalizedMime !== detected) return null;
+  }
+  let dims: ImageDimensions;
+  try {
+    dims = parseImageDimensions(input.bytes, detected);
+  } catch {
+    return null;
+  }
+  const shortSide = Math.min(dims.width, dims.height);
+  if (shortSide < PORTRAIT_LARGE_MIN_SHORT_SIDE) return null;
+
+  if (opts.images) {
+    const size = Math.min(PORTRAIT_LARGE_SIZE, shortSide);
+    const bytes = await runImagesTransform(opts.images, input.bytes, size, PORTRAIT_LARGE_QUALITY);
+    const hash = await sha256Hex(bytes);
+    return { key: `artists/${hash}-640.webp`, bytes, contentType: 'image/webp', width: size };
+  }
+
+  const hash = await sha256Hex(input.bytes);
+  return {
+    key: `artists/${hash}-640.${extensionForMime(detected)}`,
+    bytes: input.bytes,
+    contentType: detected,
+    width: shortSide,
+  };
+}

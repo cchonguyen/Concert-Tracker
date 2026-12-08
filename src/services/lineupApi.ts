@@ -892,6 +892,13 @@ export const setArtistPortraitSuppressed = (key: string, suppressed: boolean): P
     post({ suppressed }),
   ).then((r) => r.portrait);
 
+// Owner: mark a portrait "Keep small (not a photo)" so it is never shown large; false undoes it.
+export const setArtistPortraitKeepSmall = (key: string, keepSmall: boolean): Promise<ArtistPortrait> =>
+  request<{ portrait: ArtistPortrait }>(
+    `/api/manage/canonical/artists/${encodeURIComponent(key)}/portrait/keep-small`,
+    post({ keepSmall }),
+  ).then((r) => r.portrait);
+
 export const backfillMissingPortraits = (): Promise<PortraitBackfillResponse> =>
   request<PortraitBackfillResponse>('/api/manage/canonical/portraits/backfill', post({}));
 

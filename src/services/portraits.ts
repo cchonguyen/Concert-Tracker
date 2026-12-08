@@ -28,6 +28,8 @@ export interface ResolvedAvatarItem {
   key: string;
   name: string;
   url?: string;
+  /** Large (640 px) photo for banners and tiles; absent when not sharp enough or marked "keep small". */
+  urlLg?: string;
   initials: string;
   hue: number;
 }
@@ -132,6 +134,11 @@ export function resolveArtistPortraits(
     if (!view || view.status !== 'ready') return undefined;
     return size <= 64 ? (view.url96 ?? view.url256) : view.url256;
   };
+  const withUrls = (base: ResolvedAvatarItem, view: ArtistPortraitView): ResolvedAvatarItem => ({
+    ...base,
+    url: pickUrl(view),
+    ...(view.urlLg ? { urlLg: view.urlLg } : {}),
+  });
 
   const resolveSingle = (candidate: { key?: string; name: string }): ResolvedAvatarItem => {
     const normalized = candidate.key ? normalizePortraitKey(candidate.key) : normalizePortraitKey(candidate.name);
@@ -146,7 +153,7 @@ export function resolveArtistPortraits(
     // 1. Direct portrait lookup (explicit suppressed stops resolution completely).
     const own = portraits[key];
     if (own?.status === 'suppressed') return base;
-    if (own?.status === 'ready') return { ...base, url: pickUrl(own) };
+    if (own?.status === 'ready') return withUrls(base, own);
 
     // 2. Solo alias fallback (1-hop).
     let aliasKey: string | undefined;
@@ -159,7 +166,7 @@ export function resolveArtistPortraits(
           aliasKey = targetKey;
           const aliasPortrait = portraits[targetKey];
           if (aliasPortrait?.status === 'suppressed') return base;
-          if (aliasPortrait?.status === 'ready') return { ...base, url: pickUrl(aliasPortrait) };
+          if (aliasPortrait?.status === 'ready') return withUrls(base, aliasPortrait);
         }
       }
     }
@@ -170,7 +177,7 @@ export function resolveArtistPortraits(
     const parentKey = rawParent ? normalizePortraitKey(rawParent) : '';
     if (parentKey && parentKey !== egoSourceKey && parentKey !== key) {
       const parentPortrait = portraits[parentKey];
-      if (parentPortrait?.status === 'ready') return { ...base, url: pickUrl(parentPortrait) };
+      if (parentPortrait?.status === 'ready') return withUrls(base, parentPortrait);
     }
 
     // 4. Deterministic monogram fallback.

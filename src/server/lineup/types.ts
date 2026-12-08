@@ -387,6 +387,12 @@ export interface ArtistPortrait {
   height?: number;
   mime?: string;
   retryAfter?: string;
+  // Large variant (migration 0076, docs/specs/artist-photo-showcase.md §1).
+  portraitKeyLg?: string;
+  // Short side of the stored large variant; 0 marks "checked, no large image exists".
+  lgWidth?: number;
+  // Owner marked this portrait as not a photo: never shown large.
+  portraitKeepSmall?: boolean;
   updatedAt: string;
 }
 
