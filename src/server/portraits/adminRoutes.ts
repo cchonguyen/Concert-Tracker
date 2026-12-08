@@ -14,7 +14,7 @@ import {
 } from '../lineup/http';
 import type { LineupStore } from '../lineup/store/types';
 import type { ArtistPortrait, Fetcher } from '../lineup/types';
-import { enqueuePortraitResolution, nextPortraitRetryAfter } from './job';
+import { enqueuePortraitResolution, nextPortraitRetryAfter, storeLargeVariant } from './job';
 import {
   PortraitResizeError,
   preparePortraitVariants,
@@ -251,6 +251,11 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         for (const variant of prepared.variants) {
           await deps.portraitStorage.put(variant.key, variant.bytes, variant.contentType);
         }
+        const large = trace.largeImageBytes
+          ? await storeLargeVariant(trace.largeImageBytes, trace.largeMime, 'spotify', deps)
+          : trace.largeImageUrl
+            ? {}
+            : { lgWidth: 0 };
         const portrait: ArtistPortrait = {
           artistKey: artist.key,
           mbid: artist.mbid,
@@ -265,6 +270,8 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
           width: prepared.width,
           height: prepared.height,
           mime: prepared.mime,
+          ...large,
+          ...(existing?.portraitKeepSmall ? { portraitKeepSmall: true } : {}),
           updatedAt: nowIso,
         };
         await store.upsertArtistPortrait(portrait);
@@ -371,6 +378,19 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         await deps.portraitStorage.put(variant.key, variant.bytes, variant.contentType);
       }
 
+      let large: { portraitKeyLg?: string; lgWidth?: number } = { lgWidth: 0 };
+      if (sp.largeImage) {
+        try {
+          const largeBin =
+            sp.largeImage.url === sp.image.url
+              ? bin
+              : await binaryFetcher(sp.largeImage.url, deps.waitTurn ? { waitTurn: deps.waitTurn } : undefined);
+          large = await storeLargeVariant(largeBin.bytes, largeBin.contentType, 'spotify', deps);
+        } catch {
+          large = {};
+        }
+      }
+
       const nowIso = deps.now().toISOString();
       const portrait: ArtistPortrait = {
         artistKey: artist.key,
@@ -378,6 +398,7 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         portraitStatus: 'ready',
         portraitKey: prepared.portraitKey,
         ...(prepared.portraitKey96 ? { portraitKey96: prepared.portraitKey96 } : {}),
+        ...large,
         portraitSource: 'spotify',
         spotifyId,
         portraitLocked: true,
@@ -444,6 +465,12 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         await deps.portraitStorage.put(variant.key, variant.bytes, variant.contentType);
       }
 
+      // Owner uploads get a 640 variant when the upload is at least 600 px on its short side.
+      const large = await storeLargeVariant(parsed.bytes, detected, 'manual', {
+        ...deps,
+        maxInputBytes: MAX_PORTRAIT_UPLOAD_BYTES,
+      });
+
       const nowIso = deps.now().toISOString();
       const portrait: ArtistPortrait = {
         artistKey: artist.key,
@@ -451,6 +478,7 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         portraitStatus: 'ready',
         portraitKey: prepared.portraitKey,
         ...(prepared.portraitKey96 ? { portraitKey96: prepared.portraitKey96 } : {}),
+        ...large,
         portraitSource: 'manual',
         portraitLocked: true,
         portraitFetchedAt: nowIso,
@@ -459,6 +487,32 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
         mime: prepared.mime,
         updatedAt: nowIso,
       };
+      await store.upsertArtistPortrait(portrait);
+      return res.json({ portrait });
+    } catch (err) {
+      logServerError('portraitAdminRouter', err);
+      res.status(500).json({ error: redactSecrets(err instanceof Error ? err.message : String(err)) });
+    }
+  });
+
+  // "Keep small (not a photo)": the owner marks a portrait that must never be shown large
+  // (docs/specs/artist-photo-showcase.md §1). Toggling it back undoes it; the image is untouched.
+  router.post('/manage/canonical/artists/:key/portrait/keep-small', ownerOnly, async (req, res) => {
+    try {
+      const key = String(req.params.key);
+      if (typeof req.body?.keepSmall !== 'boolean') {
+        return res.status(400).json({ error: 'keepSmall (boolean) is required.' });
+      }
+      const existing = await store.getArtistPortrait(key);
+      if (!existing || existing.portraitStatus !== 'ready') {
+        return res.status(404).json({ error: 'This artist has no portrait to change.' });
+      }
+      const portrait: ArtistPortrait = {
+        ...existing,
+        portraitKeepSmall: req.body.keepSmall,
+        updatedAt: deps.now().toISOString(),
+      };
+      if (!req.body.keepSmall) delete portrait.portraitKeepSmall;
       await store.upsertArtistPortrait(portrait);
       return res.json({ portrait });
     } catch (err) {

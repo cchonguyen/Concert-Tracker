@@ -5,6 +5,7 @@ import {
   linkArtistSpotifyPortrait,
   previewCanonicalArtistChange,
   refetchArtistPortrait,
+  setArtistPortraitKeepSmall,
   setArtistPortraitSuppressed,
   uploadArtistPortrait,
   type ArtistPortrait,
@@ -23,6 +24,7 @@ import { Ledger } from './ui/Ledger';
 import { Notice } from './ui/Notice';
 import { Pill } from './ui/Pill';
 import { SaveStatus } from './ui/SaveStatus';
+import { Switch } from './ui/Switch';
 import { ArtistGenresEditor } from './ArtistGenresEditor';
 
 // One catalog artist as a record (Global archive, GA3). Same layout as ManageEntry:
@@ -157,7 +159,7 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({
   const [portraitExpanded, setPortraitExpanded] = useState(false);
   const [portraitImgFailed, setPortraitImgFailed] = useState(false);
   const [spotifyInput, setSpotifyInput] = useState('');
-  const [portraitBusy, setPortraitBusy] = useState<'refetch' | 'spotify' | 'upload' | 'suppress' | null>(null);
+  const [portraitBusy, setPortraitBusy] = useState<'refetch' | 'spotify' | 'upload' | 'suppress' | 'keepSmall' | null>(null);
   const [portraitError, setPortraitError] = useState<string | null>(null);
   const [portraitNotice, setPortraitNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -256,6 +258,25 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({
       applyPortraitUpdate(
         next,
         isSuppressed ? 'Restored auto-fetch eligibility.' : 'Portrait suppressed; monogram will be shown.',
+      );
+    } catch (err) {
+      setPortraitError(messageOf(err));
+    } finally {
+      setPortraitBusy(null);
+    }
+  };
+
+  // "Keep small (not a photo)" (docs/specs/artist-photo-showcase.md §1): never shown large. Toggle back to undo.
+  const handleToggleKeepSmall = async (keepSmall: boolean) => {
+    if (portraitBusy) return;
+    setPortraitBusy('keepSmall');
+    setPortraitError(null);
+    setPortraitNotice(null);
+    try {
+      const next = await setArtistPortraitKeepSmall(artist.key, keepSmall);
+      applyPortraitUpdate(
+        next,
+        keepSmall ? 'Kept small: this picture will not be shown large.' : 'This picture can be shown large again.',
       );
     } catch (err) {
       setPortraitError(messageOf(err));
@@ -560,6 +581,20 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({
                 {currentPortrait?.portraitStatus === 'suppressed' ? 'Restore auto-fetch' : 'Suppress / Use monogram'}
               </Button>
             </div>
+
+            {currentPortrait?.portraitStatus === 'ready' && (
+              <Switch
+                checked={Boolean(currentPortrait.portraitKeepSmall)}
+                onChange={(next) => void handleToggleKeepSmall(next)}
+                label="Keep small (not a photo)"
+                helper={
+                  currentPortrait.portraitKeyLg
+                    ? 'Use for drawings or logos. Big banners and tiles then show the colour wash or letters instead.'
+                    : 'No large version yet. Big banners and tiles show the colour wash or letters for now.'
+                }
+                disabled={portraitBusy !== null}
+              />
+            )}
 
             <form className="flex gap-2" onSubmit={(e) => void handleLinkSpotify(e)}>
               <input

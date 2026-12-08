@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BudgetExhausted, runReserved } from '../lineup/budget';
 import {
+  fetchBinary,
   redactSecrets,
   type FetchBinaryOptions,
   type FetchBinaryResponse,
@@ -10,11 +11,13 @@ import type { LineupStore } from '../lineup/store/types';
 import type { ArtistPortrait, Fetcher, JobLogEntry, LookupJob } from '../lineup/types';
 import {
   PortraitResizeError,
+  prepareLargePortraitVariant,
   preparePortraitVariants,
   type PortraitImagesBinding,
 } from './resize';
 import { resolveArtistPortraitBatch, type PortraitResolveTrace } from './resolve';
 import {
+  fetchSpotifyArtistsBatch,
   nextUtcMidnightIso,
   SPOTIFY_BREAKER_MIN_COOLDOWN_SEC,
   type PortraitQuotaStore,
@@ -97,6 +100,102 @@ function isBudgetErrorDetail(detail?: string): boolean {
   return Boolean(detail && /Subrequest budget exhausted/i.test(detail));
 }
 
+export interface LargeVariantFields {
+  portraitKeyLg?: string;
+  lgWidth?: number;
+}
+
+// Stores the large (640 px) variant when the bytes are big enough (docs/specs/artist-photo-showcase.md §1).
+// Returns { lgWidth: 0 } when the image is too small ("checked, none"), and {} when storing failed,
+// so the backfill pass can try again. Never throws except for BudgetExhausted.
+export async function storeLargeVariant(
+  bytes: Uint8Array | undefined,
+  mime: string | undefined,
+  source: 'spotify' | 'manual',
+  deps: { portraitStorage?: PortraitStorage | null; portraitImages?: PortraitImagesBinding | null; maxInputBytes?: number },
+): Promise<LargeVariantFields> {
+  if (!bytes || !deps.portraitStorage) return {};
+  try {
+    const large = await prepareLargePortraitVariant(
+      { bytes, mime, source },
+      { images: deps.portraitImages ?? null, ...(deps.maxInputBytes ? { maxInputBytes: deps.maxInputBytes } : {}) },
+    );
+    if (!large) return { lgWidth: 0 };
+    await deps.portraitStorage.put(large.key, large.bytes, large.contentType);
+    return { portraitKeyLg: large.key, lgWidth: large.width };
+  } catch (err) {
+    if (err instanceof BudgetExhausted) throw err;
+    return {};
+  }
+}
+
+export interface LargeBackfillResult {
+  saved: number;
+  hasMore: boolean;
+  paused?: { reason: string; retryAt?: string; detail: string };
+}
+
+// Large-variant backfill (docs/specs/artist-photo-showcase.md §1): ready, unlocked Spotify portraits with
+// no large key, most-seen first, PORTRAITS_PER_RUN per run, inside the Spotify daily budget and 429 breaker.
+// Never changes portrait_key, and never touches suppressed or locked rows.
+export async function runLargePortraitBackfill(ctx: PortraitJobContext): Promise<LargeBackfillResult> {
+  const store = ctx.store;
+  if (!ctx.portraitStorage || typeof store.listPortraitsNeedingLarge !== 'function') {
+    return { saved: 0, hasMore: false };
+  }
+  const rows = await store.listPortraitsNeedingLarge(PORTRAITS_PER_RUN);
+  if (rows.length === 0) return { saved: 0, hasMore: false };
+
+  const sp = await fetchSpotifyArtistsBatch(
+    rows.map((r) => r.spotifyId),
+    {
+      fetcher: ctx.fetcher,
+      quotaStore: { getQuota: (key) => store.getQuota(key), setQuota: (usage) => store.setQuota(usage) },
+      clientId: ctx.spotifyClientId,
+      clientSecret: ctx.spotifyClientSecret,
+      dailyBudget: ctx.spotifyDailyBudget,
+      tokenFetch: ctx.tokenFetch,
+      waitTurn: ctx.waitTurn,
+      now: ctx.now,
+    },
+  );
+
+  const priors = new Map((await store.getArtistPortraits(rows.map((r) => r.artistKey))).map((p) => [p.artistKey, p]));
+  const binaryFetcher = ctx.binaryFetcher ?? fetchBinary;
+  const updates: ArtistPortrait[] = [];
+  const nowIso = ctx.now().toISOString();
+
+  for (const row of rows) {
+    const candidate = sp.artists.get(row.spotifyId);
+    const prior = priors.get(row.artistKey);
+    if (!candidate || !prior) continue; // paused or unreached: try again next run
+    if (prior.portraitStatus !== 'ready' || prior.portraitLocked || prior.portraitKeyLg) continue;
+    let fields: LargeVariantFields = { lgWidth: 0 };
+    if (candidate.largeImage) {
+      try {
+        const bin = await binaryFetcher(candidate.largeImage.url, ctx.waitTurn ? { waitTurn: ctx.waitTurn } : undefined);
+        fields = await storeLargeVariant(bin.bytes, bin.contentType, 'spotify', ctx);
+      } catch (err) {
+        if (err instanceof BudgetExhausted) throw err;
+        fields = {};
+      }
+      // A failed download or store is marked checked so one bad image cannot block the queue;
+      // the owner's "Fetch again" retries it.
+      if (fields.lgWidth == null) fields = { lgWidth: 0 };
+    }
+    updates.push({ ...prior, ...fields, updatedAt: nowIso });
+  }
+
+  if (updates.length > 0) {
+    await runReserved(() => store.upsertArtistPortraits(updates));
+  }
+
+  if (sp.status === 'paused') {
+    return { saved: updates.length, hasMore: true, paused: { reason: sp.reason, retryAt: sp.retryAt, detail: sp.detail } };
+  }
+  return { saved: updates.length, hasMore: rows.length === PORTRAITS_PER_RUN && updates.length > 0 };
+}
+
 function isActivePortraitJob(job: LookupJob): boolean {
   return (
     job.kind === 'resolve_portraits' &&
@@ -163,16 +262,40 @@ export async function runResolvePortraits(
   try {
     const artists = await ctx.store.listArtistsNeedingPortraits(PORTRAITS_PER_RUN, now);
     if (artists.length === 0) {
-      job.stage = 'done';
-      job.status = 'confirmed';
+      const lg = await runLargePortraitBackfill(ctx);
+      job.stage = 'collect';
       job.nextAttemptAt = undefined;
       job.waitingReason = undefined;
-      appendLog(job, 'No eligible artists need portraits.', now);
+      if (lg.paused) {
+        const detail = redactSecrets(lg.paused.detail);
+        job.status = 'waiting_quota';
+        job.nextAttemptAt =
+          lg.paused.retryAt ??
+          (lg.paused.reason === 'budget_exhausted'
+            ? nextUtcMidnightIso(now)
+            : new Date(now.getTime() + SPOTIFY_BREAKER_MIN_COOLDOWN_SEC * 1000).toISOString());
+        job.waitingReason = detail;
+        appendLog(job, `Paused: ${detail} Saved ${lg.saved} large portrait(s) before pausing.`, now);
+      } else if (lg.hasMore) {
+        job.status = 'queued';
+        appendLog(job, `Added large portraits for ${lg.saved} artist(s); more to do.`, now);
+        shouldRequeue = true;
+      } else {
+        job.stage = 'done';
+        job.status = 'confirmed';
+        appendLog(
+          job,
+          lg.saved > 0 ? `Added large portraits for ${lg.saved} artist(s).` : 'No eligible artists need portraits.',
+          now,
+        );
+      }
       job.updatedAt = ctx.now().toISOString();
-      if (persistJob) await runReserved(() => ctx.store.updateJob(job));
+      if (persistJob) {
+        await runReserved(() => ctx.store.updateJob(job));
+        if (shouldRequeue && ctx.onRequeue) await ctx.onRequeue(job.id);
+      }
       return job;
     }
-
     const fetcher =
       ctx.useResponseCache !== false && typeof ctx.store.getCachedResponse === 'function'
         ? cachingFetcher(ctx.fetcher, ctx.store, ctx.now)
@@ -265,6 +388,13 @@ export async function runResolvePortraits(
         for (const variant of prepared.variants) {
           await ctx.portraitStorage.put(variant.key, variant.bytes, variant.contentType);
         }
+        // Large variant: "checked, none" when Spotify has no image >= 600 px; left unset on a failed
+        // download so the backfill pass retries it.
+        const large: LargeVariantFields = trace.largeImageBytes
+          ? await storeLargeVariant(trace.largeImageBytes, trace.largeMime, 'spotify', ctx)
+          : trace.largeImageUrl
+            ? {}
+            : { lgWidth: 0 };
         readyCount++;
         toPersist.push({
           artistKey: trace.key,
@@ -280,6 +410,7 @@ export async function runResolvePortraits(
           width: prepared.width,
           height: prepared.height,
           mime: prepared.mime,
+          ...large,
           updatedAt: nowIso,
         });
       } catch (err) {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { AllowedImageMime } from '../lineup/http';
 import { sha256Hex } from './resize';
 
-export const PORTRAIT_OBJECT_KEY_RE = /^artists\/[0-9a-f]{16,64}(?:-(?:256|96))?\.(?:webp|jpg|png)$/;
+export const PORTRAIT_OBJECT_KEY_RE = /^artists\/[0-9a-f]{16,64}(?:-(?:256|96|640))?\.(?:webp|jpg|png)$/;
 export const PORTRAIT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 export function isValidPortraitObjectKey(key: string): boolean {

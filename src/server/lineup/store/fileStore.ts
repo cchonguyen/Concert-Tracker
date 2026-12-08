@@ -59,6 +59,7 @@ import type { ArtistCleanupReport, ArtistCleanupRow } from '../../entities/artis
 import { emptyStatusCounts } from '../../entities/artistCleanupCsv';
 import {
   artistNeedsPortrait,
+  portraitNeedsLarge,
   canonicalEditionPage,
   computePortraitHealthCounts,
   editionMatchesStatusFilter,
@@ -985,6 +986,27 @@ export class FileLineupStore implements LineupStore {
     if (!state.artistPortraits || !has(state.artistPortraits, artistKey)) return;
     delete state.artistPortraits[artistKey];
     await this.save();
+  }
+
+  async listPortraitsNeedingLarge(limit: number): Promise<Array<{ artistKey: string; spotifyId: string }>> {
+    const cap = Math.max(0, Math.floor(limit));
+    if (cap === 0) return [];
+    const state = await this.load();
+    const editionsByArtist = new Map<string, Set<string>>();
+    for (const ed of Object.values(state.editions)) {
+      for (const p of ed.performances ?? []) {
+        if (!p.artistKey) continue;
+        let ids = editionsByArtist.get(p.artistKey);
+        if (!ids) editionsByArtist.set(p.artistKey, (ids = new Set<string>()));
+        ids.add(ed.id);
+      }
+    }
+    const countOf = (key: string) => editionsByArtist.get(key)?.size ?? 0;
+    return Object.values(state.artistPortraits ?? {})
+      .filter(portraitNeedsLarge)
+      .sort((a, b) => countOf(b.artistKey) - countOf(a.artistKey) || (a.artistKey < b.artistKey ? -1 : a.artistKey > b.artistKey ? 1 : 0))
+      .slice(0, cap)
+      .map((p) => ({ artistKey: p.artistKey, spotifyId: p.spotifyId as string }));
   }
 
   async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {
