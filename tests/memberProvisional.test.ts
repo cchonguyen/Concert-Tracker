@@ -69,3 +69,20 @@ test('member entry shares the state the person typed (notice version 3), and onl
   await run(s2, found);
   assert.equal((await s2.listEditions(10))[0].region, undefined);
 });
+
+test('member entry passes on the venue from their own ticket email', async () => {
+  const s = await store();
+  const base = newEvent('Porter Robinson, Oct 5 2024', NOW);
+  const email = { sourceType: 'email', sourceUrl: 'https://mail.example/1', quote: 'Greek Theatre' };
+  const ev = {
+    ...base,
+    venue: 'Greek Theatre',
+    city: 'Los Angeles',
+    sources: { ...base.sources, venue: email, city: { sourceType: 'venue' } },
+  } as any;
+  await run(s, ev);
+  const rows = await s.listEditions(10);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].venue, 'Greek Theatre');
+  assert.equal(rows[0].city, 'Los Angeles');
+});
