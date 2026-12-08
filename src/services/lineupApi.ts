@@ -473,6 +473,8 @@ export interface ShareLinkView {
   id: string;
   createdAt: string;
   settings: ShareSettings;
+  /** A link preview image is stored (settings.previewPhotos on and the card uploaded). */
+  previewReady?: boolean;
 }
 export const shareApi = {
   status: () => request<{ link: ShareLinkView | null }>('/api/share').then((r) => r.link),
@@ -480,6 +482,9 @@ export const shareApi = {
   update: (settings: ShareSettings) =>
     request<{ link: ShareLinkView }>('/api/share/settings', { method: 'PUT', body: JSON.stringify({ settings }) }).then((r) => r.link),
   turnOff: () => request<unknown>('/api/share', { method: 'DELETE' }),
+  // The link preview image (the Most seen card drawn in the browser), PNG or JPEG under 1 MB.
+  uploadCard: (image: Blob) =>
+    request<{ link: ShareLinkView }>('/api/share/card', { method: 'PUT', body: image, headers: { 'Content-Type': image.type } }).then((r) => r.link),
   previewUrl: '/api/share/preview',
 };
 

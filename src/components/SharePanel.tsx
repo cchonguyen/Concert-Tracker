@@ -4,6 +4,9 @@ import { Equalizer } from './ui/Equalizer';
 import { Notice } from './ui/Notice';
 import { ShareLinkView, shareApi } from '../services/lineupApi';
 import type { ShareSettings } from '../server/share/types';
+import type { LoggedEvent } from '../server/events/types';
+import { mostSeenCardImage } from './ShareCards';
+import { useMemberPortraits } from '../services/portraits';
 
 // "Your link" on the Share page: make a read-only link to your history, choose
 // what it shows, preview it, and turn it off. The page shows only events that
@@ -15,6 +18,9 @@ import type { ShareSettings } from '../server/share/types';
 
 interface SharePanelProps {
   sample?: () => void;
+  /** For the link preview picture (the Most seen card), drawn here and uploaded only when the owner turns it on. */
+  events?: LoggedEvent[];
+  today?: string;
 }
 
 const button =
@@ -51,7 +57,8 @@ const browserTimeZone = () => {
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
-export const SharePanel: React.FC<SharePanelProps> = ({ sample }) => {
+export const SharePanel: React.FC<SharePanelProps> = ({ sample, events = [], today = new Date().toISOString().slice(0, 10) }) => {
+  const portraits = useMemberPortraits(sample ? 0 : events.length);
   const [link, setLink] = useState<ShareLinkView | null | undefined>(undefined);
   const [url, setUrl] = useState<string | null>(null);
   const [settings, setSettings] = useState<ShareSettings>({
@@ -107,7 +114,27 @@ export const SharePanel: React.FC<SharePanelProps> = ({ sample }) => {
       setLink(r.link);
       setSettings(r.link.settings);
       setUrl(full);
+      if (r.link.settings.previewPhotos) setLink(await uploadPicture());
     });
+
+  // Draws the Most seen card in this browser and sends it as the link's preview picture.
+  const uploadPicture = async () => {
+    const image = await mostSeenCardImage(events, today, portraits);
+    if (!image) throw new Error('The preview picture could not be drawn. Try again in a moment.');
+    return shareApi.uploadCard(image);
+  };
+
+  const setPreview = (on: boolean) => {
+    if (sample) return sample();
+    const next = { ...settings, previewPhotos: on };
+    setSettings(next);
+    // Without a link the choice is saved with Create link.
+    if (!link) return;
+    run('preview', async () => {
+      const saved = await shareApi.update(next);
+      setLink(on ? await uploadPicture() : saved);
+    });
+  };
 
   const change = (patch: Partial<ShareSettings>) => {
     if (sample) return sample();
@@ -193,6 +220,27 @@ export const SharePanel: React.FC<SharePanelProps> = ({ sample }) => {
             {toggle('showDates', 'Show exact dates', 'Off: years only, and events in a year listed A to Z.')}
             {toggle('showVenues', 'Show venues', 'Off: city only.')}
             {toggle('showFormat', 'Show format', 'Club night, warehouse party and the like.')}
+            <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" checked={!!settings.previewPhotos} onChange={(e) => setPreview(e.target.checked)} disabled={!!busy} className="mt-1" />
+              <span>
+                <span className="text-text">Show artist photos in the link preview</span>
+                <span className="block text-xs text-text-muted">
+                  Apps that show a picture when you paste a link show your Most seen card: your totals, top artists and their photos.
+                  {busy === 'preview' && ' Drawing the picture…'}
+                  {busy !== 'preview' && settings.previewPhotos && link?.previewReady && ' The picture is ready.'}
+                </span>
+                {settings.previewPhotos && link?.previewReady && (
+                  <button
+                    type="button"
+                    className="mt-1 text-xs font-semibold text-accent hover:underline disabled:opacity-40"
+                    disabled={!!busy}
+                    onClick={() => run('preview', async () => setLink(await uploadPicture()))}
+                  >
+                    Update the picture
+                  </button>
+                )}
+              </span>
+            </label>
           </section>
 
           {link ? (

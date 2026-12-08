@@ -26,7 +26,7 @@ export const SharePage: React.FC<{ events: LoggedEvent[]; today: string; sample?
         value={tab}
         onChange={setTab}
       />
-      {tab === 'link' ? <SharePanel sample={sample} /> : <ShareCards events={events} today={today} sample={sample} />}
+      {tab === 'link' ? <SharePanel sample={sample} events={events} today={today} /> : <ShareCards events={events} today={today} sample={sample} />}
     </div>
   );
 };
