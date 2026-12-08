@@ -43,6 +43,8 @@ export function readShareSettings(input: unknown): ShareSettings {
     showDates: flag('showDates', true),
     showVenues: flag('showVenues', true),
     showFormat: flag('showFormat', false),
+    // Off unless switched on, and left out when off so older links read the same.
+    ...(flag('previewPhotos', false) ? { previewPhotos: true } : {}),
   };
 }
 
@@ -65,7 +67,9 @@ export async function revokeShareLinks(store: LineupStore, now: Date): Promise<v
 export async function updateShareSettings(store: LineupStore, settings: ShareSettings): Promise<ShareLink | null> {
   const link = activeLink(await store.listShareLinks());
   if (!link) return null;
-  const next = { ...link, settings };
+  // The stored card (never sent by the browser) stays while the preview option stays on.
+  const keep = settings.previewPhotos && link.settings.previewImage ? { previewImage: link.settings.previewImage } : {};
+  const next = { ...link, settings: { ...settings, ...keep } };
   await store.putShareLink(next);
   return next;
 }

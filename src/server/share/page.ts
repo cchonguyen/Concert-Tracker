@@ -42,8 +42,25 @@ nav{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0 0}nav a{color:var(--ac
 footer{margin-top:40px;color:var(--quiet);font-size:13px}
 `;
 
-const doc = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+const doc = (title: string, body: string, head = '') =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>${head}<style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+
+/** Link-preview tags, only when the owner turned on the preview image and one is stored (docs/specs/artist-photo-showcase.md §6). */
+export interface SharePageMeta {
+  cardUrl?: string;
+}
+
+const previewTags = (title: string, cardUrl: string) =>
+  [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
+    `<meta property="og:image" content="${escapeHtml(cardUrl)}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+    `<meta name="twitter:image" content="${escapeHtml(cardUrl)}">`,
+  ].join('');
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -54,7 +71,7 @@ function eventHtml(e: ShareEvent): string {
   }${e.acts.length ? `<div class="a">${e.acts.map(escapeHtml).join(', ')}</div>` : ''}</li>`;
 }
 
-export function renderSharePage(v: ShareView): string {
+export function renderSharePage(v: ShareView, meta: SharePageMeta = {}): string {
   const t = v.totals;
   const name = escapeHtml(v.displayName);
   const span = t.firstYear && t.lastYear ? (t.firstYear === t.lastYear ? `${t.firstYear}` : `${t.firstYear} to ${t.lastYear}`) : '';
@@ -102,7 +119,8 @@ export function renderSharePage(v: ShareView): string {
     );
   if (!t.events) parts.push('<p class="sub">No events to show yet.</p>');
   parts.push('<footer>Shared from Concert Tracker. This page is read-only.</footer>');
-  return doc(`${v.displayName}'s concerts`, parts.join(''));
+  const title = `${v.displayName}'s concerts`;
+  return doc(title, parts.join(''), meta.cardUrl ? previewTags(title, meta.cardUrl) : '');
 }
 
 // The same page for a wrong, unknown or turned-off link.
