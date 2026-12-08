@@ -240,3 +240,14 @@ test('openStripTab(timeline) defaults to agenda, remembers the last timeline vie
   };
   assert.equal(openStripTab('timeline', blocked), 'agenda');
 });
+
+test('artist page hash round-trips keys with spaces and symbols, and ignores other hashes', async () => {
+  const { artistHash, artistKeyFromHash } = await import('../src/services/nav.ts');
+  assert.equal(artistHash('above & beyond'), '#artist=above%20%26%20beyond');
+  assert.equal(artistKeyFromHash(artistHash('above & beyond')), 'above & beyond');
+  assert.equal(artistKeyFromHash('#artist='), null);
+  assert.equal(artistKeyFromHash('#artist=%E0%A4%A'), null);
+  assert.equal(artistKeyFromHash('#top'), null);
+  assert.equal(artistKeyFromHash(''), null);
+  assert.equal(artistKeyFromHash(null), null);
+});

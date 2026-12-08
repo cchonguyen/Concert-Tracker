@@ -14,7 +14,8 @@ import { Segmented } from './ui/Segmented';
 import { shareGroup } from '../server/events/genreVocabulary';
 import { ARTIST_SORTS, artistSummaries, ArtistSort, ArtistSummary, groupArtists, jumpTargets } from '../services/artists';
 import { buildManageUrl, entityUrl, isModifiedClick } from '../services/manageNav';
-import { rankingByFromParam, type RankingBy } from '../services/nav';
+import { artistHash, artistKeyFromHash, rankingByFromParam, type RankingBy } from '../services/nav';
+import { ArtistPage } from './ArtistPage';
 import { scrollBehavior } from '../services/motion';
 import { genreKey } from '../server/events/genreVocabulary';
 import { GenresRanking } from './GenresRanking';
@@ -94,6 +95,7 @@ interface ArtistProps {
   orbits?: ArtistOrbit[]; // the orbits this act is in (shared, from the owner)
   nameOf?: (key: string) => string;
   onOpenOrbit?: (orbit: ArtistOrbit) => void;
+  onOpenArtist?: (key: string) => void; // the artist page
 }
 
 // The orbit an act sits in, as a tap target. Shows the first orbit, and "+N" when there are more.
@@ -172,7 +174,7 @@ const genreTitle = (g: ArtistGenres, isOwner: boolean) => {
 };
 
 // Compact: one line per artist; tapping it opens the detailed card in place.
-const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
+const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit, onOpenArtist }) => {
   const isOwner = useIsOwner();
   const [open, setOpen] = useState(false);
   if (open)
@@ -191,7 +193,7 @@ const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenE
     );
   const span = years(a);
   return (
-    <Ledger.Row edge="none" onOpen={() => setOpen(true)} className="px-4 py-2 sm:px-5">
+    <Ledger.Row edge="none" onOpen={() => (onOpenArtist ? onOpenArtist(a.key) : setOpen(true))} className="px-4 py-2 sm:px-5">
       <ArtistAvatar name={a.name} artistKey={a.key} portraits={portraits} size="sm" />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="truncate text-sm font-medium text-text">{a.name}</span>
@@ -217,7 +219,7 @@ const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenE
   );
 };
 
-const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit }) => {
+const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenEvent, onOpenTable, onManage, orbits, nameOf, onOpenOrbit, onOpenArtist }) => {
   const isOwner = useIsOwner();
   const [open, setOpen] = useState(false);
   const shown = open ? a.events : a.events.slice(0, SHOWN_EVENTS);
@@ -229,7 +231,18 @@ const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpen
       <div className="min-w-0 flex-1 space-y-2.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="truncate font-semibold text-text">{a.name}</div>
+            {onOpenArtist ? (
+              <button
+                type="button"
+                onClick={() => onOpenArtist(a.key)}
+                title={`Open ${a.name}`}
+                className="block max-w-full truncate rounded-control text-left font-semibold text-text hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                {a.name}
+              </button>
+            ) : (
+              <div className="truncate font-semibold text-text">{a.name}</div>
+            )}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 text-xs text-text-muted">
               {span && (
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
@@ -405,6 +418,41 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
       .catch(() => setOrbits([]));
   }, []);
   const [openOrbit, setOpenOrbit] = useState<ArtistOrbit | null>(null);
+  // The artist page rides on the address hash (#artist=<key>), so Back closes it and a reload keeps it open.
+  const [openArtistKey, setOpenArtistKey] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? artistKeyFromHash(window.location.hash) : null,
+  );
+  const pushedArtist = React.useRef(false);
+  useEffect(() => {
+    const sync = () => setOpenArtistKey(artistKeyFromHash(window.location.hash));
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
+    return () => {
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('popstate', sync);
+    };
+  }, []);
+  const openArtist = (key: string) => {
+    window.history.pushState(null, '', `${window.location.pathname}${window.location.search}${artistHash(key)}`);
+    pushedArtist.current = true;
+    setOpenArtistKey(key);
+  };
+  const closeArtist = React.useCallback(() => {
+    setOpenArtistKey(null);
+    if (pushedArtist.current) {
+      pushedArtist.current = false;
+      window.history.back();
+    } else if (artistKeyFromHash(window.location.hash)) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
+  const openEventFromArtist = (id: string) => {
+    // Leave the artist page out of history so Back from the event returns to the list.
+    pushedArtist.current = false;
+    setOpenArtistKey(null);
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    onOpenEvent(id);
+  };
   const nameByKey = useMemo(() => new Map(artists.map((a) => [a.key, a.name])), [artists]);
   const nameOf = (key: string) => nameByKey.get(key) ?? key;
   const seenKeys = useMemo(() => new Set(artists.map((a) => a.key)), [artists]);
@@ -674,9 +722,9 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
               <Ledger bare>
                 {g.artists.map((a) =>
                   density === 'compact' ? (
-                    <ArtistRow key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
+                    <ArtistRow key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} onOpenArtist={openArtist} />
                   ) : (
-                    <ArtistCard key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} />
+                    <ArtistCard key={a.key} artist={a} genre={genres.get(a.key)} portraits={portraits} onOpenEvent={onOpenEvent} onOpenTable={onOpenTable} onManage={onManage} orbits={orbitsByKey.get(a.key)} nameOf={nameOf} onOpenOrbit={setOpenOrbit} onOpenArtist={openArtist} />
                   ),
                 )}
               </Ledger>
@@ -684,6 +732,33 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
           </section>
         ))
       )}
+
+      {openArtistKey && (() => {
+        const artist = artists.find((x) => x.key === openArtistKey);
+        if (!artist) return null;
+        const g = genres.get(artist.key);
+        const own = orbitsByKey.get(artist.key);
+        return (
+          <ArtistPage
+            artist={artist}
+            portraits={portraits}
+            onOpenEvent={openEventFromArtist}
+            onClose={closeArtist}
+            extras={
+              g?.genres.length || own?.length ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(g ? topStyles(g) : []).map((style) => (
+                    <UiPill key={style} tone="neutral">
+                      {style}
+                    </UiPill>
+                  ))}
+                  {own?.length ? <OrbitPill orbits={own} nameOf={nameOf} onOpen={setOpenOrbit} /> : null}
+                </div>
+              ) : null
+            }
+          />
+        );
+      })()}
 
       {openOrbit && (
         <OrbitSheet

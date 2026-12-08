@@ -207,3 +207,18 @@ export function rankingByFromParam(by: string | null): RankingBy {
   return by && (RANKING_BY as readonly string[]).includes(by) ? (by as RankingBy) : 'artists';
 }
 
+
+// The artist page (docs/specs/artist-photo-showcase.md §3) opens over the page with a hash, so Back closes it.
+export const ARTIST_HASH_PREFIX = '#artist=';
+
+export const artistHash = (key: string): string => `${ARTIST_HASH_PREFIX}${encodeURIComponent(key)}`;
+
+export function artistKeyFromHash(hash: string | null | undefined): string | null {
+  if (!hash || !hash.startsWith(ARTIST_HASH_PREFIX)) return null;
+  try {
+    const key = decodeURIComponent(hash.slice(ARTIST_HASH_PREFIX.length)).trim();
+    return key || null;
+  } catch {
+    return null;
+  }
+}
