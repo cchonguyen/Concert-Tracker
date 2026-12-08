@@ -1563,6 +1563,9 @@ export class SupabaseLineupStore implements LineupStore {
       ...(r.height != null ? { height: Number(r.height) } : {}),
       ...(r.mime != null ? { mime: r.mime } : {}),
       ...(r.retry_after != null ? { retryAfter: r.retry_after } : {}),
+      ...(r.portrait_key_lg != null ? { portraitKeyLg: r.portrait_key_lg } : {}),
+      ...(r.lg_width != null ? { lgWidth: Number(r.lg_width) } : {}),
+      ...(r.portrait_keep_small ? { portraitKeepSmall: true } : {}),
       updatedAt: r.updated_at,
     };
   }
@@ -1584,6 +1587,9 @@ export class SupabaseLineupStore implements LineupStore {
       height: p.height ?? null,
       mime: p.mime ?? null,
       retry_after: p.retryAfter ?? null,
+      portrait_key_lg: p.portraitKeyLg ?? null,
+      lg_width: p.lgWidth ?? null,
+      portrait_keep_small: Boolean(p.portraitKeepSmall),
       updated_at: p.updatedAt,
     };
   }
@@ -1650,6 +1656,15 @@ export class SupabaseLineupStore implements LineupStore {
       await this.db.from('canonical_artist_portraits').delete().eq('artist_key', artistKey),
       'deleteArtistPortrait',
     );
+  }
+
+  async listPortraitsNeedingLarge(limit: number): Promise<Array<{ artistKey: string; spotifyId: string }>> {
+    const cap = Math.max(0, Math.floor(limit));
+    if (cap === 0) return [];
+    const rows = this.check(await this.db.rpc('portraits_needing_large', { p_limit: cap }), 'listPortraitsNeedingLarge');
+    return ((rows ?? []) as any[])
+      .filter((r) => r.artist_key && r.spotify_id)
+      .map((r) => ({ artistKey: String(r.artist_key), spotifyId: String(r.spotify_id) }));
   }
 
   async listArtistsNeedingPortraits(limit: number, now: Date = new Date()): Promise<ArtistIdentity[]> {

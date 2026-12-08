@@ -3,7 +3,10 @@
 // Matching order (docs/ingest-canon-plan.md):
 //   1. A stored external ID: the same edition.
 //   2. Same date, same shared venue (by alias), same subject key: the same edition.
-//   3. Same date and city but a different or unknown venue: never merged. A merge_suggestion row asks the owner.
+//   3. Same date and subject where one side has no venue, and the cities agree (or one side has none): the same
+//      edition when exactly one fits. This is the series-sync rule (docs/specs/series-sync.md): a member entry whose
+//      venue was not passed on must still find the shared edition that has one.
+//   4. Same date and city but a different venue: never merged. A merge_suggestion row asks the owner.
 // Nothing here guesses: an unknown venue, a missing date or two equal candidates is "no match" or "ambiguous".
 // Every edition write goes through writeEdition.
 import { splitCity } from '../events/regions';
@@ -62,6 +65,10 @@ export function editionsMatch(a: EditionHeader, b: EditionHeader): boolean {
   }
   const venueA = a.venue?.trim();
   const venueB = b.venue?.trim();
+  // One side has no venue at all: the same edition when the cities agree or one side has no city.
+  const noVenueA = !hasVenueIdA && !venueA;
+  const noVenueB = !hasVenueIdB && !venueB;
+  if (noVenueA !== noVenueB) return citiesAgree(editionCity(a), editionCity(b));
   if (venueA && venueB) {
     if (normalizeName(venueA) !== normalizeName(venueB)) return false;
     const cityA = editionCity(a);
@@ -80,6 +87,12 @@ export function editionsMatch(a: EditionHeader, b: EditionHeader): boolean {
     return false;
   }
   return false;
+}
+
+// Equal after normalization, or one side has none.
+function citiesAgree(a?: string, b?: string): boolean {
+  if (!a || !b) return true;
+  return normalizeName(splitCity({ city: a }).city ?? a) === normalizeName(splitCity({ city: b }).city ?? b);
 }
 
 export function editionCoversDate(
@@ -135,6 +148,25 @@ export async function matchEdition(store: LineupStore, q: OccurrenceQuery): Prom
       }
     }
     if (same.length > 1) return { kind: 'ambiguous', editions: same.map((x) => x.edition) };
+    // Rule 3: one side has no venue. Only one shared edition may fit, else nothing is linked here.
+    const noVenue = (e: EditionHeader) => !e.venueId && !e.venue?.trim();
+    const loose = onDate.filter(
+      (x) =>
+        subjectOf(x.edition) === q.subjectKey &&
+        (!venueText || noVenue(x.edition)) &&
+        citiesAgree(q.city?.trim() || undefined, editionCity(x.edition)),
+    );
+    if (loose.length === 1) {
+      const full = await store.getEdition(loose[0].edition.id);
+      if (full) {
+        return {
+          kind: 'same',
+          edition: full,
+          via: 'date_venue_subject',
+          ...(loose[0].cover.weekend !== undefined ? { weekend: loose[0].cover.weekend } : {}),
+        };
+      }
+    }
   }
   const city = q.city ? normalizeName(q.city) : '';
   const near = city

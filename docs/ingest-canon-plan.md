@@ -46,7 +46,8 @@ Already built: `daysAttended` on `logged_events` and `performances.days` cover s
 
 1. An external ID already stored: same edition.
 2. Same date, same shared venue (by alias or venue external ID), same subject key: same edition.
-3. Same date and city, different venue names: no merge; a `review_queue` row (`kind = merge_suggestion`) asks the owner, and the merge saves the alias.
+3. Same date and subject key, one side with no venue, and the cities agree (or one side has none): same edition when exactly one fits (the series-sync rule). A member entry whose venue was not passed on still finds the shared edition (Lost in Dreams 2025/2026, 2026-12-08).
+4. Same date and city, different venue names: no merge; a `review_queue` row (`kind = merge_suggestion`) asks the owner, and the merge saves the alias.
 
 ### Personal events (inheritance)
 

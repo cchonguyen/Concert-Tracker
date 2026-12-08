@@ -12,6 +12,8 @@ export interface ArtistPortraitView {
   status: 'ready' | 'suppressed';
   url256?: string;
   url96?: string;
+  // Large (640 px) variant; only when one exists and the owner has not marked it "keep small".
+  urlLg?: string;
   source?: 'spotify' | 'manual';
 }
 
@@ -27,13 +29,14 @@ const EMPTY_RESPONSE: MemberPortraitsResponse = {
   aliases: {},
 };
 
-function toPublicView(row: ArtistPortrait): ArtistPortraitView | null {
+export function toPublicView(row: ArtistPortrait): ArtistPortraitView | null {
   if (row.portraitStatus === 'ready' && row.portraitKey) {
     return {
       artistKey: row.artistKey,
       status: 'ready',
       url256: `/portraits/${row.portraitKey}`,
       ...(row.portraitKey96 ? { url96: `/portraits/${row.portraitKey96}` } : {}),
+      ...(row.portraitKeyLg && !row.portraitKeepSmall ? { urlLg: `/portraits/${row.portraitKeyLg}` } : {}),
       ...(row.portraitSource === 'spotify' || row.portraitSource === 'manual'
         ? { source: row.portraitSource }
         : {}),

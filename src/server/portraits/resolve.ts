@@ -58,6 +58,11 @@ export interface PortraitResolveTrace {
   retryAt?: string;
   // Preview of whether the downloaded Spotify image qualifies for the §5.2 store-as-is fast path.
   fastPathEligible?: boolean;
+  // Large variant source (docs/specs/artist-photo-showcase.md §1). Best effort: a failed
+  // large download never fails the trace; the backfill pass retries it later.
+  largeImageUrl?: string;
+  largeImageBytes?: Uint8Array;
+  largeMime?: AllowedImageMime;
 }
 
 export interface ResolvePortraitsOptions {
@@ -362,6 +367,25 @@ export async function resolveArtistPortraitBatch(
           fastPathEligible,
           steps: ['mb_url_rels', 'spotify_batch', 'download'],
         };
+        const large = sp.largeImage;
+        if (large) {
+          const trace = results[entry.index]!;
+          trace.largeImageUrl = large.url;
+          let largeBin: FetchBinaryResponse | undefined = downloadCache.get(large.url);
+          if (!largeBin) {
+            try {
+              largeBin = await binaryFetcher(large.url, opts.waitTurn ? { waitTurn: opts.waitTurn } : undefined);
+              downloadCache.set(large.url, largeBin);
+            } catch {
+              largeBin = undefined;
+            }
+          }
+          if (largeBin) {
+            trace.largeImageBytes = largeBin.bytes;
+            trace.largeMime = largeBin.contentType;
+            trace.steps.push('download_large');
+          }
+        }
       } catch (err) {
         const mapped = mapBinaryError(err);
         results[entry.index] = {

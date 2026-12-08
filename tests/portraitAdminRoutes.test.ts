@@ -506,3 +506,67 @@ test('GET /manage/canonical/artists, /:key, and /portraits/health return enriche
   assert.equal(healthRes.status, 200);
   assert.deepEqual(((await healthRes.json()) as any).health, listBody.portraitHealth);
 });
+
+test('keep-small: owner marks a ready portrait not-a-photo and back; members get 403 (Slice 62.1)', async () => {
+  const member = await setup({ role: 'member' });
+  await member.store.upsertArtist({ key: 'porter robinson', name: 'Porter Robinson', mbid: 'mb-pr' });
+  const denied = await member.post('/manage/canonical/artists/porter%20robinson/portrait/keep-small', { keepSmall: true });
+  assert.equal(denied.status, 403);
+
+  const { store, post } = await setup();
+  await store.upsertArtist({ key: 'porter robinson', name: 'Porter Robinson', mbid: 'mb-pr' });
+  const missing = await post('/manage/canonical/artists/porter%20robinson/portrait/keep-small', { keepSmall: true });
+  assert.equal(missing.status, 404);
+
+  await store.upsertArtistPortrait({
+    artistKey: 'porter robinson',
+    mbid: 'mb-pr',
+    portraitStatus: 'ready',
+    portraitKey: 'artists/0123456789abcdef-256.webp',
+    portraitKeyLg: 'artists/0123456789abcdef-640.webp',
+    lgWidth: 640,
+    portraitSource: 'spotify',
+    spotifyId: SPOTIFY_ID_A,
+    portraitLocked: false,
+    updatedAt: FIXED_NOW.toISOString(),
+  });
+  const bad = await post('/manage/canonical/artists/porter%20robinson/portrait/keep-small', { keepSmall: 'yes' });
+  assert.equal(bad.status, 400);
+
+  const on = await post('/manage/canonical/artists/porter%20robinson/portrait/keep-small', { keepSmall: true });
+  assert.equal(on.status, 200);
+  const saved = await store.getArtistPortrait('porter robinson');
+  assert.equal(saved?.portraitKeepSmall, true);
+  assert.equal(saved?.portraitKey, 'artists/0123456789abcdef-256.webp');
+  assert.equal(saved?.portraitKeyLg, 'artists/0123456789abcdef-640.webp');
+
+  const off = await post('/manage/canonical/artists/porter%20robinson/portrait/keep-small', { keepSmall: false });
+  assert.equal(off.status, 200);
+  assert.equal((await store.getArtistPortrait('porter robinson'))?.portraitKeepSmall, undefined);
+});
+
+test('upload stores a 640 variant only when the upload is at least 600 px on its short side (Slice 62.1)', async () => {
+  const { binding, calls } = makeMockImagesBinding();
+  const { store, post, portraitStorage } = await setup({ images: binding });
+  await store.upsertArtist({ key: 'odesza', name: 'ODESZA', mbid: 'mb-odesza' });
+
+  const big = await post('/manage/canonical/artists/odesza/portrait/upload', {
+    base64: Buffer.from(makeValidJpeg(1000, 800)).toString('base64'),
+    mime: 'image/jpeg',
+  });
+  assert.equal(big.status, 200);
+  const bigRow = await store.getArtistPortrait('odesza');
+  assert.match(bigRow?.portraitKeyLg ?? '', /^artists\/[0-9a-f]+-640\.webp$/);
+  assert.equal(bigRow?.lgWidth, 640);
+  assert.ok(await portraitStorage.get(bigRow!.portraitKeyLg!));
+  assert.ok(calls.some((c) => c.transform.width === 640 && c.output.quality === 80));
+
+  const small = await post('/manage/canonical/artists/odesza/portrait/upload', {
+    base64: Buffer.from(makeValidJpeg(400, 400, 9)).toString('base64'),
+    mime: 'image/jpeg',
+  });
+  assert.equal(small.status, 200);
+  const smallRow = await store.getArtistPortrait('odesza');
+  assert.equal(smallRow?.portraitKeyLg, undefined);
+  assert.equal(smallRow?.lgWidth, 0);
+});

@@ -496,6 +496,8 @@ export interface LineupStore {
   upsertArtistPortraits(portraits: ArtistPortrait[]): Promise<void>;
   deleteArtistPortrait(artistKey: string): Promise<void>;
   listArtistsNeedingPortraits(limit: number, now?: Date): Promise<ArtistIdentity[]>;
+  // Ready Spotify portraits that still need a large (640 px) variant, most-seen first (migration 0076).
+  listPortraitsNeedingLarge?(limit: number): Promise<Array<{ artistKey: string; spotifyId: string }>>;
   portraitHealthCounts(): Promise<PortraitHealthCounts>;
   // Performances (edition links) of these artists, each with its edition ID.
   artistPerformances(keys: string[]): Promise<ArtistPerformanceRow[]>;
@@ -829,6 +831,21 @@ export interface GenreVocabWriteMeta {
 export interface GenreVocabChangeQuery {
   limit?: number;
   id?: string;
+}
+
+// Large-variant backfill eligibility (docs/specs/artist-photo-showcase.md §1), shared by both stores:
+// ready, unlocked Spotify portraits with a Spotify ID, no large key and no "none found" marker.
+export function portraitNeedsLarge(
+  p: Pick<ArtistPortrait, 'portraitStatus' | 'portraitSource' | 'spotifyId' | 'portraitLocked' | 'portraitKeyLg' | 'lgWidth'>,
+): boolean {
+  return (
+    p.portraitStatus === 'ready' &&
+    p.portraitSource === 'spotify' &&
+    Boolean(p.spotifyId) &&
+    !p.portraitLocked &&
+    !p.portraitKeyLg &&
+    p.lgWidth == null
+  );
 }
 
 // Portrait sweep eligibility (docs/specs/artist-portraits.md §6.2), shared by both stores:
