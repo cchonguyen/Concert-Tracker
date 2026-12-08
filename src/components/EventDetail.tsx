@@ -80,7 +80,7 @@ import { ReadList, ReadRow } from './ui/ReadRow';
 import { sourceGlyph } from './ui/SourceIcon';
 import { SaveStatus } from './ui/SaveStatus';
 import { ArtistAvatar } from './ui/ArtistAvatar';
-import { mergePortraitMaps, useEditionPortraits, useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
+import { mergePortraitMaps, resolveArtistPortraits, useEditionPortraits, useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 import { beginSave, emptyTrack, failSave, hintVisit, succeedSave, takeFailed, type SaveTrack } from '../services/saveStatus';
 import { scrollBehavior } from '../services/motion';
 import { motion, useReducedMotion } from 'motion/react';
@@ -1466,6 +1466,27 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   const [edition, setEdition] = useState<Edition | null>(null);
   const [inferred, setInferred] = useState<Partial<Record<InferenceField, InferredView>>>({});
   const [inferredBilling, setInferredBilling] = useState<Record<string, InferredBilling>>({});
+  // The header photo (docs/specs/artist-photo-showcase.md §4): only when the display-only billing rule found the
+  // show is named after one act, and only that act's large photo. Festivals and multi-act bills get no inference.
+  const namedAfterKey = useMemo(() => {
+    const heads = Object.entries(inferredBilling).filter(([, b]) => b.role === 'headliner');
+    return heads.length === 1 ? heads[0][0] : null;
+  }, [inferredBilling]);
+  const headerMemberPortraits = useMemberPortraits(namedAfterKey ?? undefined);
+  const headerEditionPortraits = useEditionPortraits(namedAfterKey ? event.editionId : null);
+  const headerPhoto = useMemo(() => {
+    if (!namedAfterKey) return undefined;
+    const name =
+      event.seen.find((s) => s.key === namedAfterKey)?.name ??
+      edition?.performances.find((p) => p.artistKey === namedAfterKey)?.name ??
+      namedAfterKey;
+    const resolved = resolveArtistPortraits(
+      { key: namedAfterKey, name },
+      mergePortraitMaps(headerMemberPortraits, headerEditionPortraits),
+      { size: 256 },
+    );
+    return resolved.mode === 'single' ? resolved.items[0]?.urlLg : undefined;
+  }, [namedAfterKey, event.seen, edition, headerMemberPortraits, headerEditionPortraits]);
   // The Event Match result for this bill, from LineupDna, shown as pills in the lineup table.
   const [suggestions, setSuggestions] = useState<ArtistSuggestion[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1898,6 +1919,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
             showNumber={state === 'went' ? showNumberFor(event.id, events, new Date().toISOString().slice(0, 10)) : null}
             tear={tear}
             onWhoSaw={() => showGap('seen')}
+            photoUrl={headerPhoto}
           />
           <HeroBar
             state={state}
