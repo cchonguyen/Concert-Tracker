@@ -2,7 +2,8 @@ import type { LineupStore } from '../lineup/store/types';
 import { type AccessConfig, verifyAccessToken } from './access';
 import { findShareLink } from './links';
 import { NOT_ACTIVE_HTML, renderSharePage, SHARE_HEADERS, UNAVAILABLE_HTML } from './page';
-import type { ShareSettings } from './types';
+import type { ShareSettings, ShareView } from './types';
+import { normalizeName } from '../lineup/normalizeName';
 import { buildShareView } from './view';
 import { isPublicPath, oldAppLink, robotsTxt, SITE_ORIGIN, sitemapXml } from '../site/publicPaths';
 import type { EmailPreferenceStore } from '../email/store';
@@ -14,7 +15,32 @@ export async function sharePageHtml(store: LineupStore, settings: ShareSettings,
   const events = await store.listShareEvents();
   const editionIds = [...new Set(events.flatMap((e) => (e.editionId ? [e.editionId] : [])))];
   const lineups = editionIds.length ? await store.editionLineupFacts(editionIds) : {};
-  return renderSharePage(buildShareView(events, settings, now, lineups));
+  const view = buildShareView(events, settings, now, lineups);
+  return renderSharePage(await withCollagePhotos(store, view));
+}
+
+// The six most-seen acts get their large shared portrait for the page's collage (docs/specs/artist-photo-showcase.md §6).
+// Only names the page already lists are looked up; a lookup failure leaves the page as it was.
+export async function withCollagePhotos(store: LineupStore, view: ShareView): Promise<ShareView> {
+  const top = view.mostSeen.slice(0, 6);
+  const keys = [...new Set(top.map((r) => normalizeName(r.name)).filter(Boolean))];
+  if (!keys.length) return view;
+  try {
+    const rows = await store.getArtistPortraits(keys);
+    const lg = new Map(
+      rows.flatMap((r) => (r.portraitStatus === 'ready' && r.portraitKeyLg && !r.portraitKeepSmall ? [[r.artistKey, `/portraits/${r.portraitKeyLg}`] as const] : [])),
+    );
+    if (!lg.size) return view;
+    return {
+      ...view,
+      mostSeen: view.mostSeen.map((r, i) => {
+        const photo = i < 6 ? lg.get(normalizeName(r.name)) : undefined;
+        return photo ? { ...r, photo } : r;
+      }),
+    };
+  } catch {
+    return view;
+  }
 }
 
 // Cloudflare Access keeps its sign-in token in this cookie as well as in the
