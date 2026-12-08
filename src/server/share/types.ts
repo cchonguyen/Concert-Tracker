@@ -110,7 +110,8 @@ export interface ShareView {
     firstYear?: number;
     lastYear?: number;
   };
-  mostSeen: Array<{ name: string; count: number }>;
+  /** photo: the act's large (640 px) shared portrait, `/portraits/...`, for the collage on the six most seen; set by sharePageHtml. */
+  mostSeen: Array<{ name: string; count: number; photo?: string }>;
   series: Array<{ name: string; years: number[] }>;
   years: Array<{ year: number; events: ShareEvent[] }>;
   cities: Array<{ name: string; count: number }>;
