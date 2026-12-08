@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import {
   backfillMissingPortraits,
   canonicalApi,
@@ -496,10 +496,66 @@ const parseAliasText = (raw: string): string[] =>
 
 // Brands (Global Editions): one table of brands with rename, merge into another brand,
 // organization, and undo of the last change. Owner only; shared data, so no personal fields.
+// A brand's series and all their editions as links, folded until tapped (Charlie, 2026-12-08).
+// Series open in the Series tab; editions open in place, and Back returns to Brands.
+const BrandSeriesList: React.FC<{ brand: BrandRecord; open: boolean; onToggle: () => void }> = ({ brand, open, onToggle }) => {
+  const listId = `brand-series-${brand.id}`;
+  return (
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={listId}
+        className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-accent hover:underline sm:min-h-8 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+      >
+        {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+        {open ? 'Hide series and editions' : 'Show series and editions'}
+      </button>
+      {open && (
+        <ul id={listId} className="space-y-3 border-l-2 border-line pl-3">
+          {brand.series.map((s) => {
+            const sUrl = seriesUrl(s.slug);
+            return (
+              <li key={s.slug} className="space-y-1">
+                <a href={sUrl} onClick={(ev) => openEditionLink(ev, sUrl)} className="text-sm font-medium text-accent hover:underline">
+                  {s.name}
+                </a>
+                {s.editions.length === 0 ? (
+                  <p className="text-xs text-text-faint">No editions yet.</p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {s.editions.map((e) => {
+                      const eUrl = editionUrl(e.id);
+                      const when = e.startDate ?? (e.year ? String(e.year) : null);
+                      return (
+                        <li key={e.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                          <a href={eUrl} onClick={(ev) => openEditionLink(ev, eUrl)} className="text-text hover:text-accent hover:underline">
+                            {e.name || 'Untitled edition'}
+                          </a>
+                          <span className="font-mono text-xs tabular-nums text-text-muted">
+                            {[when, e.status ? editionStatusWords(e.status).split(' (')[0].toLowerCase() : null].filter(Boolean).join(' · ')}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+};
+
 const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
   const [brands, setBrands] = useState<BrandRecord[] | null>(null);
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string }>>([]);
   const [editing, setEditing] = useState<{ id: string; mode: 'rename' | 'merge' } | null>(null);
+  // Brands whose series and editions are showing (folded until tapped).
+  const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -584,6 +640,20 @@ const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
               <p className="font-mono text-xs tabular-nums text-text-muted">
                 {b.seriesCount} series · {b.editionCount} {b.editionCount === 1 ? 'edition' : 'editions'}
               </p>
+              {b.series.length > 0 && (
+                <BrandSeriesList
+                  brand={b}
+                  open={unfolded.has(b.id)}
+                  onToggle={() =>
+                    setUnfolded((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(b.id)) next.delete(b.id);
+                      else next.add(b.id);
+                      return next;
+                    })
+                  }
+                />
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <Button onClick={() => { setEditing({ id: b.id, mode: 'rename' }); setDraft(b.name); }} disabled={busy}>
                   Rename

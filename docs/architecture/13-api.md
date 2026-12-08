@@ -77,7 +77,7 @@ Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 | `POST /api/lookups/:id/run` | Retry now |
 | `POST /api/lookups/:id/stop` | Owner only: stop a queued or waiting lookup (it becomes `failed`, "Stopped by you."); Retry still works |
 | `POST /api/lookups/:id/confirm` | Save the reviewed lineup and learning data, and the event's seen acts |
-| `GET /api/manage/brands` | Owner only. Brands with `seriesCount` and `editionCount` for each (`{ brands }`) |
+| `GET /api/manage/brands` | Owner only. Brands with `seriesCount`, `editionCount` and `series` (each series' `slug`, `name` and shared `editions`, newest first: `id`, `name`, `year`, `startDate`, `status`) for each (`{ brands }`). The Brands tab lists them as links, folded per brand (docs/specs/brand-links.md) |
 | `PATCH /api/manage/brands/:id` | Owner only. Rename a brand (`{ name }`); its old name stays as an alias. Returns the change, which can be undone |
 | `PATCH /api/manage/brands/:id/organization` | Owner only. Set the brand's organization (`{ organizationId }`, or null to detach) |
 | `POST /api/manage/brands/merge` | Owner only. Merge a brand into another (`{ sourceId, targetId }`): moves its series and aliases |
