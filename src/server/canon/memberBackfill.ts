@@ -4,7 +4,7 @@
 // Who is walked: members with a user id, role 'member' and not blocked, who accepted notice version NOTICE_VERSION.
 // Anyone else is counted as skipped and their events are never read. Each walked member's dated events are read
 // through that member's scoped store (forUser). Only the event's name, full YYYY-MM-DD start date, typed end date,
-// typed venue, city and state are passed on (venue/city/state/endDate only when the person typed them, as in
+// venue, city and state are passed on (memberEntryPlace: typed by the person or from their own ticket email, as in
 // persistOwnEntry). Attendance, price, notes, companions, rating and ids never leave the member's store, and no user
 // id, email or event id goes into an edition, a change reason, a trace or a log line.
 //
@@ -28,6 +28,7 @@ import { currentBudget } from '../lineup/budget';
 import { seriesSlugFor } from '../lineup/text';
 import { NOTICE_SETTING, NOTICE_VERSION } from '../auth/routes';
 import { upsertOccurrence } from './match';
+import { memberEntryPlace } from './draftEdition';
 
 export const MEMBER_BACKFILL_BATCH_SIZE = 5;
 export const MEMBER_BACKFILL_SETTING = 'canon_member_backfill';
@@ -148,14 +149,10 @@ export async function runMemberBackfill(
       items++;
       didWork = true;
       try {
-        const typed = (f: 'venue' | 'city' | 'region') => (event.sources?.[f]?.sourceType === 'user' ? event[f] : undefined);
         const r = await upsertOccurrence(service, {
           name: event.name,
           startDate: event.startDate as string,
-          ...(event.endDate && event.sources?.endDate?.sourceType === 'user' ? { endDate: event.endDate } : {}),
-          venue: typed('venue'),
-          city: typed('city'),
-          region: typed('region'),
+          ...memberEntryPlace(event),
           subjectKey: seriesSlugFor(event.name),
           externalIds: [],
           trust: 'provisional',

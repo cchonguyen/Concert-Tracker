@@ -12,6 +12,26 @@ import { upsertOccurrence } from './match';
 import { linkedToEdition } from './autoLink';
 
 export const DRAFT_LINK_REASON = 'Draft edition from your entry';
+
+// The place and end date a member entry passes on to a shared edition: what the person typed, or what their own
+// ticket email says (a trusted source). A city, state or end date filled from the venue goes along only with that
+// venue. Without this, an entry imported from a ticket email carried no venue and could not find the shared edition.
+const OWN_SOURCES = new Set(['user', 'email']);
+export function memberEntryPlace(event: Pick<LoggedEvent, 'venue' | 'city' | 'region' | 'endDate' | 'sources'>): {
+  venue?: string;
+  city?: string;
+  region?: string;
+  endDate?: string;
+} {
+  const own = (f: 'venue' | 'city' | 'region' | 'endDate') => OWN_SOURCES.has(event.sources?.[f]?.sourceType ?? '');
+  const venue = own('venue') ? event.venue?.trim() || undefined : undefined;
+  const place = (f: 'city' | 'region') =>
+    own(f) || (venue && event.sources?.[f]?.sourceType === 'venue') ? event[f]?.trim() || undefined : undefined;
+  const city = place('city');
+  const region = place('region');
+  const endDate = own('endDate') ? event.endDate || undefined : undefined;
+  return { ...(venue ? { venue } : {}), ...(city ? { city } : {}), ...(region ? { region } : {}), ...(endDate ? { endDate } : {}) };
+}
 const FULL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function ensureDraftEdition(
@@ -22,14 +42,10 @@ export async function ensureDraftEdition(
   if (event.editionId || event.deletedAt || event.attendance === 'missed') return null;
   if (!event.name?.trim() || typeof event.startDate !== 'string' || !FULL_DATE.test(event.startDate)) return null;
 
-  const typed = (f: 'venue' | 'city' | 'region') => (event.sources[f]?.sourceType === 'user' ? event[f] : undefined);
   const r = await upsertOccurrence(store, {
     name: event.name,
     startDate: event.startDate,
-    ...(event.endDate && event.sources.endDate?.sourceType === 'user' ? { endDate: event.endDate } : {}),
-    venue: typed('venue'),
-    city: typed('city'),
-    region: typed('region'),
+    ...memberEntryPlace(event),
     subjectKey: seriesSlugFor(event.name),
     externalIds: [],
     trust: 'provisional',

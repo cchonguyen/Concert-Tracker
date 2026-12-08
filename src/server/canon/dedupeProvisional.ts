@@ -115,8 +115,12 @@ export async function dedupeProvisionalEditions(
           }
         }
 
-        if (cluster.length >= 2) {
-          const clusterHeaders = cluster.map((id) => idToHeader.get(id)!);
+        const clusterHeaders = cluster.map((id) => idToHeader.get(id)!);
+        // An edition with no venue matches any venue, so it can join two different venues into one cluster.
+        // Such a cluster is left alone: two editions with venues merge only when they match each other.
+        const withVenue = clusterHeaders.filter((e) => e.venueId || e.venue?.trim());
+        const venuesAgree = withVenue.every((a, i) => withVenue.slice(i + 1).every((b) => editionsMatch(a, b)));
+        if (cluster.length >= 2 && venuesAgree) {
           const autoMerged = await autoMergeZeroLineupGroup(store, clusterHeaders, {
             actor: 'system:auto-merge',
             reason: 'Auto-merge zero-lineup duplicate into matching verified edition',

@@ -232,3 +232,17 @@ test('runAutoLink does not start a member whose reads and save no longer fit', a
   assert.equal(report, null);
   assert.equal((await owner.listEvents())[0].editionId, undefined);
 });
+
+test('memberEntryPlace passes on a venue from the member\'s own ticket email, with the city it filled', async () => {
+  const { memberEntryPlace } = await import('../src/server/canon/draftEdition.ts');
+  const email = { sourceType: 'email', sourceUrl: 'x', quote: 'q' } as any;
+  const place = memberEntryPlace({
+    venue: 'LA State Historic Park', city: 'Los Angeles', region: 'CA', endDate: '2026-07-12',
+    sources: { venue: email, endDate: email, city: { sourceType: 'venue' }, region: { sourceType: 'venue' } } as any,
+  });
+  assert.deepEqual(place, { venue: 'LA State Historic Park', city: 'Los Angeles', region: 'CA', endDate: '2026-07-12' });
+  const looked = memberEntryPlace({
+    venue: 'Somewhere', city: 'Austin', sources: { venue: { sourceType: 'web' }, city: { sourceType: 'venue' } } as any,
+  });
+  assert.deepEqual(looked, {});
+});
