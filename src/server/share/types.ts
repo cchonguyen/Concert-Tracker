@@ -14,6 +14,10 @@ export interface ShareSettings {
   showDates: boolean;
   showVenues: boolean;
   showFormat: boolean;
+  /** Owner opt-in: the link preview shows the Most seen card with artist photos (default off). */
+  previewPhotos?: boolean;
+  /** Set by the server only (src/server/share/card.ts): the stored card's key, while previewPhotos is on. */
+  previewImage?: string;
 }
 
 // One row of share_links (0015). Only a hash of the code is stored, so the

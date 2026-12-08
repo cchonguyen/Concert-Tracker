@@ -21,7 +21,7 @@ import { stubPiecesShared } from '../services/ticket';
 import { parseStubStyle, type StubStyle } from '../services/theme';
 import { TicketStylePicker } from './ThemePicker';
 import { artistSummaries, sortArtists } from '../services/artists';
-import { resolveArtistPortraits, useMemberPortraits } from '../services/portraits';
+import { resolveArtistPortraits, useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 import { Segmented } from './ui/Segmented';
 
 // Event cards: pick a show you went to, choose what shows, and save the card
@@ -533,6 +533,52 @@ function drawMostSeenCard(
   });
 }
 
+function mostSeenContent(cards: LoggedEvent[], portraits?: MemberPortraitsResponse): MostSeenContent | null {
+  const ranked = sortArtists(artistSummaries(cards), 'most');
+  if (!ranked.length) return null;
+  return {
+    shows: cards.length,
+    artists: ranked.length,
+    top: ranked.slice(0, 6).map((a) => {
+      const r = resolveArtistPortraits({ key: a.key, name: a.name }, portraits, { size: 256 });
+      const it = r.mode === 'single' ? r.items[0] : undefined;
+      return { name: a.name, count: a.events.length, photo: it?.urlLg, initials: it?.initials ?? a.name.charAt(0).toUpperCase(), hue: it?.hue ?? 260 };
+    }),
+  };
+}
+
+// Waits for the fonts and photos, then draws. Returns false when nothing was drawn.
+async function paintMostSeen(canvas: HTMLCanvasElement, c: MostSeenContent, style: StubStyle, cancelled: () => boolean = () => false): Promise<boolean> {
+  const p = palette(style);
+  const rootCs = getComputedStyle(document.documentElement);
+  const look = {
+    poster: rootCs.getPropertyValue('--font-poster').trim() || "'Anton', Impact, sans-serif",
+    second: usableColour(rootCs.getPropertyValue('--la-second').trim()) ?? '#f472b6',
+  };
+  const [, imgs] = await Promise.all([
+    Promise.allSettled([document.fonts.ready, document.fonts.load(`400 92px ${look.poster}`), document.fonts.load(`500 34px ${p.display}`), document.fonts.load(`600 20px ${p.mono}`)]),
+    Promise.all(c.top.map((t) => (t.photo ? loadImage(t.photo) : Promise.resolve(null)))),
+  ]);
+  if (cancelled()) return false;
+  drawMostSeenCard(canvas, c, imgs, p, look);
+  return true;
+}
+
+const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
+  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+
+/** The Most seen card as an image for the share link preview: PNG, or JPEG when the PNG would be over 1 MB. */
+export async function mostSeenCardImage(events: LoggedEvent[], today: string, portraits?: MemberPortraitsResponse): Promise<Blob | null> {
+  const content = mostSeenContent(cardEvents(events, today), portraits);
+  if (!content) return null;
+  const canvas = document.createElement('canvas');
+  if (!(await paintMostSeen(canvas, content, parseStubStyle(document.documentElement.dataset.stub)))) return null;
+  const png = await toBlob(canvas, 'image/png');
+  if (png && png.size <= 1_000_000) return png;
+  const jpeg = await toBlob(canvas, 'image/jpeg', 0.88);
+  return jpeg && jpeg.size <= 1_000_000 ? jpeg : null;
+}
+
 type GenreData = Pick<GenresList, 'genres' | 'vocabulary' | 'map'>;
 const NO_GENRES: GenreData = { genres: [], vocabulary: { genres: [] }, map: [] };
 
@@ -558,38 +604,14 @@ export const ShareCards: React.FC<{ events: LoggedEvent[]; today: string; sample
 
   const [cardKind, setCardKind] = useState<'event' | 'yearGenres' | 'mostSeen'>('event');
   const [stubStyle, setStubStyle] = useState<StubStyle>(() => parseStubStyle(document.documentElement.dataset.stub));
-  const ranked = useMemo(() => sortArtists(artistSummaries(cards), 'most'), [cards]);
-  const portraits = useMemberPortraits(ranked.length);
-  const msContent = useMemo<MostSeenContent | null>(() => {
-    if (!ranked.length) return null;
-    return {
-      shows: cards.length,
-      artists: ranked.length,
-      top: ranked.slice(0, 6).map((a) => {
-        const r = resolveArtistPortraits({ key: a.key, name: a.name }, portraits, { size: 256 });
-        const it = r.mode === 'single' ? r.items[0] : undefined;
-        return { name: a.name, count: a.events.length, photo: it?.urlLg, initials: it?.initials ?? a.name.charAt(0).toUpperCase(), hue: it?.hue ?? 260 };
-      }),
-    };
-  }, [cards.length, ranked, portraits]);
+  const portraits = useMemberPortraits(cards.length);
+  const msContent = useMemo(() => mostSeenContent(cards, portraits), [cards, portraits]);
   const msCanvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (cardKind !== 'mostSeen' || !msContent) return;
     let cancelled = false;
-    const p = palette(stubStyle);
-    const rootCs = getComputedStyle(document.documentElement);
-    const look = {
-      poster: rootCs.getPropertyValue('--font-poster').trim() || "'Anton', Impact, sans-serif",
-      second: usableColour(rootCs.getPropertyValue('--la-second').trim()) ?? '#f472b6',
-    };
-    void Promise.all([
-      Promise.allSettled([document.fonts.ready, document.fonts.load(`400 92px ${look.poster}`), document.fonts.load(`500 34px ${p.display}`), document.fonts.load(`600 20px ${p.mono}`)]),
-      Promise.all(msContent.top.map((t) => (t.photo ? loadImage(t.photo) : Promise.resolve(null)))),
-    ]).then(([, imgs]) => {
-      const canvas = msCanvasRef.current;
-      if (cancelled || !canvas) return;
-      drawMostSeenCard(canvas, msContent, imgs, p, look);
-    });
+    const canvas = msCanvasRef.current;
+    if (canvas) void paintMostSeen(canvas, msContent, stubStyle, () => cancelled);
     return () => {
       cancelled = true;
     };

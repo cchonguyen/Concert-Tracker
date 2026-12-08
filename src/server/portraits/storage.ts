@@ -10,6 +10,16 @@ export function isValidPortraitObjectKey(key: string): boolean {
   return PORTRAIT_OBJECT_KEY_RE.test(key);
 }
 
+// Share-link preview cards (docs/specs/artist-photo-showcase.md §6) live in the same bucket under their own prefix.
+// They are never served by the public /portraits/* route (which checks isValidPortraitObjectKey), only by /s/<code>/card.png.
+export const SHARE_CARD_KEY_RE = /^share-cards\/[A-Za-z0-9-]{8,64}-[0-9a-f]{16}\.(?:png|jpg)$/;
+
+/** The content type for any key this storage may hold: a portrait or a share card. */
+export function contentTypeForStoredKey(key: string): AllowedImageMime | null {
+  if (SHARE_CARD_KEY_RE.test(key)) return key.endsWith('.png') ? 'image/png' : 'image/jpeg';
+  return contentTypeForPortraitKey(key);
+}
+
 export function contentTypeForPortraitKey(key: string): AllowedImageMime | null {
   if (!isValidPortraitObjectKey(key)) return null;
   if (key.endsWith('.webp')) return 'image/webp';
@@ -61,7 +71,7 @@ function normalizeEtag(raw: string | undefined): string {
 }
 
 function assertValidKeyAndMime(key: string, contentType?: AllowedImageMime): AllowedImageMime {
-  const expected = contentTypeForPortraitKey(key);
+  const expected = contentTypeForStoredKey(key);
   if (!expected) {
     throw new Error(`Invalid portrait object key: ${key}`);
   }
@@ -74,7 +84,7 @@ function assertValidKeyAndMime(key: string, contentType?: AllowedImageMime): All
 export function createR2PortraitStorage(bucket: R2BucketLike): PortraitStorage {
   return {
     async get(key: string): Promise<PortraitStoredObject | null> {
-      const contentType = contentTypeForPortraitKey(key);
+      const contentType = contentTypeForStoredKey(key);
       if (!contentType) return null;
       const obj = await bucket.get(key);
       if (!obj) return null;
@@ -119,7 +129,7 @@ export function createDiskPortraitStorage(baseDir: string): PortraitStorage {
 
   return {
     async get(key: string): Promise<PortraitStoredObject | null> {
-      const contentType = contentTypeForPortraitKey(key);
+      const contentType = contentTypeForStoredKey(key);
       if (!contentType) return null;
       const target = resolveSafePath(key);
       try {
