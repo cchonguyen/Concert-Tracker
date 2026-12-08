@@ -749,6 +749,21 @@
       "a11y": "Decorative tape and icon are aria-hidden; content reads the same without motion. Put any action inside as a real button or link."
     },
     {
+      "name": "PhotoBanner",
+      "purpose": "A wide banner with an artist photo on the right (at most half the width; 72% under 600 px with a bottom fade) fading into a dark accent wash on the left, so left-aligned text stays readable (docs/specs/artist-photo-showcase.md §2).",
+      "props": {
+        "src": "large (640 px) photo URL only (urlLg); none shows the wash alone with the same layout and height",
+        "tone": "wash (default, full colour) | duotone (greyscale, multiplied with the accent and second colour)",
+        "minHeight": "minimum height (default 320); grows with content",
+        "children": "left-side content, e.g. a PosterHeading and PostIt counts"
+      },
+      "states": [
+        "photo",
+        "wash only (no large photo, or it failed to load)"
+      ],
+      "a11y": "The photo is decorative (empty alt, aria-hidden); put the name in the children. The banner is dark in both themes, so its text uses a fixed light ink. Rule: big only when sharp, never pass a 256 or 96 px portrait."
+    },
+    {
       "name": "AppBackdrop",
       "purpose": "The rotating, drifting contour texture (5% opacity, 400s spin, 50s drift) and non-rotating sliding dot grid (10% opacity, 10px, 14s slide) behind every page, tinted with the accent.",
       "props": {},
