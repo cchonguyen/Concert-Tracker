@@ -280,3 +280,37 @@ test('pipeline cache: hits verified edition by seriesSlug and preserves its edit
   assert.equal(hit.editionId, 'coachella-2027');
   assert.equal(hit.editionKey, 'coachella-weekend-1/2027-04-09');
 });
+
+test('a member entry with no venue joins the one shared edition of that name and date (Lost in Dreams 2025)', async () => {
+  const s = await fresh();
+  const v = await upsertOccurrence(s, { ...base, name: 'Band A', startDate: '2026-06-01', endDate: '2026-06-02', venue: 'The Park', city: 'Los Angeles' });
+  const m = await upsertOccurrence(s, { ...base, trust: 'provisional', name: 'Band A', startDate: '2026-06-01' });
+  assert.equal(m.edition!.id, v.edition!.id);
+  assert.equal(m.edition!.status, 'verified');
+  assert.equal((await s.listEditions(10)).length, 1);
+});
+
+test('a member entry with no venue in another city does not join', async () => {
+  const s = await fresh();
+  const v = await upsertOccurrence(s, { ...base, name: 'Band A', startDate: '2026-06-01', venue: 'The Park', city: 'Los Angeles' });
+  const m = await upsertOccurrence(s, { ...base, trust: 'provisional', name: 'Band A', startDate: '2026-06-01', city: 'Chicago' });
+  assert.notEqual(m.edition!.id, v.edition!.id);
+});
+
+test('a member entry with no venue and two shared editions that day links neither', async () => {
+  const s = await fresh();
+  await upsertOccurrence(s, { ...base, name: 'Band A', startDate: '2026-06-01', venue: 'The Park', city: 'Los Angeles' });
+  await upsertOccurrence(s, { ...base, name: 'Band A', startDate: '2026-06-01', venue: 'Other Room', city: 'Los Angeles' });
+  const m = await upsertOccurrence(s, { ...base, trust: 'provisional', name: 'Band A', startDate: '2026-06-01' });
+  assert.equal(m.action, 'created');
+  assert.equal((await s.listEditions(10)).length, 3);
+});
+
+test('editionsMatch: an edition with no venue matches the same-name, same-date edition with one, unless cities differ', async () => {
+  const { editionsMatch } = await import('../src/server/canon/match.ts');
+  const withVenue = ed({ id: 'v', venue: 'The Park', venueId: 'venue:the-park', city: 'Los Angeles', subjectKey: 'band-a' });
+  const bare = ed({ id: 'p', status: 'provisional', subjectKey: 'band-a' });
+  assert.equal(editionsMatch(withVenue, bare), true);
+  assert.equal(editionsMatch(withVenue, { ...bare, city: 'Chicago' }), false);
+  assert.equal(editionsMatch(withVenue, { ...withVenue, id: 'w', venue: 'Other', venueId: 'venue:other' }), false);
+});
