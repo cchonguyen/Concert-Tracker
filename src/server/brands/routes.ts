@@ -37,10 +37,10 @@ const organizationOf = (raw: unknown): string | null => {
 export function brandActions(store: BrandStore, newId: () => string = () => crypto.randomUUID()): BrandActions {
   const deps: ApplyDeps = { store, newId };
   return {
-    // Brands with how many series and editions each has (the Brands tab's counts).
+    // Brands with their series and editions (the Brands tab's lists and counts).
     list: async () => {
-      const [brands, links, slugs] = await Promise.all([store.listBrands(), store.listSeriesLinks(), store.listEditionSeriesSlugs()]);
-      return brandCounts(brands, links, slugs);
+      const [brands, links, editions] = await Promise.all([store.listBrands(), store.listSeriesLinks(), store.listSeriesEditions()]);
+      return brandCounts(brands, links, editions);
     },
     // Async so that input errors arrive as rejections, the same as store errors.
     rename: async (id, name) => renameBrand(deps, idOf(id, 'brand'), name),
