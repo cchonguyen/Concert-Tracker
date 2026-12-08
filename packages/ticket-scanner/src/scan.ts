@@ -176,13 +176,33 @@ function evidence(o: Outcome, field: Quoted | undefined, valueInQuote: boolean):
   return { value, quote, messageId: o.email.id, messageLink: o.email.link, readBy: field.by ?? o.readBy };
 }
 
+// The total's currency, as in the host's totalAmount (docs/specs/ticket-currency.md).
+const CURRENCY_SIGNS: Array<[RegExp, string]> = [
+  [/^(?:US)?\$/i, 'USD'],
+  [/^CA?\$/i, 'CAD'],
+  [/^AU?\$/i, 'AUD'],
+  [/^NZ\$/i, 'NZD'],
+  [/^MX\$/i, 'MXN'],
+  [/^€/, 'EUR'],
+  [/^£/, 'GBP'],
+];
+function totalAmount(total: string | undefined): { amount: number; currency: string } | undefined {
+  if (!total) return undefined;
+  if (/^free$/i.test(total)) return { amount: 0, currency: 'USD' };
+  for (const [sign, currency] of CURRENCY_SIGNS) {
+    const rest = sign.test(total) ? total.replace(sign, '') : undefined;
+    const m = rest?.match(/^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/);
+    if (m) return { amount: Number(`${m[1].replace(/,/g, '')}.${m[2] ?? '00'}`), currency };
+  }
+  return undefined;
+}
+
 function ticketPrice(o: Outcome, read: ReadEmail): EmailImportProposal['ticketPrice'] {
-  const total = read.total?.match(/^\$([\d,]+(?:\.\d{2})?)$/)?.[1] ?? (/^free$/i.test(read.total ?? '') ? '0' : undefined);
-  if (total === undefined || !read.tickets) return undefined;
-  const sum = Number(total.replace(/,/g, ''));
-  const amount = Math.round((sum / read.tickets) * 100) / 100;
+  const total = totalAmount(read.total);
+  if (!total || !read.tickets) return undefined;
+  const amount = Math.round((total.amount / read.tickets) * 100) / 100;
   if (!Number.isFinite(amount)) return undefined;
-  return { amount, total: sum, count: read.tickets, quote: `${read.total} for ${read.tickets} ticket${read.tickets === 1 ? '' : 's'}`, messageLink: o.email.link };
+  return { amount, currency: total.currency, total: total.amount, count: read.tickets, quote: `${read.total} for ${read.tickets} ticket${read.tickets === 1 ? '' : 's'}`, messageLink: o.email.link };
 }
 
 function blank(key: string, seller: string): EmailImportProposal {

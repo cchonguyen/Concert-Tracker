@@ -87,6 +87,7 @@ export interface EmailImport {
   // One ticket's cost: an email's total in dollars over its ticket count,
   // from the first email that gives both.
   ticketPrice?: number;
+  ticketCurrency?: string; // ISO code of ticketPrice when not US dollars ("CAD")
   // Why no reader understood an unreadable email (the reader's own message),
   // so the reason can be counted and the seller's reader fixed.
   unreadableReason?: string;

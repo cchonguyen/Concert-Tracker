@@ -65,3 +65,10 @@ test('proposals: an unreadable row keeps why; a later scan that reads the email 
   assert.equal(fixed.name, 'Bonobo');
   assert.equal(fixed.unreadableReason, undefined);
 });
+
+test('proposals: a CA$ price keeps its currency on the row', () => {
+  const [row] = mergeProposals([], [proposal({ ticketPrice: { amount: 424, currency: 'CAD', total: 848, count: 2, quote: 'CA$848.00 for 2 tickets', messageLink: link('m1') } })], scanned, [], now);
+  assert.deepEqual([row.ticketPrice, row.ticketCurrency, row.total], [424, 'CAD', '848.00 CAD']);
+  const [usd] = mergeProposals([], [proposal({ ticketPrice: { amount: 20, total: 40, count: 2, quote: '$40.00 for 2 tickets', messageLink: link('m1') } })], scanned, [], now);
+  assert.equal(usd.ticketCurrency, undefined);
+});
