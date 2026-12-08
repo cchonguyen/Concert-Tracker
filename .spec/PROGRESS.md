@@ -54,5 +54,5 @@ Finished slices move to `.spec/archive/HISTORY.md`, `.spec/archive/HISTORY-2026-
 
 ## Brand links (spec: docs/specs/brand-links.md, scope approved by Charlie 2026-12-08)
 - [x] **Slice 63.1: Brand list sends its series and editions** [CORE / DATA] brandCounts returns each brand's series by name with editions newest first; store reads series names and edition briefs; client type. Issue: #1397. Target files: src/server/brands/plan.ts, src/server/brands/store.ts, src/server/brands/routes.ts, src/services/brandsApi.ts, tests/brandsPlan.test.ts, tests/brandsRoutes.test.ts, docs/specs/brand-links.md, docs/README.md | Verify: npm run lint --silent && npm test --silent
-- [ ] **Slice 63.2: Brands tab links to series and editions** [UI / VISUAL] Folded list per brand: series links and all editions as links. Issue: #1398. Target files: src/components/CanonicalArchive.tsx, docs/architecture/ | Verify: npm run lint --silent
+- [ ] **Slice 63.2: Brands tab links to series and editions** [UI / VISUAL] Folded list per brand: series links and all editions as links. Issue: #1398. Target files: src/components/CanonicalArchive.tsx, docs/architecture/13-api.md | Verify: npm run lint --silent
 
