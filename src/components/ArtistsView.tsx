@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, Crown, FolderCog, Heart, LayoutList, List, MapPin, Search, Table2, Tags } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, Crown, FolderCog, Heart, Images, LayoutList, List, MapPin, Search, Table2, Tags } from 'lucide-react';
 import { genresApi, GenresList, LoggedEvent, orbitsApi } from '../services/lineupApi';
 import type { ArtistOrbit } from '../server/events/artistOrbits';
 import { OrbitSheet, orbitLabel } from './OrbitSheet';
@@ -12,7 +12,9 @@ import { StubHeader } from './ui/StubHeader';
 import { Pill as UiPill } from './ui/Pill';
 import { Segmented } from './ui/Segmented';
 import { shareGroup } from '../server/events/genreVocabulary';
-import { ARTIST_SORTS, artistSummaries, ArtistSort, ArtistSummary, groupArtists, jumpTargets } from '../services/artists';
+import { ARTIST_SORTS, artistSummaries, ArtistSort, ArtistSummary, groupArtists, jumpTargets, sortArtists } from '../services/artists';
+import { RankingTiles } from './RankingTiles';
+import { tileCount } from '../services/rankingTiles';
 import { buildManageUrl, entityUrl, isModifiedClick } from '../services/manageNav';
 import { artistHash, artistKeyFromHash, rankingByFromParam, type RankingBy } from '../services/nav';
 import { ArtistPage } from './ArtistPage';
@@ -40,7 +42,7 @@ const SORT_KEY = 'livearchive.artistSort.v1';
 const SHOWN_EVENTS = 3;
 
 const VIEW_KEY = 'livearchive.artistView.v1';
-type Density = 'compact' | 'detailed';
+type Density = 'compact' | 'detailed' | 'photos';
 
 // Remembered choices are a convenience only; storage may be unavailable.
 const remember = (key: string, value: string) => {
@@ -52,7 +54,8 @@ const remember = (key: string, value: string) => {
 };
 const readDensity = (): Density => {
   try {
-    return window.localStorage.getItem(VIEW_KEY) === 'compact' ? 'compact' : 'detailed';
+    const v = window.localStorage.getItem(VIEW_KEY);
+    return v === 'compact' || v === 'photos' ? v : 'detailed';
   } catch {
     return 'detailed';
   }
@@ -510,7 +513,12 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
       ),
     [artists, q, sort, genre, genres, vocabulary],
   );
-  const jumps = useMemo(() => jumpTargets(groups, sort), [groups, sort]);
+  // The Photos view always ranks by Most seen (docs/specs/artist-photo-showcase.md §5), within the same search and genre.
+  const ranked = useMemo(
+    () => (density === 'photos' ? sortArtists(groups.flatMap((g) => g.artists), 'most') : []),
+    [density, groups],
+  );
+  const jumps = useMemo(() => (density === 'photos' ? [] : jumpTargets(groups, sort)), [density, groups, sort]);
   // The page header is sticky; the jump bar and group headings sit just under it.
   const [headerHeight, setHeaderHeight] = useState(56);
   useEffect(() => {
@@ -680,6 +688,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
           options={[
             { value: 'compact', label: 'Compact', icon: List },
             { value: 'detailed', label: 'Detailed', icon: LayoutList },
+            { value: 'photos', label: 'Photos', icon: Images },
           ]}
         />
       </div>
@@ -715,6 +724,10 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
         <p className="rounded-card border border-dashed border-line-strong p-6 text-center text-sm text-text-muted">
           No artist matches{filter ? ` “${filter}”` : ''}{genre ? ` in ${genreLabel(genre, umbrellas, styles)}` : ''}.
         </p>
+      ) : density === 'photos' ? (
+        <StubHeader title={<h2 className="m-0 inline font-normal">Most seen</h2>} segments={[{ k: 'TOP', v: tileCount(ranked.length) }]}>
+          <RankingTiles artists={ranked} portraits={portraits} onOpenArtist={openArtist} />
+        </StubHeader>
       ) : (
         groups.map((g) => (
           <section key={g.label} id={groupId(g.label)} style={{ scrollMarginTop: headerHeight + barHeight }}>
