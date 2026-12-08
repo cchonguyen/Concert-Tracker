@@ -56,3 +56,4 @@ Full rules and the look-by-job table: docs/specs/neon-cleanup.md.
 ### Docs
 - Update docs/design-system/ in the same change when a token, shared component or rule above changes.
 ```
+- Big photos (docs/specs/artist-photo-showcase.md): show an artist photo large (PhotoBanner, photo tiles, story cards) only from its large variant (`urlLg`, 640 px). Never stretch a 256 or 96 px portrait; fall back to the wash or the letter tile.
