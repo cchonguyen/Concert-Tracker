@@ -119,3 +119,13 @@ test('the store records ID collisions, remembers "Different" pairs and a merge a
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('migration 0075 removes only the 9 listed junk lineup rows', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sql = readFileSync(new URL('../supabase/migrations/0075_remove_self_b2b_rows.sql', import.meta.url), 'utf8');
+  const ids = sql.match(/'[0-9a-f-]{36}'/g) ?? [];
+  assert.equal(ids.length, 9);
+  assert.equal(new Set(ids).size, 9);
+  assert.match(sql, /delete from public\.performances\s+where id in \(/);
+  assert.doesNotMatch(sql, /delete from public\.(canonical_artists|event_editions|logged_events)/);
+});
