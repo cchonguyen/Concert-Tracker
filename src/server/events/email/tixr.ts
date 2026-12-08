@@ -15,7 +15,9 @@ export const tixr: EmailReader = {
     const at = indexOfName(lines, name);
     if (at < 0) throw new UnreadableEmail('The event card was not found.');
     const date = dateFields(lines[at + 2] ?? '', email.sentAt);
-    if (!date.startDate && !date.dateText) throw new UnreadableEmail('No event date on the event card.');
+    // Some free registrations leave the card's date blank; the date is then
+    // only in the attached PDF, which is not read.
+    if (!date.startDate && !date.dateText) throw new UnreadableEmail('No event date in the email (only in its PDF ticket).');
     const order = valueAfter(lines, 'Order ID:');
     return {
       kind: 'order',

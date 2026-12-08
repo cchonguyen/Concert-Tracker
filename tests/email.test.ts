@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { readEmailDate, yearFromWeekday } from '../src/server/events/email/dates.ts';
-import { eventFromImport, findLogged, mergeImports, readEmails, reviewList } from '../src/server/events/email/imports.ts';
+import { eventFromImport, findLogged, mergeImports, readEmails, reviewList, ticketPriceOf } from '../src/server/events/email/imports.ts';
 import { emailLines, htmlToLines } from '../src/server/events/email/text.ts';
 import { RawEmail } from '../src/server/events/email/types.ts';
 import { importsRouter } from '../src/server/events/importRoutes.ts';
@@ -246,10 +246,10 @@ test('email: Front Gate receipts and tickets name the show in the body; one orde
     [read[2].name.value, read[2].venue?.value, read[2].city?.value, read[2].tickets],
     ['Garrix Live (Saturday)', 'Los Angeles State Historic Park', 'Los Angeles, CA', 2],
   );
-  // A pass sold before its dates were set: the show, no date.
+  // A pass with no date line: the show, and the days its name gives with its year.
   assert.deepEqual(
-    [read[3].name.value, read[3].name.quote, read[3].startDate],
-    ['2027 Desert Fest', '2027 Desert Fest - Second Weekend Passes (May 21-23)', undefined],
+    [read[3].name.value, read[3].name.quote, read[3].startDate?.value, read[3].endDate?.value, read[3].startDate?.quote],
+    ['2027 Desert Fest', '2027 Desert Fest - Second Weekend Passes (May 21-23)', '2027-05-21', '2027-05-23', '2027 Desert Fest - Second Weekend Passes (May 21-23)'],
   );
 
   // The tickets name the show differently, but their order is already on the row.
@@ -436,4 +436,21 @@ test('import routes: nothing is saved until you tick it; future shows are added 
 
 test('email: a name wrapped by a newline in the HTML source stays one line', () => {
   assert.deepEqual(htmlToLines('<table><tr><td><span>Velvet</span>\n  <span>Tide</span></td></tr><tr><td>The Echo</td></tr></table>'), ['Velvet Tide', 'The Echo']);
+});
+
+test('email: a Front Gate pass named only by its type is the store in the subject; CA$ is no US price', () => {
+  const { outcomes } = readEmails([
+    mail({
+      from: '2027 VELD <order-support@frontgatetickets.com>',
+      subject: 'Your 2027 VELD Receipt - Order #100000009',
+      sentAt: '2026-11-25T18:33:53Z',
+      text: 'Order #100000009\n3-Day General Admission Festival Pass\nFriday 30 July 2027 - Sunday 1 August 2027\nat Downsview Park\n35 Carl Hall Road\nToronto, ON - M3K 2B6\nTicket\nQuantity\nPrice\nGeneral Admission Festival Pass\n2\nCA$848.00\nEvent Subtotal: CA$848.00',
+    }),
+  ]);
+  const read = 'read' in outcomes[0] ? outcomes[0].read : assert.fail(outcomes[0].unreadable);
+  assert.deepEqual(
+    [read.name.value, read.name.quote, read.startDate?.value, read.endDate?.value, read.venue?.value, read.city?.value, read.total, read.tickets],
+    ['2027 VELD', 'Your 2027 VELD Receipt - Order #100000009', '2027-07-30', '2027-08-01', 'Downsview Park', 'Toronto, ON', 'CA$848.00', 2],
+  );
+  assert.equal(ticketPriceOf(read), undefined);
 });
