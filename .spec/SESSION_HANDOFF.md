@@ -1,6 +1,7 @@
 # Session Handoff
 
-- **Last Active Platform:** Antigravity (Gemini)
+- **Last Active Platform:** Claude Code
+- **Ticket currency (2026-12-08, `claude/project-thread-u9wpif`):** spec `docs/specs/ticket-currency.md`, slices 64.1 to 64.5. PR #1424 (64.1, migration 0077) is held until Charlie applies 0077. Slices 64.2 to 64.4 are finished on `claude/ticket-currency-64-2` (stacked on 64.1); open its PR against main once #1424 merges. 64.5 after 0077: set ticket_currency CAD on VELD 2027 events 8f890bb3-7a93-4b29-b4f8-7c7a556c57e7 and 40111b82-d102-4d8a-8f1d-f453727462d5 (Charlie approved). Email readers fixed in PR #1409.
 - **Brand links (2026-12-08, done):** Manage > Global archive > Brands lists each brand's series and all their editions as links, folded until tapped (slices 63.1, 63.2; PRs #1400, #1403; spec `docs/specs/brand-links.md`). No migration.
 - **Spotlight panel (2026-12-07, done):** slices 61.1 to 61.4 built and live (PRs #1376, #1379, #1384, #1385; spec `docs/specs/spotlight-panel.md`). Unused `comingUp()` in `genreInsights.ts` removed.
 - **Active Branch / State:** `claude/project-thread-aad8m8`: tour ingestion v1 (plan `.spec/plans/tour-ingestion-v1.md`). Merged to main: #1250 (54.1 to 54.4), #1259 (54.5), #1261 (54.6), #1265 (54.7), #1267 (54.8), #1269 (54.9), #1271 (54.10), #1273 (54.15), #1274 (54.17, Charlie's own budget fix). Migration 0065 applied (Charlie, 2026-11-28). #1277 (54.1276). #1279 (54.16). #1281 (54.1280). Slices 54.1282 (tour import saves verified, #1282) and 54.1283 (close-venue match, #1283) share one PR.
