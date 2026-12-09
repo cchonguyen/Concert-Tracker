@@ -8,7 +8,7 @@ import {
   createSupabaseBrandStore,
   mergeBrands,
   renameBrand,
-  setBrandOrganization,
+  setBrandOrganizations,
   undoBrandChange,
   type BrandHistoryRow,
   type ApplyDeps,
@@ -17,7 +17,8 @@ import {
 export interface BrandActions {
   list(): Promise<BrandListRow[]>;
   rename(id: string, name: unknown): Promise<BrandHistoryRow>;
-  setOrganization(id: string, organizationId: unknown): Promise<BrandHistoryRow>;
+  // The brand's whole organizer list, in order. An empty list removes every organizer.
+  setOrganizations(id: string, organizationIds: unknown): Promise<BrandHistoryRow>;
   merge(sourceId: unknown, targetId: unknown): Promise<BrandHistoryRow>;
   undo(historyId: string): Promise<BrandHistoryRow>;
 }
@@ -27,11 +28,14 @@ const idOf = (raw: unknown, what: string): string => {
   return raw.trim();
 };
 
-// Organization ids are entity ids (uuid strings). null detaches.
-const organizationOf = (raw: unknown): string | null => {
-  if (raw === null || raw === undefined || raw === '') return null;
-  if (typeof raw !== 'string' || !/^[0-9a-f-]{36}$/i.test(raw)) throw new BrandError('Pick a valid organization or none.');
-  return raw;
+// Organization ids are entity ids (uuid strings). An empty list (or null) removes every organizer.
+const organizationsOf = (raw: unknown): string[] => {
+  if (raw === null || raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new BrandError('Pick valid organizers or none.');
+  return raw.map((id) => {
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) throw new BrandError('Pick valid organizers or none.');
+    return id;
+  });
 };
 
 export function brandActions(store: BrandStore, newId: () => string = () => crypto.randomUUID()): BrandActions {
@@ -44,8 +48,8 @@ export function brandActions(store: BrandStore, newId: () => string = () => cryp
     },
     // Async so that input errors arrive as rejections, the same as store errors.
     rename: async (id, name) => renameBrand(deps, idOf(id, 'brand'), name),
-    setOrganization: async (id, organizationId) =>
-      setBrandOrganization(deps, idOf(id, 'brand'), organizationOf(organizationId)),
+    setOrganizations: async (id, organizationIds) =>
+      setBrandOrganizations(deps, idOf(id, 'brand'), organizationsOf(organizationIds)),
     merge: async (sourceId, targetId) =>
       mergeBrands(deps, idOf(sourceId, 'brand to merge'), idOf(targetId, 'brand to keep')),
     undo: async (historyId) => undoBrandChange(deps, idOf(historyId, 'change')),
@@ -83,7 +87,7 @@ export function brandsRouter(opts: { store?: BrandStore; isOwner: (req: Request)
     guard(req, res, (a) => a.rename(req.params.id, req.body?.name)),
   );
   router.patch('/manage/brands/:id/organization', (req, res) =>
-    guard(req, res, (a) => a.setOrganization(req.params.id, req.body?.organizationId)),
+    guard(req, res, (a) => a.setOrganizations(req.params.id, req.body?.organizationIds)),
   );
   router.post('/manage/brands/merge', (req, res) =>
     guard(req, res, (a) => a.merge(req.body?.sourceId, req.body?.targetId)),

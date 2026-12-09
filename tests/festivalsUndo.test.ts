@@ -159,3 +159,31 @@ test('an unknown batch is refused', async () => {
   const { undo } = await setup();
   await assert.rejects(() => undo('missing'), /not found/);
 });
+
+// Several organizers per brand (docs/specs/multi-organizer-brands.md).
+test('an organizer cell naming two fills both on a brand with none, and undo clears them again', async () => {
+  const { file, brands, commit, undo } = await setup();
+  await brands.saveBrand({ id: 'b-core', name: 'CORE', aliases: [], organizationIds: [] });
+  const text = csv('Core Fest,,Artist One,2027-05-01,2027-05-02,Core Park,Los Angeles,CA,US,CORE,Tomorrowland & Insomniac');
+  const out = await commit(text, [2]);
+  assert.equal(out.counts.organizationsCreated, 2);
+  const names = new Map((await file.listEntities()).map((e) => [e.id, e.name]));
+  const ids = (await brands.getBrand('b-core'))!.organizationIds;
+  assert.deepEqual(ids.map((id) => names.get(id)), ['Tomorrowland', 'Insomniac']);
+  const r = await undo(out.batchId);
+  assert.deepEqual(r.kept, []);
+  assert.deepEqual((await brands.getBrand('b-core'))?.organizationIds, []);
+  assert.deepEqual([...r.organizersLeft].sort(), ['Insomniac', 'Tomorrowland']);
+});
+
+test('undo keeps a brand whose organizers changed since the import', async () => {
+  const { brands, commit, undo } = await setup();
+  await brands.saveBrand({ id: 'b-core', name: 'CORE', aliases: [], organizationIds: [] });
+  const text = csv('Core Fest,,Artist One,2027-05-01,2027-05-02,Core Park,Los Angeles,CA,US,CORE,Tomorrowland / Insomniac');
+  const out = await commit(text, [2]);
+  const b = (await brands.getBrand('b-core'))!;
+  await brands.saveBrand({ ...b, organizationIds: b.organizationIds.slice(0, 1) });
+  const r = await undo(out.batchId);
+  assert.ok(r.kept.some((k) => k.table === 'brands' && /Organizers changed/.test(k.reason)));
+  assert.equal((await brands.getBrand('b-core'))?.organizationIds.length, 1);
+});

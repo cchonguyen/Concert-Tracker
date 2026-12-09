@@ -6,14 +6,14 @@ import {
   findOrCreateBrandId,
   mergeBrands,
   renameBrand,
-  setBrandOrganization,
+  setBrandOrganizations,
   undoBrandChange,
 } from '../src/server/brands/store.ts';
 
 const brands: BrandRow[] = [
-  { id: 'b-ins', name: 'Insomniac', aliases: [], organizationId: 'org-1' },
-  { id: 'b-edc', name: 'EDC', aliases: ['Electric Daisy'], organizationId: null },
-  { id: 'b-gv', name: 'Goldenvoice', aliases: [], organizationId: 'org-2' },
+  { id: 'b-ins', name: 'Insomniac', aliases: [], organizationIds: ['org-1'] },
+  { id: 'b-edc', name: 'EDC', aliases: ['Electric Daisy'], organizationIds: [] },
+  { id: 'b-gv', name: 'Goldenvoice', aliases: [], organizationIds: ['org-2'] },
 ];
 const series: SeriesLink[] = [
   { slug: 'edc-las-vegas', brandId: 'b-edc' },
@@ -50,10 +50,10 @@ test('rename to a name another brand uses is refused and nothing is written', as
 test('organization change is recorded and can be undone', async () => {
   const store = createMemoryBrandStore(brands, series);
   const d = deps(store);
-  await setBrandOrganization(d, 'b-edc', 'org-1');
-  assert.equal(store.brands.get('b-edc')?.organizationId, 'org-1');
+  await setBrandOrganizations(d, 'b-edc', ['org-1', 'org-2']);
+  assert.deepEqual(store.brands.get('b-edc')?.organizationIds, ['org-1', 'org-2']);
   await undoBrandChange(d, 'h-1');
-  assert.equal(store.brands.get('b-edc')?.organizationId, null);
+  assert.deepEqual(store.brands.get('b-edc')?.organizationIds, []);
 });
 
 test('merge moves series, removes the source, and undo restores both', async () => {

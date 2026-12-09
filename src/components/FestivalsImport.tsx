@@ -45,10 +45,12 @@ function conflictText(c: FestivalConflict | EditionConflict): { label: string; a
   if (c.kind === 'series_brand') {
     return { label: 'Brand of this series', archive: 'the brand it has now', file: c.fileBrand.kind === 'new' ? `${c.fileBrand.name} (new)` : 'the brand named in the file' };
   }
+  const news = c.fileOrganizers.filter((r): r is { kind: 'new'; name: string } => r.kind === 'new').map((r) => `${r.name} (new)`);
+  const named = c.fileOrganizers.length === 1 ? 'the organizer named in the file' : `the ${c.fileOrganizers.length} organizers named in the file`;
   return {
-    label: 'Organizer of this brand',
-    archive: 'the organizer it has now',
-    file: c.fileOrganizer.kind === 'new' ? `${c.fileOrganizer.name} (new)` : 'the organizer named in the file',
+    label: c.archiveOrganizationIds.length === 1 ? 'Organizer of this brand' : 'Organizers of this brand',
+    archive: c.archiveOrganizationIds.length === 1 ? 'the organizer it has now' : `the ${c.archiveOrganizationIds.length} organizers it has now`,
+    file: news.length > 0 && news.length === c.fileOrganizers.length ? news.join(', ') : news.length > 0 ? `${named}, including ${news.join(', ')}` : named,
   };
 }
 
@@ -392,7 +394,12 @@ const GroupCard: React.FC<{
 }> = ({ group: g, ticks, onTick, picks, onPick, moves, onMove }) => {
   const s = seriesWords(g.series);
   const brand = matchWords(g.brandMatch, g.brand);
-  const organizer = matchWords(g.organizerMatch, g.organizer);
+  // Each organizer the cell names, on its own (one cell may name several).
+  const organizer = g.organizer
+    ? g.organizers.length === 0 || g.organizerMatches.length === 0
+      ? matchWords(null, g.organizer)
+      : g.organizers.map((name, i) => matchWords(g.organizerMatches[i] ?? null, name)).join(', ')
+    : null;
   return (
     <section className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -403,7 +410,7 @@ const GroupCard: React.FC<{
       {(brand || organizer) && (
         <p className="text-xs text-text-muted">
           {brand && <>Brand: {brand}. </>}
-          {organizer && <>Organizer: {organizer}.</>}
+          {organizer && <>{g.organizers.length > 1 ? 'Organizers' : 'Organizer'}: {organizer}.</>}
         </p>
       )}
       {g.fills.length > 0 && <p className="text-xs text-text-muted">{g.fills.length} blank fields in the archive will be filled.</p>}

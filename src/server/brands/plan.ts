@@ -7,7 +7,8 @@ export interface BrandRow {
   id: string;
   name: string;
   aliases: string[];
-  organizationId: string | null;
+  // Every organizer, in order (migration 0080). Empty when the brand has none.
+  organizationIds: string[];
 }
 
 export interface SeriesLink {
@@ -104,12 +105,36 @@ export function cleanAliases(name: string, aliases: readonly string[]): string[]
   return out;
 }
 
+// A brand's state in a change record. Records written before migration 0080 hold `organizationId` only.
+export interface BrandSnapshot {
+  name: string;
+  aliases: string[];
+  organizationIds?: string[];
+  organizationId?: string | null;
+}
+
+// The organizers of a snapshot, reading older records (one `organizationId`) as a list of zero or one.
+export const organizersOf = (s: BrandSnapshot): string[] =>
+  Array.isArray(s.organizationIds) ? [...s.organizationIds] : s.organizationId ? [s.organizationId] : [];
+
+// Trimmed, unique, in the order given.
+export function cleanOrganizationIds(ids: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const raw of ids) {
+    const id = raw.trim();
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+const sameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
 export interface BrandChangeRecord {
   operation: 'rename' | 'merge' | 'organization';
   brandId: string;
   mergedFromId?: string;
-  before: { name: string; aliases: string[]; organizationId: string | null };
-  after: { name: string; aliases: string[]; organizationId: string | null };
+  before: BrandSnapshot;
+  after: BrandSnapshot;
   // Series whose brand_id moved, with the brand they came from and went to.
   seriesMoved: Array<{ slug: string; fromBrandId: string; toBrandId: string }>;
   // Brand rows removed by a merge; restored on undo.
@@ -117,7 +142,7 @@ export interface BrandChangeRecord {
   at: string;
 }
 
-const snapshot = (b: BrandRow) => ({ name: b.name, aliases: [...b.aliases], organizationId: b.organizationId });
+const snapshot = (b: BrandRow) => ({ name: b.name, aliases: [...b.aliases], organizationIds: [...b.organizationIds] });
 
 // Rename: the old name stays searchable as an alias. A name already used by another brand is refused.
 export function planRename(brand: BrandRow, newName: unknown, others: readonly BrandRow[], at: string): BrandChangeRecord {
@@ -129,19 +154,21 @@ export function planRename(brand: BrandRow, newName: unknown, others: readonly B
     operation: 'rename',
     brandId: brand.id,
     before: snapshot(brand),
-    after: { name, aliases, organizationId: brand.organizationId },
+    after: { name, aliases, organizationIds: [...brand.organizationIds] },
     seriesMoved: [],
     at,
   };
 }
 
-// Organization: attach to one organization, or detach with null.
-export function planOrganization(brand: BrandRow, organizationId: string | null, at: string): BrandChangeRecord {
+// Organizers: the brand's whole list, in order. An empty list detaches every organizer.
+export function planOrganization(brand: BrandRow, organizationIds: readonly string[], at: string): BrandChangeRecord {
+  const ids = cleanOrganizationIds(organizationIds);
+  if (sameList(ids, brand.organizationIds)) throw new BrandError('The brand already has these organizers.');
   return {
     operation: 'organization',
     brandId: brand.id,
     before: snapshot(brand),
-    after: { name: brand.name, aliases: [...brand.aliases], organizationId },
+    after: { name: brand.name, aliases: [...brand.aliases], organizationIds: ids },
     seriesMoved: [],
     at,
   };
@@ -149,7 +176,7 @@ export function planOrganization(brand: BrandRow, organizationId: string | null,
 
 // Merge: the source's series move to the target, the source's name and aliases become
 // aliases of the target, and the source row is removed. The target keeps its own
-// organization; it takes the source's only when it has none.
+// organizers; it takes the source's only when it has none.
 export function planMerge(
   source: BrandRow,
   target: BrandRow,
@@ -158,26 +185,26 @@ export function planMerge(
 ): BrandChangeRecord {
   if (source.id === target.id) throw new BrandError('Pick two different brands to merge.');
   const aliases = cleanAliases(target.name, [...target.aliases, source.name, ...source.aliases]);
-  const organizationId = target.organizationId ?? source.organizationId;
+  const organizationIds = target.organizationIds.length > 0 ? [...target.organizationIds] : [...source.organizationIds];
   return {
     operation: 'merge',
     brandId: target.id,
     mergedFromId: source.id,
     before: snapshot(target),
-    after: { name: target.name, aliases, organizationId },
+    after: { name: target.name, aliases, organizationIds },
     seriesMoved: series
       .filter((s) => s.brandId === source.id)
       .map((s) => ({ slug: s.slug, fromBrandId: source.id, toBrandId: target.id })),
-    removedBrand: { ...source, aliases: [...source.aliases] },
+    removedBrand: { ...source, aliases: [...source.aliases], organizationIds: [...source.organizationIds] },
     at,
   };
 }
 
 export interface UndoPlan {
   // The brand the change edited, put back to its state before the change.
-  restoreTarget: { id: string; name: string; aliases: string[]; organizationId: string | null };
+  restoreTarget: BrandRow;
   // The brand a merge removed, re-created from its row.
-  restoreBrand: { id: string; name: string; aliases: string[]; organizationId: string | null } | null;
+  restoreBrand: BrandRow | null;
   // Series to put back on the merged-away brand. Only series still on the target are moved back.
   relinkSeries: Array<{ slug: string; brandId: string }>;
   // Series that changed since the change; left as they are.
@@ -196,7 +223,7 @@ export function planUndo(
   if (!currentTarget) throw new BrandError('The brand this change touched no longer exists.', 409);
   const sameAsAfter =
     currentTarget.name === change.after.name &&
-    currentTarget.organizationId === change.after.organizationId &&
+    sameList(currentTarget.organizationIds, organizersOf(change.after)) &&
     JSON.stringify(currentTarget.aliases) === JSON.stringify(change.after.aliases);
   if (!sameAsAfter) throw new BrandError('This brand changed after this change. Undo the later change first.', 409);
 
@@ -207,9 +234,16 @@ export function planUndo(
     if (current.get(m.slug) === m.toBrandId) relinkSeries.push({ slug: m.slug, brandId: m.fromBrandId });
     else skippedSeries.push(m.slug);
   }
-  const restoreTarget = { id: change.brandId, ...snapshot({ id: change.brandId, ...change.before }) };
-  const restoreBrand = change.removedBrand
-    ? { id: change.removedBrand.id, name: change.removedBrand.name, aliases: [...change.removedBrand.aliases], organizationId: change.removedBrand.organizationId }
+  const restoreTarget: BrandRow = {
+    id: change.brandId,
+    name: change.before.name,
+    aliases: [...change.before.aliases],
+    organizationIds: organizersOf(change.before),
+  };
+  // A brand removed before migration 0080 was stored with `organizationId`.
+  const removed = change.removedBrand as (BrandRow & { organizationId?: string | null }) | undefined;
+  const restoreBrand: BrandRow | null = removed
+    ? { id: removed.id, name: removed.name, aliases: [...removed.aliases], organizationIds: organizersOf(removed) }
     : null;
   return { restoreTarget, restoreBrand, relinkSeries, skippedSeries };
 }

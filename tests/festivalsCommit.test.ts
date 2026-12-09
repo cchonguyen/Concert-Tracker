@@ -69,7 +69,7 @@ test('a new festival creates organizer, brand, series and a verified edition, al
   assert.equal(org?.name, 'Nova Events');
   const brand = (await brands.listBrands())[0];
   assert.equal(brand.name, 'Nova');
-  assert.equal(brand.organizationId, org?.id);
+  assert.deepEqual(brand.organizationIds, [org?.id]);
   const series = await store.getSeries('nova-fest');
   assert.equal(series?.kind, 'festival');
   assert.equal(series?.city, 'Los Angeles');
@@ -226,7 +226,7 @@ test('a new organizer is made in the shared records and mirrored into the owner\
   const ownOrg = (await own.listEntities()).find((e) => e.kind === 'organization');
   assert.equal(sharedOrg?.name, 'Nova Events');
   assert.equal(ownOrg?.id, sharedOrg?.id);
-  assert.equal((await brands.listBrands())[0].organizationId, sharedOrg?.id);
+  assert.deepEqual((await brands.listBrands())[0].organizationIds, [sharedOrg?.id]);
 });
 
 test('an organizer only in the owner\'s records is copied to the shared ones with the same id', async () => {
@@ -237,7 +237,7 @@ test('an organizer only in the owner\'s records is copied to the shared ones wit
   const sharedOrg = (await shared.listEntities()).find((e) => e.kind === 'organization');
   assert.equal(sharedOrg?.id, '11111111-1111-4111-8111-111111111111');
   assert.equal((await own.listEntities()).filter((e) => e.kind === 'organization').length, 1);
-  assert.equal((await brands.listBrands())[0].organizationId, sharedOrg?.id);
+  assert.deepEqual((await brands.listBrands())[0].organizationIds, [sharedOrg?.id]);
 });
 
 // Charlie's save stopped with "Too many subrequests": making an organizer read every record and event first.
