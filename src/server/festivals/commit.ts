@@ -12,6 +12,7 @@ import { normalizeName } from '../lineup/normalizeName';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
 import { createEntity } from '../entities/manage';
+import type { Entity } from '../entities/types';
 import { runReserved } from '../lineup/budget';
 import { parseTourCsv, type TourRow } from '../tours/csv';
 import { tourCatalogFor, type DryRunResult } from '../tours/dryRun';
@@ -37,6 +38,9 @@ export type FestivalDecisions = {
 
 export type FestivalCommitInput = {
   store: LineupStore;
+  // The shared records organizers are read from and created in (brands.organization_id points there). Defaults to
+  // `store`. When it differs, a new organizer is also added to `store` so the owner's Manage lists it.
+  organizations?: LineupStore;
   brands: BrandStore;
   log: FestivalImportStore;
   actor: string;
@@ -112,7 +116,13 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
 
   const wanted = new Set(input.lines);
   const tourCatalog = await tourCatalogFor(store);
-  const dry = await dryRunFestivals(store, brands, input.csv, { skipVenueCheck: true, onlyLines: wanted, tourCatalog });
+  const orgStore = input.organizations ?? store;
+  const dry = await dryRunFestivals(store, brands, input.csv, {
+    skipVenueCheck: true,
+    onlyLines: wanted,
+    tourCatalog,
+    organizations: orgStore,
+  });
   const parsed = parseTourCsv(input.csv, undefined, 'festival');
   const fileGroups = new Map(groupFestivalRows(parsed.rows).map((g) => [g.key, g] as const));
   const rowByLine = new Map<number, TourRow>(parsed.rows.map((r) => [r.line, r] as const));
@@ -151,7 +161,18 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
     const key = normalizeName(ref.name);
     const made = madeOrgs.get(key);
     if (made) return made;
-    const { entity } = await createEntity(store, 'organization', ref.name, now);
+    // The owner's own record of this name, if any, gives the shared record its id, so both stay one organization.
+    const own = orgStore === store
+      ? undefined
+      : (await store.listEntities()).find((e) => e.kind === 'organization' && !e.mergedIntoId && e.nameNormalized === key);
+    let entity: Entity;
+    if (own) {
+      entity = own;
+      await orgStore.addEntities([own]);
+    } else {
+      entity = (await createEntity(orgStore, 'organization', ref.name, now)).entity;
+      if (orgStore !== store) await store.addEntities([entity]);
+    }
     madeOrgs.set(key, entity.id);
     counts.organizationsCreated++;
     changes.push({ tableName: 'entities', rowKey: { id: entity.id }, action: 'created', oldValue: null, newValue: { name: entity.name }, editionChangeId: null });

@@ -198,7 +198,7 @@ export function createApiApp(
   // Tour import (docs/specs/tour-ingestion-v1.md): owner-only dry run and commit
   app.use('/api', tourRouter(lineupDeps.store));
   // Festivals import (docs/specs/festivals-import.md): owner-only dry run, chunked commit, batches and undo
-  app.use('/api', festivalsImportRouter({ store: lineupDeps.store }));
+  app.use('/api', festivalsImportRouter({ store: lineupDeps.store, organizations: baseDeps.store }));
 
   return app;
 }
