@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Button } from '../ui/Button';
 import { Equalizer } from '../ui/Equalizer';
+import { PostIt } from '../ui/PostIt';
 import { Ledger } from '../ui/Ledger';
 import {
   PAGE_SIZE,
@@ -58,7 +59,13 @@ export function ManageList<T extends ListItem>({
       </div>
     );
   } else if (total === 0) {
-    body = empty ?? <p className="py-6 text-center text-sm text-text-muted">No {noun.many} match.</p>;
+    body = empty ?? (
+      <div className="flex justify-center py-6">
+        <PostIt tilt={-1} title={`No ${noun.many}`} className="max-w-sm">
+          Nothing matches. Try another search or filter.
+        </PostIt>
+      </div>
+    );
   } else if (groups) {
     body = (
       <Ledger>

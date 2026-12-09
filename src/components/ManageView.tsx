@@ -13,6 +13,8 @@ import { useKeptScroll } from './useKeptScroll';
 import { SeriesPanel } from './SeriesPanel';
 import { CollaborationsCard } from './CollaborationsCard';
 import { Equalizer } from './ui/Equalizer';
+import { Button } from './ui/Button';
+import { PosterHeading } from './ui/PosterHeading';
 import { HintPill } from './ui/HintPill';
 import { Ledger } from './ui/Ledger';
 import { MenuButton, type MenuOption } from './ui/MenuButton';
@@ -487,7 +489,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="poster-head text-4xl text-text">Manage</h1>
+        <PosterHeading as={1} size="lg">Manage</PosterHeading>
         <p className="text-xs text-text-muted">
           Everything behind your events in one place: artists, festivals and series, venues, genres and people. Rename a record to change it
           everywhere, merge look-alikes, and undo any change from Activity.
@@ -566,17 +568,18 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
         <div className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface-1 p-2.5 text-sm text-text">
           <span className="min-w-0 flex-1">{notice.text}</span>
           {notice.undo && (
-            <button
+            <Button
+              variant="ghost"
               onClick={() => void undo(notice.undo!)}
               disabled={Boolean(busy)}
-              className="inline-flex min-h-11 items-center gap-1 rounded-control px-1.5 text-accent hover:underline disabled:opacity-40 sm:min-h-9"
+              className="min-h-11 gap-1 px-1.5 text-accent hover:underline sm:min-h-9"
             >
               <Undo2 className="h-3.5 w-3.5" /> Undo
-            </button>
+            </Button>
           )}
-          <button onClick={() => setNotice(null)} className="min-h-11 rounded-control px-1.5 text-xs text-text-muted hover:text-text sm:min-h-9">
+          <Button variant="ghost" onClick={() => setNotice(null)} className="min-h-11 px-1.5 text-xs sm:min-h-9">
             Dismiss
-          </button>
+          </Button>
         </div>
       )}
 
@@ -645,13 +648,14 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
                     </span>
                   </span>
                   {!h.undoneAt && h.operation !== 'create' && (
-                    <button
+                    <Button
+                      variant="ghost"
                       onClick={() => void undo(h.id)}
                       disabled={Boolean(busy)}
-                      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-control px-1.5 text-xs text-text-muted hover:text-accent disabled:opacity-40 sm:min-h-9"
+                      className="min-h-11 shrink-0 gap-1 px-1.5 text-xs hover:text-accent sm:min-h-9"
                     >
                       {busy === `undo:${h.id}` ? <Equalizer size="sm" /> : <Undo2 className="h-3 w-3" />} Undo
-                    </button>
+                    </Button>
                   )}
                 </Ledger.Row>
               ))}
@@ -697,13 +701,14 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               }}
             >
               <input className={control} value={newOrg} onChange={(e) => setNewOrg(e.target.value)} placeholder="Insomniac, Goldenvoice…" aria-label="New organization" />
-              <button
+              <Button
+                variant="primary"
                 type="submit"
                 disabled={!newOrg.trim() || Boolean(busy)}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control bg-accent-fill px-3 py-1.5 text-sm font-semibold text-on-accent hover:bg-accent-fill disabled:opacity-40 sm:min-h-9"
+                className="min-h-11 shrink-0 sm:min-h-9"
               >
                 {busy === 'org' ? <Equalizer size="sm" /> : <Plus className="h-3.5 w-3.5" />} Add
-              </button>
+              </Button>
             </form>
           )}
           {kind === 'label' && adding && (
@@ -728,13 +733,14 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
                   <option key={g} value={g} />
                 ))}
               </datalist>
-              <button
+              <Button
+                variant="primary"
                 type="submit"
                 disabled={!newLabel.trim() || Boolean(busy)}
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control bg-accent-fill px-3 py-1.5 text-sm font-semibold text-on-accent hover:bg-accent-fill disabled:opacity-40 sm:min-h-9"
+                className="min-h-11 shrink-0 sm:min-h-9"
               >
                 {busy === 'label' ? <Equalizer size="sm" /> : <Plus className="h-3.5 w-3.5" />} Add
-              </button>
+              </Button>
             </form>
           )}
           <div className={open && open.kind === kind ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-4' : ''}>

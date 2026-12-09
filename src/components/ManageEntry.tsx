@@ -7,6 +7,7 @@ import { whenLabel } from '../services/format';
 import { norm } from '../services/listImport';
 import { normalizeName } from '../server/lineup/text';
 import { Equalizer } from './ui/Equalizer';
+import { Button } from './ui/Button';
 import { SuggestInput } from './SuggestInput';
 import { Ledger } from './ui/Ledger';
 import { Pill } from './ui/Pill';
@@ -40,9 +41,6 @@ interface ManageEntryProps {
 
 const control =
   'min-h-11 sm:min-h-9 w-full rounded-control border border-line-strong bg-surface-1 px-2.5 py-1.5 text-sm text-text placeholder:text-text-faint focus:border-accent focus:outline-none';
-const primary =
-  'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-1.5 rounded-control bg-accent-fill px-3 py-1.5 text-sm font-semibold text-on-accent hover:bg-accent-fill disabled:opacity-40';
-const quiet = 'inline-flex min-h-11 sm:min-h-9 shrink-0 items-center gap-1 rounded-control border border-line-strong px-2.5 py-1.5 text-sm text-text-muted hover:text-text disabled:opacity-40';
 const sectionTitle = 'text-xs font-bold uppercase tracking-wide text-text-muted';
 
 type Conflict = { message: string; with?: { id: string; name: string } };
@@ -204,9 +202,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
         <div className="space-y-2 rounded-card border border-line bg-bad-soft p-2.5 text-sm text-text">
           <p>{problem.message}</p>
           {problem.with && (
-            <button onClick={() => setMerging(byId.get(problem.with!.id) ?? null)} className={quiet}>
+            <Button variant="secondary" onClick={() => setMerging(byId.get(problem.with!.id) ?? null)} className="min-h-11 shrink-0 sm:min-h-9">
               <GitMerge className="h-3.5 w-3.5" /> Merge into “{problem.with.name}”
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -236,9 +234,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
           ) : (
             <input className={control} value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" />
           )}
-          <button type="submit" disabled={!renamed || Boolean(busy)} className={primary}>
+          <Button type="submit" variant="primary" disabled={!renamed || Boolean(busy)} className="min-h-11 shrink-0 sm:min-h-9">
             {busy === 'rename' && <Equalizer size="sm" />} Rename everywhere
-          </button>
+          </Button>
         </form>
         {renamed && entity.kind !== 'organization' && (
           <p className="text-xs text-text-muted">
@@ -276,9 +274,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
             }}
           >
             <input className={control} value={aka} onChange={(e) => setAka(e.target.value)} placeholder="Another name or spelling" aria-label="Add an AKA" />
-            <button type="submit" disabled={!aka.trim() || Boolean(busy)} className={quiet}>
+            <Button type="submit" variant="secondary" disabled={!aka.trim() || Boolean(busy)} className="min-h-11 shrink-0 sm:min-h-9">
               <Plus className="h-3.5 w-3.5" /> Add
-            </button>
+            </Button>
           </form>
           <p className="text-xs text-text-muted">Typed on an event, an AKA is found as this {meta.one}.</p>
         </div>
@@ -475,12 +473,12 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
               {entityLabel(merging)}”{entity.kind !== 'place' && <>, and “{entity.name}” becomes an AKA</>}. You can undo it.
             </p>
             <div className="flex gap-2">
-              <button onClick={() => void merge(merging)} disabled={Boolean(busy)} className={primary}>
+              <Button variant="primary" onClick={() => void merge(merging)} disabled={Boolean(busy)} className="min-h-11 shrink-0 sm:min-h-9">
                 {busy === 'merge' ? <Equalizer size="sm" /> : <GitMerge className="h-3.5 w-3.5" />} Merge
-              </button>
-              <button onClick={() => setMerging(null)} className={quiet}>
+              </Button>
+              <Button variant="secondary" onClick={() => setMerging(null)} className="min-h-11 shrink-0 sm:min-h-9">
                 Cancel
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -555,9 +553,9 @@ const PersonDetails: React.FC<{
         aria-label="Note"
       />
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={!first.trim() || !changed || Boolean(busy)} className={primary}>
+        <Button type="submit" variant="primary" disabled={!first.trim() || !changed || Boolean(busy)} className="min-h-11 shrink-0 sm:min-h-9">
           {busy === 'person' && <Equalizer size="sm" />} Save
-        </button>
+        </Button>
         {name && name !== entity.name && (
           <p className="text-xs text-text-muted">
             Shows as “{name}” on {events} event{events === 1 ? '' : 's'}; “{entity.name}” is kept as an AKA.
@@ -609,9 +607,9 @@ const Details: React.FC<{
           )}
         </label>
       ))}
-      <button type="submit" disabled={!changed || Boolean(busy)} className={primary}>
+      <Button type="submit" variant="primary" disabled={!changed || Boolean(busy)} className="min-h-11 shrink-0 sm:min-h-9">
         {busy === 'details' && <Equalizer size="sm" />} Save details
-      </button>
+      </Button>
     </form>
   );
 };

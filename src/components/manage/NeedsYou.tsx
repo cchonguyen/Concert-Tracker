@@ -38,7 +38,7 @@ export const NeedsYou: React.FC<NeedsYouProps> = ({ counts, onGo, onChanged }) =
       {counts.inbox > 0 && (
         <section className="space-y-3" aria-label="To check">
           <PosterHeading as={2} size="md">To check</PosterHeading>
-          <AdminInbox />
+          <AdminInbox embedded />
         </section>
       )}
 
