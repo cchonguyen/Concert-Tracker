@@ -24,31 +24,26 @@ export function readerLine(r: ReaderStatus): string {
 const tone = (outcome: string): 'good' | 'warn' | 'neutral' => (outcome === 'ok' ? 'good' : outcome === 'blocked' || outcome.includes('fail') || outcome === 'invalid_json' ? 'warn' : 'neutral');
 
 // Observability only: what the reader did lately. No controls. Owner only (the server sends `recent` to the owner alone).
+// Shown open on the AI reads chip of Manage.
 export function ReaderPanel({ status }: { status: LineupStatus | null }) {
   if (!status) return null;
   const r = status.reader;
   if (!r) {
     return (
-      <section className="mt-6 space-y-2 text-sm text-text-muted">
-        <h3 className="font-display text-lg font-normal text-text">Reader</h3>
+      <section aria-label="AI reads" className="space-y-2 text-sm text-text-muted">
+        <h3 className="font-display text-lg font-normal text-text">AI reads</h3>
         <p>Reader not configured</p>
       </section>
     );
   }
   const recent = (r.recent ?? []).slice(0, 20);
   return (
-    // Starts collapsed every time Manage opens: the one-line summary stays in view, the call list opens on a tap.
-    <details className="group mt-6 text-sm text-text-muted" aria-label="Reader">
-      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-baseline gap-x-2 rounded-control py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent sm:min-h-9 [&::-webkit-details-marker]:hidden">
-        <h3 className="font-display text-lg font-normal text-text">
-          <span aria-hidden="true" className="mr-1 inline-block text-text-muted transition-transform group-open:rotate-90">
-            ›
-          </span>
-          Reader
-        </h3>
-        <span className="min-w-0 break-words text-xs">{readerLine(r)}</span>
-      </summary>
-      <div className="mt-2 space-y-3">
+    <section aria-label="AI reads" className="space-y-3 text-sm text-text-muted">
+      <div className="space-y-1">
+        <h3 className="font-display text-lg font-normal text-text">AI reads</h3>
+        <p className="min-w-0 break-words text-xs">{readerLine(r)}</p>
+      </div>
+      <div className="space-y-3">
         {r.caps && (
           <p className="break-words text-xs text-text-muted">
             Caps: {money(r.caps.dayUsd)} a day, {money(r.caps.monthUsd)} a month, {r.caps.perJob} calls a job. Log write failures today:{' '}
@@ -75,6 +70,6 @@ export function ReaderPanel({ status }: { status: LineupStatus | null }) {
           </ul>
         )}
       </div>
-    </details>
+    </section>
   );
 }
