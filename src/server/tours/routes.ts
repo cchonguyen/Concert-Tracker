@@ -8,7 +8,7 @@ import { EditionOccurrenceConflictError } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
 import { parseTourCsv, type ImportKind } from './csv';
-import { dryRunTourImport, type SeriesTarget, type TourCatalog } from './dryRun';
+import { actNamesOf, dryRunTourImport, saveCatalogFor, type SeriesTarget, type TourCatalog } from './dryRun';
 import { commitTourChunk, type CommitDecisions, type PrimaryArtistInput } from './commit';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
@@ -166,7 +166,9 @@ export function tourRouter(store: LineupStore): Router {
       const batchId = typeof body.batchId === 'string' && /^[0-9a-f-]{36}$/i.test(body.batchId) ? body.batchId : randomUUID();
       const member = currentMember() as { id?: string } | null;
       const actor = `owner:${member?.id ?? 'owner'}`;
-      const catalog = await catalogFor(store);
+      // Only the artists these rows and the tour's own artists name (docs/specs/import-request-budget.md).
+      const scope = lines ? parsed.rows.filter((r) => lines.includes(r.line)) : parsed.rows;
+      const catalog = await saveCatalogFor(store, [...actNamesOf(scope), ...primaryArtists.map((a) => a.name)]);
       const dry = await dryRunTourImport(parsed, target, catalog, {
         onlyLines: lines ? new Set(lines) : undefined,
         skipVenueCheck: true,

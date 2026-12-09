@@ -12,6 +12,7 @@ import type { LineupStore } from '../src/server/lineup/store/types.ts';
 import { createMemoryBrandStore, type BrandStore } from '../src/server/brands/store.ts';
 import { createMemoryFestivalImportStore } from '../src/server/festivals/store.ts';
 import { commitFestivalsChunk } from '../src/server/festivals/commit.ts';
+import { artistMatchesOf, saveCatalogFor } from '../src/server/tours/dryRun.ts';
 import { currentBudget, makeBudget, runWithBudget, BudgetExhausted } from '../src/server/lineup/budget.ts';
 
 const PROD = { artists: 2500, aliases: 570, series: 180 };
@@ -48,10 +49,10 @@ function charged<T extends object>(target: T, calls: string[]): T {
 
 async function seededStore() {
   const fs = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'import-budget-')));
-  const artists = Array.from({ length: PROD.artists }, (_, i) => ({ key: `artist-${i}`, name: `Artist ${i}` }));
+  const artists = Array.from({ length: PROD.artists }, (_, i) => ({ key: `artist ${i}`, name: `Artist ${i}` }));
   await fs.ensureArtists(artists as any);
   const aliases: Record<string, string> = {};
-  for (let i = 0; i < PROD.aliases; i++) aliases[`alias ${i}`] = `artist-${i}`;
+  for (let i = 0; i < PROD.aliases; i++) aliases[`alias ${i}`] = `Artist ${i}`;
   await fs.putAliases(aliases);
   for (let i = 0; i < PROD.series; i++) {
     const n = String(i).padStart(3, '0');
@@ -71,8 +72,9 @@ test('one festivals save row stays inside the request budget on an archive the s
   let n = 0;
   const cpuStart = process.cpuUsage();
   let err: unknown = null;
+  let summary: Awaited<ReturnType<typeof commitFestivalsChunk>> | null = null;
   try {
-    await runWithBudget(budget, () =>
+    summary = await runWithBudget(budget, () =>
       commitFestivalsChunk({
         store: charged(fs as unknown as LineupStore, calls),
         brands: charged(brandStoreOver(), calls),
@@ -95,4 +97,18 @@ test('one festivals save row stays inside the request budget on an archive the s
   // 24 on 2026-12-09 after the one-row save (#1464). Slices 66.3 and 66.4 lower this.
   assert.ok(budget.used <= 30, `${budget.used} subrequests for one row`);
   assert.ok(!calls.includes('listEvents'), 'no read of every event');
+  // 66.3: only the artists the row names, never the whole catalog; the typed headliner still maps to its artist.
+  assert.ok(!calls.includes('listArtists'), 'no read of every artist');
+  assert.equal(summary?.counts.artistsCreated, 0);
+});
+
+test('saveCatalogFor reads only the named artists and follows aliases', async () => {
+  const fs = await seededStore();
+  const calls: string[] = [];
+  const catalog = await saveCatalogFor(charged(fs as unknown as LineupStore, calls), ['Artist 3', 'Alias 9', 'Someone New']);
+  assert.deepEqual(catalog.artists.map((a) => a.key).sort(), ['artist 3', 'artist 9']);
+  assert.equal(catalog.artistsTargeted, true);
+  assert.ok(!calls.includes('listArtists'));
+  assert.deepEqual(artistMatchesOf('alias 9', catalog), ['artist 9']);
+  assert.deepEqual(artistMatchesOf('Someone New', catalog), []);
 });

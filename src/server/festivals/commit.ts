@@ -14,7 +14,7 @@ import { writeEdition } from '../canon/editions';
 import type { Entity, HistoryEntry } from '../entities/types';
 import { runReserved } from '../lineup/budget';
 import { parseTourCsv, type TourRow } from '../tours/csv';
-import { tourCatalogFor, type DryRunResult } from '../tours/dryRun';
+import { actNamesOf, saveCatalogFor, type DryRunResult } from '../tours/dryRun';
 import { commitTourChunk, isBudgetError, type CommitDecisions, type CommitSkip } from '../tours/commit';
 import { groupFestivalRows } from './group';
 import { dryRunFestivals, type EditionConflict, type FestivalGroupResult } from './dryRun';
@@ -114,7 +114,9 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
   const reason = `Festivals import ${batchId}`;
 
   const wanted = new Set(input.lines);
-  const tourCatalog = await tourCatalogFor(store);
+  const parsed = parseTourCsv(input.csv, undefined, 'festival');
+  // Only the artists this chunk's rows name: the whole catalog cost more CPU than a free-plan request allows.
+  const tourCatalog = await saveCatalogFor(store, actNamesOf(parsed.rows.filter((r) => wanted.has(r.line))));
   const orgStore = input.organizations ?? store;
   const dry = await dryRunFestivals(store, brands, input.csv, {
     skipVenueCheck: true,
@@ -122,7 +124,6 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
     tourCatalog,
     organizations: orgStore,
   });
-  const parsed = parseTourCsv(input.csv, undefined, 'festival');
   const fileGroups = new Map(groupFestivalRows(parsed.rows).map((g) => [g.key, g] as const));
   const rowByLine = new Map<number, TourRow>(parsed.rows.map((r) => [r.line, r] as const));
   const ticks = new Set(input.decisions.ticks ?? []);
