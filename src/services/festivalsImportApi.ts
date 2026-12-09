@@ -39,9 +39,16 @@ const JSON_HEADERS = { 'Content-Type': 'application/json' };
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: 'same-origin', ...init, headers: { ...JSON_HEADERS, ...(init?.headers ?? {}) } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error : `Request failed (${res.status})`);
+  if (!res.ok) {
+    throw Object.assign(new Error(typeof body?.error === 'string' ? body.error : `Request failed (${res.status})`), { status: res.status });
+  }
   return body as T;
 }
+
+// Waits before each retry of a save row the server cut off (Workers Free CPU or subrequest limit, 2026-12-09).
+export const COMMIT_RETRY_WAITS_MS = [3_000, 10_000];
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
@@ -51,8 +58,23 @@ export function dryRunFestivalsImport(body: { csv: string; filename: string }): 
 }
 
 // Writes one chunk of up to 10 lines under the batch id. The server re-reads the file and re-runs the dry run.
-export function commitFestivalsImport(body: FestivalsCommitBody): Promise<FestivalsCommitSummary> {
-  return call<FestivalsCommitSummary>(`${BASE}/commit`, post(body));
+// A row of an import already under way is tried again when the server fails it (5xx): saving a row twice adds
+// nothing, because the second run matches what the first one made. The first row is not retried, so a cut-off
+// request cannot leave two batches.
+export async function commitFestivalsImport(
+  body: FestivalsCommitBody,
+  waits: number[] = COMMIT_RETRY_WAITS_MS,
+  sleep: (ms: number) => Promise<unknown> = wait,
+): Promise<FestivalsCommitSummary> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await call<FestivalsCommitSummary>(`${BASE}/commit`, post(body));
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 0;
+      if (!body.batchId || status < 500 || attempt >= waits.length) throw err;
+      await sleep(waits[attempt]);
+    }
+  }
 }
 
 export function listFestivalsImportBatches(): Promise<FestivalsImportBatchList> {
