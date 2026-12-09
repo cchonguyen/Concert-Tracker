@@ -184,6 +184,9 @@ export interface LoggedEvent extends EventFacts, LoggedEventInheritance {
   peopleLocked?: boolean;
   rating?: number;
   ticketPrice?: number;
+  // ISO 4217 code of ticketPrice ("CAD"); absent means US dollars
+  // (docs/specs/ticket-currency.md).
+  ticketCurrency?: string;
   notes?: string;
   // The records this event's names point at, filled from those names on
   // every save (src/server/entities/link.ts). Absent when the entity tables

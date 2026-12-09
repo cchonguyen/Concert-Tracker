@@ -1085,6 +1085,10 @@ export class SupabaseLineupStore implements LineupStore {
       companions: e.companions,
       rating: e.rating ?? null,
       ticket_price: e.ticketPrice ?? null,
+      // 0077: written only when the event carries the key (a price not in US
+      // dollars, or one just set back to US dollars), so other saves work
+      // before the migration.
+      ...('ticketCurrency' in e ? { ticket_currency: e.ticketCurrency ?? null } : {}),
       notes: e.notes ?? null,
       // Only once linked (0014): an event saved without the entity tables
       // leaves these columns out, so it saves before the migration too.
@@ -1135,6 +1139,7 @@ export class SupabaseLineupStore implements LineupStore {
       companions: r.companions ?? [],
       rating: r.rating ?? undefined,
       ticketPrice: r.ticket_price ?? undefined,
+      ...(r.ticket_currency ? { ticketCurrency: r.ticket_currency } : {}),
       notes: r.notes ?? undefined,
       personIds: r.person_ids?.length ? r.person_ids : undefined,
       captured: r.captured ?? undefined,
