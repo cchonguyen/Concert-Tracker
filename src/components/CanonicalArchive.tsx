@@ -182,7 +182,7 @@ export const CanonicalArchive: React.FC<{
   if (section === 'changes') return <ArchiveChanges />;
   if (section === 'series') return <ArchiveSeries query={query} sort={sort} onActions={onActions} />;
   if (section === 'brands') return <ArchiveBrands query={query} sort={sort} />;
-  if (section === 'genres') return <GenresPanel query={query} events={events} />;
+  if (section === 'genres') return <GenresPanel query={query} events={events} sort={sort} onActions={onActions} />;
   if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} sort={sort} />;
   return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} sort={sort} />;
 };

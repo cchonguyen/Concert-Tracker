@@ -172,6 +172,9 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   useEffect(() => {
     setPage(1);
   }, [kind, scope, archiveSection, query, sort]);
+  useEffect(() => {
+    setAdding(false);
+  }, [kind]);
 
   const isOwner = useIsOwner();
   const sample = useMe().sample;
@@ -205,6 +208,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [newOrg, setNewOrg] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [newGroup, setNewGroup] = useState('');
+  // The add form for organizations and labels opens from the toolbar.
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -344,6 +349,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     try {
       const { entity, entry } = await entitiesApi.createOrganization(newOrg);
       setNewOrg('');
+      setAdding(false);
       await changed(entry, false);
       openEntity(entity.id, 'organization');
     } catch (err) {
@@ -358,6 +364,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     try {
       const { entity, entry } = await entitiesApi.createLabel(newLabel, newGroup.trim() || undefined);
       setNewLabel('');
+      setAdding(false);
       await changed(entry, false);
       openEntity(entity.id, 'label');
     } catch (err) {
@@ -390,6 +397,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     setOpenId(null);
     setQuery('');
     setActions({});
+    setAdding(false);
     if (!(route.scope === 'archive' && route.section === 'artists')) setArtistPortraitFilter(undefined);
     const next: ManageRouteState =
       route.scope === 'archive'
@@ -452,6 +460,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
         ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most editions' }]
         : archiveSection === 'brands'
           ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most series' }]
+          : archiveSection === 'genres'
+            ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most artists' }]
           : archiveSection === 'editions'
             ? [{ value: 'recent', label: 'Newest year' }, SORT_OPTIONS.az, SORT_OPTIONS.za]
             : undefined;
@@ -521,7 +531,13 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
           sort={sortOptions ? effectiveSort : undefined}
           sortOptions={sortOptions}
           onSort={setSort}
-          primary={actions.primary}
+          primary={
+            !archive && kind === 'organization'
+              ? { label: adding ? 'Cancel' : 'Add organization', onClick: () => setAdding((v) => !v) }
+              : !archive && kind === 'label'
+                ? { label: adding ? 'Cancel' : 'Add label', onClick: () => setAdding((v) => !v) }
+                : actions.primary
+          }
           more={actions.more}
         >
           {archive && archiveSection === 'editions' && (
@@ -672,7 +688,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               </div>
             </details>
           )}
-          {kind === 'organization' && (
+          {kind === 'organization' && adding && (
             <form
               className="flex gap-2"
               onSubmit={(e) => {
@@ -690,7 +706,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               </button>
             </form>
           )}
-          {kind === 'label' && (
+          {kind === 'label' && adding && (
             <form
               className="flex flex-wrap gap-2 sm:flex-nowrap"
               onSubmit={(e) => {

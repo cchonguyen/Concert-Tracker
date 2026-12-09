@@ -24,6 +24,9 @@ import { Ledger } from './ui/Ledger';
 import { MenuButton, type MenuOption } from './ui/MenuButton';
 import { Notice } from './ui/Notice';
 import { Pill } from './ui/Pill';
+import { ManageList } from './manage/ManageList';
+import type { ToolbarAction } from './manage/ManageToolbar';
+import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 
 // Manage > Global archive > Genres (docs/archive/genre-vocabulary.md section 6). Owner only:
 // the Global archive is not shown to members. One row per genre after resolving, so
@@ -242,12 +245,20 @@ const OrbitPreviewLines: React.FC<{ preview: OrbitsCsvPreview }> = ({ preview })
   </div>
 );
 
-export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = ({ query, events }) => {
+type GenreItem = ListItem & { r: GenreListRow };
+
+export const GenresPanel: React.FC<{
+  query: string;
+  events: LoggedEvent[];
+  sort?: SortKey;
+  onActions?: (a: { primary?: ToolbarAction; more?: ToolbarAction[] }) => void;
+}> = ({ query, events, sort = 'az', onActions }) => {
   const [data, setData] = useState<GenresList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [group, setGroup] = useState<string>(ALL);
   const [level, setLevel] = useState<string>(ALL);
+  const [page, setPage] = useState(1);
   const [showCollisions, setShowCollisions] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -309,6 +320,15 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
       return [r.name, ...r.aliases, ...r.spellings].some((n) => n.toLowerCase().includes(q));
     });
   }, [rows, query, group, level]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [query, group, level, sort]);
+  const items: GenreItem[] = visible.map((r) => ({ id: r.key, name: r.name, count: r.artists, r }));
+  const sorted = sortItems<GenreItem>(items, sort);
+  const pageNow = clampPage(page, sorted.length);
+  const pageRows = pageSlice(sorted, pageNow);
+  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
 
   const groupOptions: MenuOption<string>[] = useMemo(
     () => [
@@ -540,6 +560,26 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
     }
   };
 
+  // The owner's actions sit in the Manage toolbar, shown only once the genres have loaded.
+  useEffect(() => {
+    if (!data) {
+      onActions?.({});
+      return;
+    }
+    onActions?.({
+      primary: { label: creating ? 'Cancel new genre' : 'New genre', onClick: () => setCreating((v) => !v), disabled: busy },
+      more: [
+        { label: 'Upload vocabulary CSV', onClick: () => fileRef.current?.click(), disabled: busy },
+        { label: 'Upload genre links CSV', onClick: () => relFileRef.current?.click(), disabled: busy },
+        { label: 'Artist genres CSV', onClick: () => setArtistGenresOpen(true), disabled: busy },
+        { label: 'Download orbits', onClick: () => void downloadOrbits(), disabled: busy },
+        { label: 'Upload orbits', onClick: () => orbitFileRef.current?.click(), disabled: busy },
+        { label: 'Learn links from lineups', onClick: () => void previewLineup(), disabled: busy },
+      ],
+    });
+    return () => onActions?.({});
+  }, [onActions, data, creating, busy]);
+
   const selectedRow = selected ? rows.find((r) => r.key === selected) : undefined;
 
   return (
@@ -596,12 +636,6 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
               void onCsvFile(file);
             }}
           />
-          <Button onClick={() => setArtistGenresOpen(true)} disabled={busy} className="ml-auto">
-            Artist genres CSV
-          </Button>
-          <Button onClick={() => fileRef.current?.click()} disabled={busy}>
-            Upload vocabulary CSV
-          </Button>
           <input
             ref={relFileRef}
             type="file"
@@ -613,9 +647,6 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
               void onRelationsFile(file);
             }}
           />
-          <Button onClick={() => relFileRef.current?.click()} disabled={busy}>
-            Upload genre links CSV
-          </Button>
           <input
             ref={orbitFileRef}
             type="file"
@@ -627,18 +658,6 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
               void onOrbitsFile(file);
             }}
           />
-          <Button onClick={() => void downloadOrbits()} disabled={busy}>
-            Download orbits
-          </Button>
-          <Button onClick={() => orbitFileRef.current?.click()} disabled={busy}>
-            Upload orbits
-          </Button>
-          <Button onClick={() => void previewLineup()} disabled={busy}>
-            Learn links from lineups
-          </Button>
-          <Button onClick={() => setCreating((v) => !v)} disabled={busy}>
-            New genre
-          </Button>
         </div>
       )}
 
@@ -858,11 +877,20 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
         </p>
       )}
       {data && rows.length === 0 && <p className="text-sm text-text-muted">No genres yet. They appear once an artist has one.</p>}
-      {data && rows.length > 0 && visible.length === 0 && <p className="text-sm text-text-muted">No genre matches.</p>}
-      {visible.length > 0 && (
-        <Ledger>
-          {visible.map((r) => (
-            <React.Fragment key={r.key}>
+      {data && rows.length > 0 && (
+        <ManageList
+          items={pageRows}
+          total={sorted.length}
+          page={pageNow}
+          onPage={(p) => {
+            setPage(p);
+            window.scrollTo({ top: 0 });
+          }}
+          noun={{ one: 'genre', many: 'genres' }}
+          letters={letters}
+          grouped={sort === 'az' || sort === 'za'}
+          renderRow={({ r }: GenreItem) => (
+            <React.Fragment>
               <Ledger.Row
                 edge="none"
                 selected={selected === r.key}
@@ -904,8 +932,8 @@ export const GenresPanel: React.FC<{ query: string; events: LoggedEvent[] }> = (
                 </div>
               )}
             </React.Fragment>
-          ))}
-        </Ledger>
+          )}
+        />
       )}
     </section>
   );
