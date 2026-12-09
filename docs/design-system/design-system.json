@@ -414,7 +414,7 @@
     },
     {
       "name": "FilePickButton",
-      "purpose": "A file picker that looks like a secondary Button (\"Choose file\", then \"Choose another file\") with the picked file's name beside it. Use it instead of a bare <input type=file>. Shares Button's classes through buttonClass().",
+      "purpose": "A file picker that looks like a secondary Button (\"Choose file\", then \"Choose another file\") with the picked file's name beside it. Use it instead of a bare <input type=file>. Uses Button's secondary classes on the input's label.",
       "props": {
         "label": "what the file is, shown above",
         "accept": "input accept list",

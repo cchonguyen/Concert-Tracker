@@ -1,5 +1,4 @@
 import { useId } from 'react';
-import { buttonClass } from './Button';
 
 interface Props {
   label: string; // what the file is, shown above the button ("Tour CSV file")
@@ -26,7 +25,11 @@ export function FilePickButton({ label, accept, fileName, onPick }: Props) {
             e.target.value = '';
           }}
         />
-        <label htmlFor={id} className={buttonClass('secondary', 'cursor-pointer peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent')}>
+        {/* Button's secondary classes (ui/Button.tsx), on the label that opens the hidden input. */}
+        <label
+          htmlFor={id}
+          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line-strong bg-surface-2 px-3 py-1.5 text-sm text-text btn-pop hover:bg-surface-3 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent"
+        >
           {fileName ? 'Choose another file' : 'Choose file'}
         </label>
         <span className="min-w-0 truncate text-text-muted">{fileName || 'No file chosen'}</span>
