@@ -13,6 +13,10 @@ import {
   rememberManageSearch,
   rememberedManageSearch,
   MANAGE_QUERY_STORAGE_KEY,
+  MANAGE_TABS,
+  tabOfRoute,
+  chipsFor,
+  routeOfChip,
 } from '../src/services/manageNav.ts';
 import type { NavStorage } from '../src/services/nav.ts';
 
@@ -213,4 +217,32 @@ test('rememberManageSearch handles null and throwing storage gracefully', () => 
 
   assert.doesNotThrow(() => rememberManageSearch('?view=manage', blocked));
   assert.equal(rememberedManageSearch(blocked), null);
+});
+
+test('every Manage chip route maps back to its own tab and chip', () => {
+  for (const tab of MANAGE_TABS) {
+    for (const chip of tab.chips) {
+      assert.deepEqual(tabOfRoute(chip.route), { tab: tab.id, chip: chip.id });
+      assert.deepEqual(routeOfChip(tab.id, chip.id), chip.route);
+    }
+  }
+});
+
+test('old Manage URLs open the matching tab and chip', () => {
+  const at = (search: string) => {
+    const r = parseManageParams(search);
+    return tabOfRoute(r);
+  };
+  assert.deepEqual(at('?view=manage&scope=archive&section=brands'), { tab: 'festivals', chip: 'brands' });
+  assert.deepEqual(at('?view=manage&kind=place'), { tab: 'venues', chip: 'places' });
+  assert.deepEqual(at('?view=manage'), { tab: 'artists', chip: 'mine' });
+  assert.deepEqual(at('?view=manage&scope=archive'), { tab: 'festivals', chip: 'editions' });
+  assert.deepEqual(at('?view=manage&kind=health'), { tab: 'needs', chip: 'health' });
+  assert.deepEqual(at('?view=manage&scope=archive&section=changes'), { tab: 'activity', chip: 'changes' });
+});
+
+test('chipsFor hides owner-only chips from members', () => {
+  assert.deepEqual(chipsFor('artists', false).map((c) => c.id), ['mine']);
+  assert.deepEqual(chipsFor('artists', true).map((c) => c.id), ['all', 'mine']);
+  assert.deepEqual(chipsFor('genres', false), []);
 });
