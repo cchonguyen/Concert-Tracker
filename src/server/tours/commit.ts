@@ -117,22 +117,33 @@ function actFor(name: string, artistKey: string, sourceUrl: string, status: 'bil
 }
 
 // Acts of one row: headliner sets first, then the lineup. The owner's curation source and the row's URL go on each.
+// Acts in one set are a B2B: each is its own act, with the others' keys in b2b.
 function actsOf(row: TourRow, input: CommitInput, created: Map<string, string>): EditionPerformance[] {
   const url = row.sourceUrl.startsWith('http') ? row.sourceUrl : '';
   const out: EditionPerformance[] = [];
-  const seen = new Set<string>();
+  const byKey = new Map<string, EditionPerformance>();
   const headliners = new Set(row.headlinerSets.flat());
-  for (const name of [...row.headlinerSets.flat(), ...row.lineupActs]) {
-    const key = resolveArtist(name, input, created);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const act = actFor(name, key, url, 'billed');
-    // A festival file's headliner column is the owner's explicit billing; its lineup column bills no one.
-    if (input.kind === 'festival' && headliners.has(name)) {
-      act.billing = 'headliner';
-      act.sources = act.sources.map((s) => ({ ...s, billing: 'headliner' as const }));
-    }
-    out.push(act);
+  const lineupSets = row.lineupSets ?? row.lineupActs.map((a) => [a]);
+  for (const set of [...row.headlinerSets, ...lineupSets]) {
+    const keys = [...new Set(set.map((name) => resolveArtist(name, input, created)))];
+    set.forEach((name) => {
+      const key = resolveArtist(name, input, created);
+      const partners = keys.filter((k) => k !== key);
+      const have = byKey.get(key);
+      if (have) {
+        if (partners.length > 0) have.b2b = [...new Set([...(have.b2b ?? []), ...partners])];
+        return;
+      }
+      const act = actFor(name, key, url, 'billed');
+      if (partners.length > 0) act.b2b = partners;
+      // A festival file's headliner column is the owner's explicit billing; its lineup column bills no one.
+      if (input.kind === 'festival' && headliners.has(name)) {
+        act.billing = 'headliner';
+        act.sources = act.sources.map((s) => ({ ...s, billing: 'headliner' as const }));
+      }
+      byKey.set(key, act);
+      out.push(act);
+    });
   }
   return out;
 }

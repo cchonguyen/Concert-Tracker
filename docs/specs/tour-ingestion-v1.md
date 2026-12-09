@@ -25,7 +25,7 @@ Charlie decided these on 2026-11-28 (thread "Audit the tour import spec"):
 | D2 | When a member picks a date that is not on the tour, the owner gets a `review_queue` row (kind `tour_stop`) holding the series, date and venue text only. No member id. `review_queue.event_id` may point at the member's event, so the event can be linked once the night is added. |
 | D3 | A residency is a tour series (`event_series.kind = 'tour'`). Its nights are marked `stop_type = 'residency'`. `kind` gains no new value. |
 | D4 | Whether two runs of shows are one tour is the owner's call, not a rule. The upload lets the owner pick or create the target series. An existing edition that belongs to another series is shown in the dry run with a per-edition choice, "Move into this tour" or "Link only". For Max Styler, "Max Styler 2026 World Tour" is its own series. The 2026-10-03 Shrine night moves into it, and the 2025-06-26 Sound Nightclub show stays in "Max Styler". |
-| D5 | In `headliner` and `lineup`, a pipe (`|`) separates sets and `b2b` joins a B2B inside one set. Example: "Max Styler|SG Lewis" on 2026-11-15 is two separate sets. |
+| D5 | In `headliner` and `lineup`, a pipe (`|`) separates sets and a B2B mark (`b2b`, `b3b`, `back to back`, `vs`; `splitB2bSet` in `lineup/actName.ts`, " x " never) joins a B2B inside one set. Each act in a B2B is checked and linked on its own and stored with the others' keys in `b2b`. Example: "Max Styler|SG Lewis" on 2026-11-15 is two separate sets; "William Black b2b Blanke" is one set of two artists. |
 | D6 | A multi-day festival where the act's day is unknown is one row with `date` and `end_date`, never one row per night. |
 
 Kept from the draft:
@@ -153,7 +153,7 @@ The parser also accepts a header that leaves out `end_date` and `event_name` (al
 
 | Column | Rule |
 | --- | --- |
-| `tour_name` | Must equal the series picked in the upload header; a row that differs is an `invalid_row`. |
+| `tour_name` | Optional. Blank (or the column left out) means the series picked in the upload header. Otherwise it must fit that series ignoring case, accents and punctuation, or be a shorter or longer form of it ("2026 World Tour" for "Max Styler 2026 World Tour", `tourNameFits`); any other name is an `invalid_row`. |
 | `leg_name` | Optional. Never copied into an edition name (it can look like "Weekend 1", which `weekendFromName` would read as a weekend). |
 | `headliner` | Required. A pipe separates sets and `b2b` joins a B2B inside one set (D5). |
 | `date`, `end_date` | ISO `YYYY-MM-DD`. A missing date or a bad format is `invalid_row`. `end_date` is only for a multi-day festival where the act's day is unknown (D6). Dates are never inferred. |
