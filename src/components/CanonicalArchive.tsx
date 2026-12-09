@@ -66,6 +66,7 @@ import { ManageList } from './manage/ManageList';
 import type { ToolbarAction } from './manage/ManageToolbar';
 import { ManagePanel } from './manage/ManagePanel';
 import { PAGE_SIZE, clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
+import { RecordLink } from './manage/RecordLink';
 
 // Global Archive (owner only, spec Phase 4). Each section is one body rendered by ManageView:
 // Artists, Series, Brands, Genres, Editions & Lineups, Lookups, Changes. Counts only; no member names. Never writes a personal log.
@@ -1141,13 +1142,9 @@ const ArchiveSeries: React.FC<{ query: string; sort?: SortKey; onActions?: (a: {
             const place = s.kind !== 'tour' ? formatPlaceLabel(s) : '';
             return (
               <Ledger.Row key={s.slug} edge={s.kind === 'festival' ? 'festival' : s.kind === 'tour' ? 'show' : 'none'} className="row-hover hover:border-l-4">
-                <a
+                <RecordLink
                   href={url}
-                  onClick={(e) => {
-                    if (isModifiedClick(e)) return;
-                    e.preventDefault();
-                    openSeries(s.slug);
-                  }}
+                  onOpen={() => openSeries(s.slug)}
                   className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                 >
                   <span className="font-medium text-text">{s.name}</span>
@@ -1160,7 +1157,7 @@ const ArchiveSeries: React.FC<{ query: string; sort?: SortKey; onActions?: (a: {
                   <span className="ml-auto font-mono text-xs tabular-nums text-text-muted">
                     {s.editionCount} {s.editionCount === 1 ? 'edition' : 'editions'}
                   </span>
-                </a>
+                </RecordLink>
               </Ledger.Row>
             );
           }}

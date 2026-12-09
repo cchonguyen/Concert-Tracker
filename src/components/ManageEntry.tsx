@@ -18,8 +18,9 @@ import { categoryGaps, LABELLED, linkedSuggestions } from '../services/dataHealt
 import { artistGaps, personGenreGroups, personInsights, seriesStreak, spanLabel } from '../services/insights';
 import { wentTo } from '../server/events/attendance';
 import { entityLabel, KINDS, ManageData } from './ManageView';
+import { RecordLink } from './manage/RecordLink';
 import { ArtistGenresEditor } from './ArtistGenresEditor';
-import { buildManageUrl, isModifiedClick } from '../services/manageNav';
+import { buildManageUrl, entityUrl, isModifiedClick } from '../services/manageNav';
 
 // One record in the Manage tab: its events, Rename everywhere, Merge into
 // another, AKAs, and its links (a venue's place, a series' hosts).
@@ -315,14 +316,13 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
                           (e) => e.kind === 'artist' && !e.mergedIntoId && e.nameNormalized === normalizeName(partner),
                         );
                         return partnerEntity ? (
-                          <button
+                          <RecordLink href={entityUrl(partnerEntity.kind, partnerEntity.id)}
                             key={partner}
-                            type="button"
-                            onClick={() => onOpen(partnerEntity.id)}
+                            onOpen={() => onOpen(partnerEntity.id)}
                             className="inline-flex text-accent hover:underline"
                           >
                             <Pill tone="neutral">{partner}</Pill>
-                          </button>
+                          </RecordLink>
                         ) : (
                           <Pill key={partner} tone="neutral">{partner}</Pill>
                         );
@@ -341,9 +341,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
           <h3 className={sectionTitle}>Place</h3>
           {place && byId.get(place.toId) ? (
             <p className="flex items-center gap-2 text-sm text-text">
-              <button onClick={() => onOpen(place.toId)} className="hover:text-accent">
+              <RecordLink href={entityUrl(byId.get(place.toId)!.kind, place.toId)} onOpen={() => onOpen(place.toId)} className="hover:text-accent">
                 {entityLabel(byId.get(place.toId)!)}
-              </button>
+              </RecordLink>
               <button
                 onClick={() => void link(byId.get(place.toId)!, 'in', false)}
                 disabled={Boolean(busy)}
@@ -375,9 +375,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
             <ul className="flex flex-wrap gap-1.5">
               {labelled.map((r) => (
                 <li key={r.id}>
-                  <button onClick={() => onOpen(r.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
+                  <RecordLink href={entityUrl(r.kind, r.id)} onOpen={() => onOpen(r.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
                     {r.name} <span className="text-text-muted">{r.kind}</span>
-                  </button>
+                  </RecordLink>
                 </li>
               ))}
             </ul>
@@ -395,9 +395,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
           <ul className="flex flex-wrap gap-1.5">
             {venuesHere.map((v) => (
               <li key={v.id}>
-                <button onClick={() => onOpen(v.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
+                <RecordLink href={entityUrl(v.kind, v.id)} onOpen={() => onOpen(v.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
                   {v.name}
-                </button>
+                </RecordLink>
               </li>
             ))}
           </ul>
@@ -411,9 +411,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
             <ul className="flex flex-wrap gap-1.5">
               {hosts.map((o) => (
                 <li key={o.id} className="inline-flex items-center gap-1 rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted">
-                  <button onClick={() => onOpen(o.id)} className="hover:text-accent">
+                  <RecordLink href={entityUrl(o.kind, o.id)} onOpen={() => onOpen(o.id)} className="hover:text-accent">
                     {o.name}
-                  </button>
+                  </RecordLink>
                   <button
                     onClick={() => void link(o, 'hosted_by', false)}
                     disabled={Boolean(busy)}
@@ -444,9 +444,9 @@ export const ManageEntry: React.FC<ManageEntryProps> = ({
             <ul className="flex flex-wrap gap-1.5">
               {hosted.map((s) => (
                 <li key={s.id}>
-                  <button onClick={() => onOpen(s.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
+                  <RecordLink href={entityUrl(s.kind, s.id)} onOpen={() => onOpen(s.id)} className="rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted hover:bg-accent-tint">
                     {s.name}
-                  </button>
+                  </RecordLink>
                 </li>
               ))}
             </ul>
@@ -644,9 +644,9 @@ const Labels: React.FC<{
         <ul className="flex flex-wrap gap-1.5">
           {mine.map((l) => (
             <li key={l.id} className="inline-flex items-center gap-1 rounded-full border border-transparent bg-neutral-soft px-2 py-0.5 text-xs text-text-muted">
-              <button onClick={() => onOpen(l.id)} className="hover:text-accent" title={group(l) || undefined}>
+              <RecordLink href={entityUrl(l.kind, l.id)} onOpen={() => onOpen(l.id)} className="hover:text-accent" title={group(l) || undefined}>
                 {l.name}
-              </button>
+              </RecordLink>
               <button onClick={() => void link(l, false)} disabled={Boolean(busy)} className="text-text-muted hover:text-bad" aria-label={`Remove label ${l.name}`}>
                 <X className="h-3 w-3" />
               </button>
@@ -740,9 +740,9 @@ const Insights: React.FC<{
         <span className="flex flex-wrap items-center gap-1.5">
           Introduced by
           {by.map((p) => (
-            <button key={p.id} onClick={() => onOpen(p.id)} className={`${chipClass} hover:text-accent`}>
+            <RecordLink href={entityUrl(p.kind, p.id)} key={p.id} onOpen={() => onOpen(p.id)} className={`${chipClass} hover:text-accent`}>
               {p.name}
-            </button>
+            </RecordLink>
           ))}
         </span>,
       );
@@ -813,9 +813,9 @@ const Insights: React.FC<{
             <ul className="flex flex-wrap gap-1.5">
               {introduced.map((a) => (
                 <li key={a.id} className={chipClass}>
-                  <button onClick={() => onOpen(a.id)} className="hover:text-accent">
+                  <RecordLink href={entityUrl(a.kind, a.id)} onOpen={() => onOpen(a.id)} className="hover:text-accent">
                     {a.name}
-                  </button>
+                  </RecordLink>
                   <button
                     onClick={() => void link(a, 'introduced_me_to', false)}
                     disabled={Boolean(busy)}
