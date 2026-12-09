@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Layers, MapPin, Mic2, Plus, Search, Tag, Undo2, Users } from 'lucide-react';
-import { canonicalApi, entitiesApi, LoggedEvent } from '../services/lineupApi';
+import { canonicalApi, entitiesApi, LoggedEvent, type LineupStatus } from '../services/lineupApi';
+import { ReaderPanel } from './ReaderPanel';
+import { FinderReadoutPanel } from './FinderReadoutPanel';
 import type { ArtistOrigin, CanonicalArtistSummary } from '../server/entities/canonicalManage';
 import { normalizeName } from '../server/lineup/normalizeName';
 import type { Entity, EntityAlias, EntityKind, EntityLink, HistoryEntry } from '../server/entities/types';
@@ -70,7 +72,11 @@ interface ManageViewProps {
   onOpenTable: (query: string) => void;
   onEventsChanged: () => void; // a rename or merge rewrote event names
   onEventChanged: (event: LoggedEvent) => void; // one event saved (Series)
+  status?: LineupStatus | null; // the reader status, shown on the AI reads chip (owner)
 }
+
+// Screens with no record list: History, Data health, Needs you, AI reads and Finders.
+type ScreenKind = 'history' | 'health' | 'review' | 'reader' | 'finders';
 
 export const KINDS: Array<{ kind: ManageKind; label: string; one: string; icon: React.ComponentType<{ className?: string }> }> = [
   { kind: 'artist', label: 'Artists', one: 'artist', icon: Mic2 },
@@ -87,14 +93,16 @@ const VALID_KINDS: readonly string[] = [
   'health',
   'history',
   'review',
+  'reader',
+  'finders',
 ];
 
-const isManageKind = (k?: string): k is ManageKind | 'history' | 'health' | 'review' =>
+const isManageKind = (k?: string): k is ManageKind | ScreenKind =>
   Boolean(k && VALID_KINDS.includes(k));
 
-// A record kind, not one of the screens that have no record list (History, Data health, Needs you).
-const isRecordKind = (k: ManageKind | 'history' | 'health' | 'review'): k is ManageKind =>
-  k !== 'history' && k !== 'health' && k !== 'review';
+// A record kind, not one of the screens that have no record list.
+const isRecordKind = (k: ManageKind | ScreenKind): k is ManageKind =>
+  k !== 'history' && k !== 'health' && k !== 'review' && k !== 'reader' && k !== 'finders';
 
 const EDITION_STATUS_OPTIONS: MenuOption<EditionStatus>[] = [
   { value: 'all', label: 'All' },
@@ -131,7 +139,7 @@ const control =
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEvent, onOpenTable, onEventsChanged, onEventChanged }) => {
+export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEvent, onOpenTable, onEventsChanged, onEventChanged, status }) => {
   const [data, setData] = useState<ManageData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,7 +153,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [archiveSection, setArchiveSection] = useState<ArchiveSection>(init.section ?? 'editions');
   const [artistPortraitFilter, setArtistPortraitFilter] = useState<PortraitFilter | undefined>(undefined);
   const [editionStatus, setEditionStatus] = useState<EditionStatus>(init.status ?? 'all');
-  const [kind, setKind] = useState<ManageKind | 'history' | 'health' | 'review'>(() => {
+  const [kind, setKind] = useState<ManageKind | ScreenKind>(() => {
     if (init.kind && isManageKind(init.kind)) return init.kind;
     return target?.kind ?? 'artist';
   });
@@ -363,7 +371,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     if (route.scope === 'archive') {
       setArchiveSection(route.section ?? 'editions');
     } else {
-      setKind(route.kind as ManageKind | 'history' | 'health' | 'review');
+      setKind(route.kind as ManageKind | ScreenKind);
     }
     if (isOwner && !sample && tabOfRoute(route).tab === 'needs') refreshNeeds();
     setOpenId(null);
@@ -560,6 +568,10 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             rememberManageSearch(buildManageSearch(route));
           }}
         />
+      ) : kind === 'reader' ? (
+        isOwner ? <ReaderPanel status={status ?? null} /> : null
+      ) : kind === 'finders' ? (
+        isOwner ? <FinderReadoutPanel /> : null
       ) : kind === 'history' ? (
         <section className="space-y-2">
           {!history ? (

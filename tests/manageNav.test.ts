@@ -242,6 +242,13 @@ test('old Manage URLs open the matching tab and chip', () => {
   assert.deepEqual(at('?view=manage&scope=archive&section=changes'), { tab: 'activity', chip: 'changes' });
 });
 
+test('AI reads and Finders chips open under Activity for the owner only', () => {
+  assert.deepEqual(tabOfRoute({ scope: 'mine', kind: 'reader' }), { tab: 'activity', chip: 'reader' });
+  assert.deepEqual(tabOfRoute({ scope: 'mine', kind: 'finders' }), { tab: 'activity', chip: 'finders' });
+  assert.deepEqual(chipsFor('activity', true).map((c) => c.id), ['history', 'changes', 'reader', 'finders']);
+  assert.deepEqual(chipsFor('activity', false).map((c) => c.id), ['history']);
+});
+
 test('chipsFor hides owner-only chips from members', () => {
   assert.deepEqual(chipsFor('artists', false).map((c) => c.id), ['mine']);
   assert.deepEqual(chipsFor('artists', true).map((c) => c.id), ['all', 'mine']);

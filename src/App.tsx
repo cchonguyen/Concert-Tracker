@@ -31,8 +31,6 @@ import { useToast } from './components/ui/Toast';
 import { AboutDialog } from './components/AboutDialog';
 import { LegalDialog } from './components/LegalDialog';
 import type { LegalKind } from './services/legalPage';
-import { ReaderPanel } from './components/ReaderPanel';
-import { FinderReadoutPanel } from './components/FinderReadoutPanel';
 import { DataPanel, exportCsv } from './components/DataActions';
 import { ListImport } from './components/ListImport';
 import { SheetSync } from './components/SheetSync';
@@ -716,10 +714,9 @@ export default function App({ initialMe }: { initialMe?: Me }) {
             onOpenTable={openTable}
             onEventsChanged={() => void refresh()}
             onEventChanged={upsert}
+            status={status}
           />
         )}
-        {shown === 'manage' && canManage && <ReaderPanel status={status} />}
-        {shown === 'manage' && canManage && <FinderReadoutPanel />}
       </main>
       </PeopleProvider>
 

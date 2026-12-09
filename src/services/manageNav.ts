@@ -202,7 +202,9 @@ export const MANAGE_TABS: ManageTab[] = [
     { id: 'lookups', label: 'Lookups', route: { scope: 'archive', section: 'lookups' }, ownerOnly: true } ] },
   { id: 'activity', label: 'Activity', chips: [
     { id: 'history', label: 'My changes', route: { scope: 'mine', kind: 'history' } },
-    { id: 'changes', label: 'Shared changes', route: { scope: 'archive', section: 'changes' }, ownerOnly: true } ] },
+    { id: 'changes', label: 'Shared changes', route: { scope: 'archive', section: 'changes' }, ownerOnly: true },
+    { id: 'reader', label: 'AI reads', route: { scope: 'mine', kind: 'reader' }, ownerOnly: true },
+    { id: 'finders', label: 'Finders', route: { scope: 'mine', kind: 'finders' }, ownerOnly: true } ] },
 ];
 
 const MINE_KINDS: readonly string[] = MANAGE_TABS.flatMap((t) =>
