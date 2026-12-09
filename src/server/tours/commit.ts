@@ -68,6 +68,10 @@ export type CommitSummary = {
   pendingLines: number[];
   skipped: CommitSkip[];
   counts: { links: number; artists: number; changes: number; editionsCreated: number; editionsEnriched: number };
+  // Every edition this round wrote, with its edition_changes id (null when the write recorded no change).
+  editionWrites: Array<{ editionId: string; changeId: string | null; created: boolean }>;
+  // Artists this round added to the catalog (no earlier key or alias matched them).
+  createdArtists: Array<{ key: string; name: string }>;
 };
 
 // "Same event?": the owner's pick turns the row into a match on that edition; "new" keeps it as a new one.
@@ -155,6 +159,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   const changes: TourChangeRow[] = [];
   let editionsCreated = 0;
   let editionsEnriched = 0;
+  const editionWrites: CommitSummary['editionWrites'] = [];
 
   const festival = input.kind === 'festival';
   const reason = `${festival ? 'Festival' : 'Tour'} import ${batchId}`;
@@ -304,13 +309,18 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         if (!next.city && row.city) next.city = row.city;
         if (!next.region && row.region) next.region = row.region;
         if (!next.country && row.country) next.country = row.country;
+        // A whole-edition row (no weekend) fills a blank end date.
+        if (!next.endDate && row.endDate && d.weekend === undefined) next.endDate = row.endDate;
         const weekends = addWeekends(next.weekends, weekendOf(row, d.weekend));
         if (weekends) next = { ...next, weekends };
         const have = new Set((next.performances ?? []).map((p) => p.artistKey));
         const added = actsOf(row, input, created).filter((a) => !have.has(a.artistKey));
         next = { ...next, performances: [...(next.performances ?? []), ...added] };
         const w = await writeEdition(store, { edition: next, actor, reason });
-        if (w.changed) editionsEnriched++;
+        if (w.changed) {
+          editionsEnriched++;
+          editionWrites.push({ editionId: targetId, changeId: w.change?.id ?? null, created: false });
+        }
         madeByLine.set(d.line, targetId);
         committedLines.push(d.line);
         continue;
@@ -373,7 +383,10 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           reason,
           before: current,
         });
-        if (w.changed) editionsEnriched++;
+        if (w.changed) {
+          editionsEnriched++;
+          editionWrites.push({ editionId: editionId, changeId: w.change?.id ?? null, created: false });
+        }
         const link = { ...base, edition_id: editionId };
         links.push(link);
         linkByLine.set(d.line, link);
@@ -425,8 +438,9 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           performances: acts,
           updatedAt: now,
         };
-        await writeEdition(store, { edition, actor, reason, before: null });
+        const w = await writeEdition(store, { edition, actor, reason, before: null });
         editionsCreated++;
+        editionWrites.push({ editionId: id, changeId: w.change?.id ?? null, created: true });
         if (festival) {
           madeByLine.set(d.line, id);
           committedLines.push(d.line);
@@ -512,6 +526,8 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
     pendingLines,
     skipped,
     counts: { ...counts, editionsCreated, editionsEnriched },
+    editionWrites,
+    createdArtists: [...created].map(([key, name]) => ({ key, name })),
   };
 }
 
