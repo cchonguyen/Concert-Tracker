@@ -19,7 +19,7 @@ const FESTIVALS_RULES = [
   'When an edition has more than one weekend, write one row per weekend and put "Weekend 1", "Weekend 2" in leg_name. Otherwise leave leg_name blank.',
   'brand is the festival brand or name the series is sold under, as its official site shows it. Leave it blank when unclear.',
   'organizer is the promoter company, only when the official site or the ticketing page names it. Otherwise leave it blank.',
-  'date is the first day and end_date the last day of that edition or weekend. Use only dates from official pages. Never guess a date. Leave date blank when it is not known.',
+  'date is the first day and end_date the last day of that edition or weekend. Use only dates from official pages. Never guess a date. Leave out an edition whose first day is not announced.',
   'Leave event_name blank unless that edition had its own name. Put the physical venue in venue. Leave venue blank when it is not known.',
   'headliner lists only the acts the official lineup bills as headliners. lineup lists every other act on the official lineup. Never guess acts. Leave both blank when they are not known.',
   'In headliner and lineup, use | between acts. Write a B2B as one act with "b2b" (for example "Artist A b2b Artist B").',

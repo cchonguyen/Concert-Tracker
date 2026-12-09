@@ -36,7 +36,7 @@ test('custom region and years appear in the prompt', () => {
 test('the prompt carries the no-guessing and source rules', () => {
   const text = festivalsPrompt(undefined, undefined, FIXED);
   assert.match(text, /Never guess/);
-  assert.match(text, /Leave date blank when it is not known/);
+  assert.match(text, /Leave out an edition whose first day is not announced/);
   assert.match(text, /source_url/);
   assert.match(text, /official/);
   assert.match(text, /one row per weekend/i);
