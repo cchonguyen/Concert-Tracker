@@ -51,6 +51,11 @@ const BASE_COLUMNS = [
 ] as const;
 const OPTIONAL_COLUMNS = ['end_date', 'event_name'] as const;
 
+// Festival upload only (docs/specs/festivals-import.md, "What a row means"). Only tour_name and date must be
+// present as columns; every other column may be left out of the file, and a blank cell stays blank.
+const FESTIVAL_REQUIRED_COLUMNS = ['tour_name', 'date'] as const;
+const FESTIVAL_EXTRA_COLUMNS = ['brand', 'organizer'] as const;
+
 // Stop types that must name a venue. A festival slot may leave it blank (its event name is the place).
 const VENUE_REQUIRED: StopType[] = ['headline_stop', 'residency', 'support_slot'];
 
@@ -76,6 +81,9 @@ export type TourRow = {
   needsLocationReview: boolean;
   // Festival upload only: "Weekend 2" in leg_name. Nothing else in leg_name is read.
   weekend?: number;
+  // Festival upload only: trimmed text, or null when blank.
+  brand?: string | null;
+  organizer?: string | null;
 };
 
 // A tour upload (one row per night) or a festival upload (one row per edition or weekend,
@@ -118,9 +126,14 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
   const header = table[0]
     .map((h) => h.trim().toLowerCase())
     .map((h) => (festival && h === 'festival_name' ? 'tour_name' : h));
-  const missing = BASE_COLUMNS.filter((c) => !header.includes(c) && !(festival && c === 'stop_type'));
+  const required: readonly string[] = festival ? FESTIVAL_REQUIRED_COLUMNS : BASE_COLUMNS;
+  const missing = required.filter((c) => !header.includes(c));
   if (missing.length > 0) throw new Error(`Missing columns: ${missing.join(', ')}.`);
-  const known: readonly string[] = [...BASE_COLUMNS, ...OPTIONAL_COLUMNS];
+  const known: readonly string[] = [
+    ...BASE_COLUMNS,
+    ...OPTIONAL_COLUMNS,
+    ...(festival ? FESTIVAL_EXTRA_COLUMNS : []),
+  ];
   const unknown = header.filter((h) => !known.includes(h));
   if (unknown.length > 0) throw new Error(`Unknown columns: ${unknown.join(', ')}.`);
   const dupes = header.filter((h, i) => header.indexOf(h) !== i);
@@ -212,7 +225,8 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
       headlinerSets.push(acts.filter((a) => a !== ''));
     }
     const headlinerFlat = headlinerSets.flat();
-    if (headlinerFlat.length === 0) {
+    // A festival row may have no headliner. The edition is then saved with no acts, never guessed.
+    if (headlinerFlat.length === 0 && !festival) {
       fail('headliner is required.');
       continue;
     }
@@ -225,7 +239,8 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
 
     const country = normalizeCountry(get('country'));
     const city = get('city');
-    const notesParts = [get('notes'), ...setModifiers].filter((p) => p !== '');
+    // Festival uploads never keep the notes column on the row (preview only). Tour mode is unchanged.
+    const notesParts = [festival ? '' : get('notes'), ...setModifiers].filter((p) => p !== '');
 
     rows.push({
       line,
@@ -248,6 +263,7 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
       setModifiers,
       needsLocationReview: city === '',
       ...(festival && /^weekend\s*\d+$/i.test(get('leg_name')) ? { weekend: Number(/\d+/.exec(get('leg_name'))![0]) } : {}),
+      ...(festival ? { brand: get('brand') || null, organizer: get('organizer') || null } : {}),
     });
   }
 
