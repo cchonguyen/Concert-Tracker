@@ -14,6 +14,7 @@ import {
   type DryRunRow,
   type DryRunWarning,
   type SeriesTarget,
+  type TourCatalog,
 } from '../tours/dryRun';
 import { groupFestivalRows, type FestivalGroupWarning } from './group';
 import {
@@ -77,7 +78,13 @@ export type FestivalDryRunResult = {
   };
 };
 
-export type FestivalDryRunOptions = { skipVenueCheck?: boolean };
+export type FestivalDryRunOptions = {
+  skipVenueCheck?: boolean;
+  // Rows outside these file lines are classified as context only (the commit's chunk).
+  onlyLines?: Set<number>;
+  // A catalog already read by the caller, so the commit reads it once.
+  tourCatalog?: TourCatalog;
+};
 
 const emptyCounts = (): Record<DryRunOutcome, number> => ({
   create_edition_and_link: 0,
@@ -162,7 +169,7 @@ export async function dryRunFestivals(
   const groups = groupFestivalRows(parsed.rows);
   const { catalog, seriesNames } = await readFestivalCatalog(store, brands);
   const plan = planFestivalMatches(groups, catalog);
-  const tourCatalog = await tourCatalogFor(store);
+  const tourCatalog = options.tourCatalog ?? (await tourCatalogFor(store));
   const editionById = new Map(tourCatalog.editions.map((e) => [e.id, e] as const));
 
   const totalCounts = emptyCounts();
@@ -219,7 +226,7 @@ export async function dryRunFestivals(
       { columns: parsed.columns, rows: group.rows, errors: [], warnings: tourWarnings },
       target,
       tourCatalog,
-      { kind: 'festival', skipVenueCheck: options.skipVenueCheck },
+      { kind: 'festival', skipVenueCheck: options.skipVenueCheck, onlyLines: options.onlyLines },
     );
 
     const conflicts: Array<FestivalConflict | EditionConflict> = [...gp.conflicts];
