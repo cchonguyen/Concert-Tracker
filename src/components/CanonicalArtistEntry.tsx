@@ -26,6 +26,7 @@ import { Pill } from './ui/Pill';
 import { SaveStatus } from './ui/SaveStatus';
 import { Switch } from './ui/Switch';
 import { ArtistGenresEditor } from './ArtistGenresEditor';
+import { RecordLink } from './manage/RecordLink';
 
 // One catalog artist as a record (Global archive, GA3). Same layout as ManageEntry:
 // name, AKAs, MusicBrainz id, origins, editions billed, community count, appearances.
@@ -390,20 +391,16 @@ export const CanonicalArtistEntry: React.FC<CanonicalArtistEntryProps> = ({
 
   return (
     <div className="space-y-5">
-      <a
+      <RecordLink
         href={buildManageUrl(
           { scope: 'archive', section: 'artists' },
           typeof window !== 'undefined' ? window.location.pathname : '/app',
         )}
-        onClick={(e) => {
-          if (isModifiedClick(e)) return;
-          e.preventDefault();
-          onBack();
-        }}
+        onOpen={onBack}
         className="inline-flex min-h-11 items-center text-sm text-accent hover:underline sm:min-h-9"
       >
         ← Back to artists
-      </a>
+      </RecordLink>
 
       <Callout id="canonical-artist">
         Changes to the shared catalog are previewed first: nothing is saved until you press Apply. Undo is offered after each save.
