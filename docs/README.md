@@ -14,7 +14,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
 | [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Built (slices 54.1 to 54.17, 54.1276 to 54.1288; migration 0065). Named gap slices 54.12 to 54.14 unbuilt. |
 | [specs/festival-import-v1.md](specs/festival-import-v1.md) | Built (slices 56.1 to 56.3): festival series upload through the tour import. |
-| [specs/festivals-import.md](specs/festivals-import.md) | Approved by Charlie 2026-12-09: one AI-filled CSV of many festivals (brand, organizer, editions, weekends) into the shared archive, with whole-import undo. Slices 65.1 to 65.10; migration 0078. |
+| [specs/festivals-import.md](specs/festivals-import.md) | Approved by Charlie 2026-12-09: one AI-filled CSV of many festivals (brand, organizer, editions, weekends) into the shared archive, with whole-import undo. Slices 65.1 to 65.10; migration 0078 (applied 2026-12-09). |
 | [specs/system-audit-optimizations.md](specs/system-audit-optimizations.md) | Built (slices 57.1 to 57.3): Cloudflare, Supabase, cron, and API/UI optimizations. |
 | [specs/artist-portraits.md](specs/artist-portraits.md) | Built (slices 59.1 to 59.8; migrations 0071, 0073): canonical artist portraits via MusicBrainz `url-rels` and Spotify `GET /v1/artists/{id}`. Wikidata/Wikimedia fallbacks and Ticket Stub Portraits deferred. |
 | [specs/artist-photo-showcase.md](specs/artist-photo-showcase.md) | Approved by Charlie 2026-12-08, not built: big uses of artist portraits (artist page cover, event header banner, ranking photo tiles, share card and link preview, year in review). Slices 62.1 to 62.8; migration 0076. |
