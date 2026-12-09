@@ -18,9 +18,10 @@ import { Pill } from './ui/Pill';
 import { Segmented } from './ui/Segmented';
 import { Tabs } from './ui/Tabs';
 import { CanonicalArchive, type ArchiveSection, type EditionStatus, type PortraitFilter } from './CanonicalArchive';
-import { useIsOwner } from './MeContext';
-import { AdminInbox } from './AdminInbox';
+import { useIsOwner, useMe } from './MeContext';
 import { Notice } from './ui/Notice';
+import { NeedsYou } from './manage/NeedsYou';
+import { loadNeedsYou, type NeedsYouCounts } from '../services/needsYou';
 import {
   parseManageParams,
   buildManageUrl,
@@ -85,10 +86,15 @@ const VALID_KINDS: readonly string[] = [
   ...KINDS.map((k) => k.kind),
   'health',
   'history',
+  'review',
 ];
 
-const isManageKind = (k?: string): k is ManageKind | 'history' | 'health' =>
+const isManageKind = (k?: string): k is ManageKind | 'history' | 'health' | 'review' =>
   Boolean(k && VALID_KINDS.includes(k));
+
+// A record kind, not one of the screens that have no record list (History, Data health, Needs you).
+const isRecordKind = (k: ManageKind | 'history' | 'health' | 'review'): k is ManageKind =>
+  k !== 'history' && k !== 'health' && k !== 'review';
 
 const EDITION_STATUS_OPTIONS: MenuOption<EditionStatus>[] = [
   { value: 'all', label: 'All' },
@@ -139,7 +145,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [archiveSection, setArchiveSection] = useState<ArchiveSection>(init.section ?? 'editions');
   const [artistPortraitFilter, setArtistPortraitFilter] = useState<PortraitFilter | undefined>(undefined);
   const [editionStatus, setEditionStatus] = useState<EditionStatus>(init.status ?? 'all');
-  const [kind, setKind] = useState<ManageKind | 'history' | 'health'>(() => {
+  const [kind, setKind] = useState<ManageKind | 'history' | 'health' | 'review'>(() => {
     if (init.kind && isManageKind(init.kind)) return init.kind;
     return target?.kind ?? 'artist';
   });
@@ -147,6 +153,15 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [query, setQuery] = useState(init.q ?? '');
 
   const isOwner = useIsOwner();
+  const sample = useMe().sample;
+  // Needs you: owner only, counted from four existing lists, read when Manage opens and when the tab is opened.
+  const [needs, setNeeds] = useState<NeedsYouCounts | null>(null);
+  const refreshNeeds = useCallback(() => {
+    void loadNeedsYou().then(setNeeds);
+  }, []);
+  useEffect(() => {
+    if (isOwner && !sample) refreshNeeds();
+  }, [isOwner, sample, refreshNeeds]);
   // Owner only: where each of my artist names also sits in the shared catalog (origin badges).
   // Lazy-loaded only when the Global Archive scope is opened, avoiding unnecessary egress on My records mount.
   const [origins, setOrigins] = useState<Map<string, CanonicalArtistSummary['origins']>>(new Map());
@@ -207,7 +222,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   }, []);
 
   const openEntity = useCallback((id: string, targetKind?: ManageKind) => {
-    const nextKind = targetKind ?? (byId.get(id)?.kind as ManageKind) ?? (kind !== 'history' && kind !== 'health' ? kind : 'artist');
+    const nextKind = targetKind ?? (byId.get(id)?.kind as ManageKind) ?? (isRecordKind(kind) ? kind : 'artist');
     setKind(nextKind);
     setOpenId(id);
     const route: ManageRouteState = {
@@ -226,7 +241,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     } else {
       setOpenId(null);
       const entityKind = openId ? byId.get(openId)?.kind : undefined;
-      const targetKind = entityKind ?? (kind !== 'history' && kind !== 'health' ? kind : 'artist');
+      const targetKind = entityKind ?? (isRecordKind(kind) ? kind : 'artist');
       setKind(targetKind);
       const route: ManageRouteState = {
         scope: 'mine',
@@ -348,8 +363,9 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     if (route.scope === 'archive') {
       setArchiveSection(route.section ?? 'editions');
     } else {
-      setKind(route.kind as ManageKind | 'history' | 'health');
+      setKind(route.kind as ManageKind | 'history' | 'health' | 'review');
     }
+    if (isOwner && !sample && tabOfRoute(route).tab === 'needs') refreshNeeds();
     setOpenId(null);
     setQuery('');
     if (!(route.scope === 'archive' && route.section === 'artists')) setArtistPortraitFilter(undefined);
@@ -377,7 +393,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   }
 
   const open = openId ? byId.get(openId) : undefined;
-  const live = kind === 'history' || kind === 'health' ? [] : data.entities.filter((e) => e.kind === kind && !e.mergedIntoId);
+  const live = !isRecordKind(kind) ? [] : data.entities.filter((e) => e.kind === kind && !e.mergedIntoId);
   const q = norm(query);
   const matches = (e: Entity) =>
     !q || norm(entityLabel(e)).includes(q) || data.aliases.some((a) => a.entityId === e.id && a.aliasNormalized.includes(q));
@@ -390,7 +406,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   // In the archive it filters the artists or editions; Lookups has no list to search.
   // Only the artists and editions lists in the archive have anything to filter.
   const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions');
-  const showSearch = archive ? archiveFilters : kind !== 'history' && kind !== 'health' && !(open && open.kind === kind);
+  const showSearch = archive ? archiveFilters : isRecordKind(kind) && !(open && open.kind === kind);
   const searchPlaceholder = archive
     ? archiveSection === 'artists'
       ? 'Find artists in the archive by name or AKA'
@@ -403,7 +419,11 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
 
   // The tab row and chip row: the tab and chip the current route shows.
   const { tab, chip } = tabOfRoute({ scope: archive ? 'archive' : 'mine', kind, section: archiveSection });
-  const tabItems = MANAGE_TABS.filter((t) => chipsFor(t.id, isOwner).length > 0).map((t) => ({ value: t.id, label: t.label }));
+  const tabItems = MANAGE_TABS.filter((t) => chipsFor(t.id, isOwner).length > 0).map((t) => ({
+    value: t.id,
+    label: t.label,
+    count: t.id === 'needs' && needs && needs.total > 0 ? needs.total : undefined,
+  }));
   const chips = chipsFor(tab, isOwner);
   const chipOptions = chips.map((c) => ({ value: c.id, label: c.label }));
 
@@ -503,7 +523,6 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
 
       {archive ? (
         <>
-          {isOwner && <AdminInbox />}
           <CanonicalArchive
             section={archiveSection}
             query={query}
@@ -513,6 +532,12 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             onEventsChanged={onEventsChanged}
           />
         </>
+      ) : kind === 'review' ? (
+        <NeedsYou
+          counts={needs}
+          onGo={(chipId) => go(routeOfChip('needs', chipId))}
+          onChanged={() => refreshNeeds()}
+        />
       ) : kind === 'health' ? (
         <DataHealth
           data={data}
