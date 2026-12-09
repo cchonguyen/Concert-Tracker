@@ -93,3 +93,10 @@ Additive and idempotent (`supabase/migrations/0065_tour_ingestion.sql`, spec `do
 - Functions (service role only): `tour_suggest` (capture-bar candidates by artist and word similarity of place, drafts never offered) and `tour_commit` (batch, links, artists and change rows in one transaction, duplicates skipped).
 - `merge_canonical_series` also re-points tour links and artists to the kept series.
 - Extensions `pg_trgm` and `unaccent` live in the `extensions` schema. Match keys are computed in TypeScript (`normalizeName`), not in Postgres.
+
+## Festivals import log (migration 0078)
+
+Additive and idempotent (`supabase/migrations/0078_festivals_import.sql`, spec `docs/specs/festivals-import.md`). Service-key only, RLS on, no policies. It is the undo record for "Undo this import".
+
+- `festival_import_batches`: one row per uploaded festivals file: actor, file name, row count, counts-only `summary`, `undone_at`. No row text.
+- `festival_import_changes`: append-only log of what a batch `created`, `filled` or `ticked` in `event_series`, `brands`, `entities`, `event_editions` or `canonical_artists`, with old and new values; edition rows carry the `edition_changes` id to undo. A trigger refuses delete and allows only `undone_at` to be set, once. A batch with logged changes cannot be deleted.
