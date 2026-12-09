@@ -26,6 +26,9 @@ export type TourCatalog = {
   artists: { key: string; name: string }[];
   // Alias (normalized) to artist key.
   artistAliases: Map<string, string>;
+  // Set when `artists` holds only the artists some names point at (a save request, saveCatalogFor). The similar-name
+  // suggestions need every artist, so they are skipped; a save never uses them (the preview answered them).
+  artistsTargeted?: boolean;
 };
 
 export type SeriesChoice = {
@@ -270,6 +273,10 @@ export async function dryRunTourImport(
     const matches = artistMatchesOf(typed, catalog);
     if (matches.length === 1) return;
     // Two artists answer to this name: list both, never pick the first.
+    if (matches.length === 0 && catalog.artistsTargeted) {
+      newArtists.add(typed);
+      return;
+    }
     const scored = matches.length > 1
       ? catalog.artists.filter((a) => matches.includes(a.key)).map((a) => ({ id: a.key, name: a.name, score: 1 }))
       : similarNames(typed, catalog.artists, SIMILAR_NAME_THRESHOLD, 3)
@@ -640,4 +647,34 @@ export async function tourCatalogFor(store: LineupStore): Promise<TourCatalog> {
     artists: artists.map((a) => ({ key: a.key, name: a.name })),
     artistAliases: new Map(Object.entries(aliases)),
   };
+}
+
+// The catalog a save request reads: editions and aliases as above, but only the artists the given names can mean
+// (one keyed read). Reading and indexing all 2,500 artists, then a similar-name search per new act, ran saves past
+// the Worker's CPU limit (docs/specs/import-request-budget.md). Artist keys are the normalized names.
+export async function saveCatalogFor(store: LineupStore, names: string[]): Promise<TourCatalog> {
+  const [editions, aliases] = await Promise.all([store.listEditionHeaders({ limit: 5000 }), store.getAliases()]);
+  const artistAliases = new Map(Object.entries(aliases));
+  const keys = new Set<string>();
+  for (const name of names) {
+    const n = normalizeName(name);
+    if (!n) continue;
+    keys.add(n);
+    const alias = artistAliases.get(n);
+    if (alias) keys.add(normalizeName(alias) || n);
+  }
+  const artists = keys.size > 0 ? await store.getArtists([...keys]) : [];
+  return {
+    store,
+    editions,
+    venues: [],
+    artists: artists.map((a) => ({ key: a.key, name: a.name })),
+    artistAliases,
+    artistsTargeted: true,
+  };
+}
+
+// Every act name on the given rows (headliner sets and lineup), for saveCatalogFor.
+export function actNamesOf(rows: TourRow[]): string[] {
+  return rows.flatMap((r) => [...r.headlinerSets.flat(), ...r.lineupActs]);
 }
