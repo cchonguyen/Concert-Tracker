@@ -7,7 +7,7 @@ import type { NavStorage } from './nav.ts';
 export const MANAGE_SCOPES = ['mine', 'archive'] as const;
 export type ManageScope = (typeof MANAGE_SCOPES)[number];
 
-export const ARCHIVE_SECTIONS = ['artists', 'series', 'brands', 'genres', 'editions', 'lookups', 'changes'] as const;
+export const ARCHIVE_SECTIONS = ['artists', 'photos', 'lookalikes', 'series', 'brands', 'genres', 'editions', 'lookups', 'changes'] as const;
 export type ArchiveSection = (typeof ARCHIVE_SECTIONS)[number];
 
 export const EDITION_STATUSES = ['all', 'verified', 'provisional', 'draft'] as const;
@@ -182,7 +182,10 @@ export interface ManageTab {
 export const MANAGE_TABS: ManageTab[] = [
   { id: 'artists', label: 'Artists', chips: [
     { id: 'all', label: 'All', route: { scope: 'archive', section: 'artists' }, ownerOnly: true },
-    { id: 'mine', label: 'Mine', route: { scope: 'mine', kind: 'artist' } } ] },
+    { id: 'mine', label: 'Mine', route: { scope: 'mine', kind: 'artist' } },
+    { id: 'groups', label: 'Group projects', route: { scope: 'mine', kind: 'groups' } },
+    { id: 'photos', label: 'Needs a photo', route: { scope: 'archive', section: 'photos' }, ownerOnly: true },
+    { id: 'lookalikes', label: 'Look-alikes', route: { scope: 'archive', section: 'lookalikes' }, ownerOnly: true } ] },
   { id: 'festivals', label: 'Festivals & series', chips: [
     { id: 'series', label: 'Series', route: { scope: 'archive', section: 'series' }, ownerOnly: true },
     { id: 'brands', label: 'Brands', route: { scope: 'archive', section: 'brands' }, ownerOnly: true },

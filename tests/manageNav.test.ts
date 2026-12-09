@@ -250,9 +250,21 @@ test('AI reads and Finders chips open under Activity for the owner only', () => 
 });
 
 test('chipsFor hides owner-only chips from members', () => {
-  assert.deepEqual(chipsFor('artists', false).map((c) => c.id), ['mine']);
-  assert.deepEqual(chipsFor('artists', true).map((c) => c.id), ['all', 'mine']);
+  assert.deepEqual(chipsFor('artists', false).map((c) => c.id), ['mine', 'groups']);
+  assert.deepEqual(chipsFor('artists', true).map((c) => c.id), ['all', 'mine', 'groups', 'photos', 'lookalikes']);
   assert.deepEqual(chipsFor('genres', false), []);
+});
+
+test('Artists chips open the new Group projects, Needs a photo and Look-alikes screens', () => {
+  assert.deepEqual(tabOfRoute({ scope: 'mine', kind: 'groups' }), { tab: 'artists', chip: 'groups' });
+  assert.deepEqual(tabOfRoute({ scope: 'archive', section: 'photos' }), { tab: 'artists', chip: 'photos' });
+  assert.deepEqual(tabOfRoute({ scope: 'archive', section: 'lookalikes' }), { tab: 'artists', chip: 'lookalikes' });
+});
+
+test('photos section survives parse and build round-trip', () => {
+  const search = buildManageSearch({ scope: 'archive', section: 'photos' });
+  assert.equal(search, '?view=manage&scope=archive&section=photos');
+  assert.deepEqual(parseManageParams(search), { scope: 'archive', section: 'photos' });
 });
 
 test('Needs you starts with To review for the owner and Data health for a member', () => {
