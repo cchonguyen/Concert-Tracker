@@ -12,10 +12,10 @@ interface Result { text: string; undo?: { changeId: string; editionId: string } 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 // Owner inbox for the Global archive: open review items by kind, then recent activity. Hidden for members and in sample mode.
-export const AdminInbox: React.FC = () => {
+export const AdminInbox: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const owner = useIsOwner();
   const sample = useMe().sample;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded); // embedded (Needs you) starts open
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [traces, setTraces] = useState<InboxTrace[]>([]);
   const [tableMissing, setTableMissing] = useState(false);
@@ -73,6 +73,7 @@ export const AdminInbox: React.FC = () => {
 
   return (
     <section className="space-y-4 rounded-card border border-line bg-surface-1 p-3" aria-label="Owner inbox">
+      {!embedded && (
       <h2>
         <button
           type="button"
@@ -85,7 +86,8 @@ export const AdminInbox: React.FC = () => {
           {Boolean(items && items.length > 0) && <Pill tone="accent"><span className="font-mono tabular-nums">{items!.length}</span></Pill>}
         </button>
       </h2>
-      {open && (
+      )}
+      {(embedded || open) && (
         <>
           {error && <p className="text-sm text-warn">Could not load the inbox. {error} <button className="underline" onClick={() => void load()}>Try again</button></p>}
           {items && !error && groups.length === 0 && <p className="text-sm text-text-muted">Nothing waiting for you.</p>}

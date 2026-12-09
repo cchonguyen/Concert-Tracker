@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ChevronDown, ChevronRight, Edit2, Plus, Trash2, Users, X } from 'lucide-react';
 import { Button } from './ui/Button';
+import { useIsOwner } from './MeContext';
 import { Equalizer } from './ui/Equalizer';
 import { IconButton } from './ui/IconButton';
 import { Pill } from './ui/Pill';
@@ -35,6 +36,7 @@ export const CollaborationsCard: React.FC<Props> = ({
   const [removing, setRemoving] = useState<CollaborationItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const isOwner = useIsOwner(); // members add; only the owner edits or removes
 
   const artistNames = useMemo(() => allArtists.map((a) => a.name), [allArtists]);
   const artistByName = useMemo(() => {
@@ -306,7 +308,7 @@ export const CollaborationsCard: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {item.status !== 'provisional' && (
+                    {isOwner && item.status !== 'provisional' && (
                       <div className="flex shrink-0 items-center gap-0.5">
                         <IconButton
                           icon={Edit2}

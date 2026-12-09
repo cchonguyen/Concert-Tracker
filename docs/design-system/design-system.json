@@ -909,7 +909,8 @@
   "appSpecific": [
     "DemoPrompt (sample-mode explainer) is LiveArchive-only and not part of the export.",
     "ManageToolbar (src/components/manage/) is the one search, sort, action and More row for Manage lists.",
-    "ManageList (src/components/manage/) is the paged, letter-grouped list for Manage lists.",
+    "ManageList (src/components/manage/) is the paged, letter-grouped list for Manage lists. An empty list shows a small post-it titled with the noun (No lineups), not a plain line.",
+    "AdminInbox (src/components/AdminInbox.tsx) is the owner's review inbox. Pass embedded to start it open with no Inbox toggle; Manage > Needs you uses it that way.",
     "ManagePanel (src/components/manage/) is the record panel: a sticky side column on wide screens and a Sheet on phones.",
     "RecordLink (src/components/manage/RecordLink.tsx) is a name that opens another record: a real anchor, so a plain click opens it in place and a modified click opens it in a new tab."
   ],
