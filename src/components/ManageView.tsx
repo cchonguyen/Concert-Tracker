@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, HeartPulse, History, Layers, MapPin, Mic2, Plus, Search, Tag, Undo2, Users } from 'lucide-react';
+import { Building2, Layers, MapPin, Mic2, Plus, Search, Tag, Undo2, Users } from 'lucide-react';
 import { canonicalApi, entitiesApi, LoggedEvent } from '../services/lineupApi';
 import type { ArtistOrigin, CanonicalArtistSummary } from '../server/entities/canonicalManage';
 import { normalizeName } from '../server/lineup/normalizeName';
@@ -15,7 +15,7 @@ import { HintPill } from './ui/HintPill';
 import { Ledger } from './ui/Ledger';
 import { MenuButton, type MenuOption } from './ui/MenuButton';
 import { Pill } from './ui/Pill';
-import { Segmented, type SegmentedOption } from './ui/Segmented';
+import { Segmented } from './ui/Segmented';
 import { Tabs } from './ui/Tabs';
 import { CanonicalArchive, type ArchiveSection, type EditionStatus, type PortraitFilter } from './CanonicalArchive';
 import { useIsOwner } from './MeContext';
@@ -28,6 +28,10 @@ import {
   rememberManageSearch,
   entityUrl,
   isModifiedClick,
+  tabOfRoute,
+  chipsFor,
+  routeOfChip,
+  MANAGE_TABS,
   type ManageRouteState,
 } from '../services/manageNav';
 
@@ -77,15 +81,6 @@ export const KINDS: Array<{ kind: ManageKind; label: string; one: string; icon: 
   { kind: 'label', label: 'Labels', one: 'label', icon: Tag },
 ];
 
-type Section = ManageKind | 'history' | 'health' | ArchiveSection;
-
-// Every section, in the My records menu: the record kinds, then Data health and History.
-const SECTION_OPTIONS: MenuOption<Section>[] = [
-  ...KINDS.map(({ kind, label, icon }) => ({ value: kind, label, icon })),
-  { value: 'health' as const, label: 'Data health', icon: HeartPulse },
-  { value: 'history' as const, label: 'History', icon: History },
-];
-
 const VALID_KINDS: readonly string[] = [
   ...KINDS.map((k) => k.kind),
   'health',
@@ -94,22 +89,6 @@ const VALID_KINDS: readonly string[] = [
 
 const isManageKind = (k?: string): k is ManageKind | 'history' | 'health' =>
   Boolean(k && VALID_KINDS.includes(k));
-
-// The Global archive's sections, as header tabs (a row that scrolls sideways on narrow screens).
-const ARCHIVE_TABS: Array<{ value: ArchiveSection; label: string }> = [
-  { value: 'artists', label: 'Artists' },
-  { value: 'series', label: 'Series' },
-  { value: 'brands', label: 'Brands' },
-  { value: 'genres', label: 'Genres' },
-  { value: 'editions', label: 'Editions & Lineups' },
-  { value: 'lookups', label: 'Lookups' },
-  { value: 'changes', label: 'Changes' },
-];
-
-const SCOPE_OPTIONS: SegmentedOption<'mine' | 'archive'>[] = [
-  { value: 'mine', label: 'My records' },
-  { value: 'archive', label: 'Global archive' },
-];
 
 const EDITION_STATUS_OPTIONS: MenuOption<EditionStatus>[] = [
   { value: 'all', label: 'All' },
@@ -363,6 +342,29 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const entryShown = !(scope === 'archive' && isOwner) && Boolean(openId && byId.get(openId)?.kind === kind);
   useKeptScroll(`mine:${kind}`, !entryShown, data !== null);
 
+  // Every tab and chip goes through here: the screen, then the address, as the old menus did.
+  const go = (route: ManageRouteState) => {
+    setScope(route.scope);
+    if (route.scope === 'archive') {
+      setArchiveSection(route.section ?? 'editions');
+    } else {
+      setKind(route.kind as ManageKind | 'history' | 'health');
+    }
+    setOpenId(null);
+    setQuery('');
+    if (!(route.scope === 'archive' && route.section === 'artists')) setArtistPortraitFilter(undefined);
+    const next: ManageRouteState =
+      route.scope === 'archive'
+        ? {
+            scope: 'archive',
+            section: route.section,
+            status: route.section === 'editions' && editionStatus !== 'all' ? editionStatus : undefined,
+          }
+        : { scope: 'mine', kind: route.kind };
+    window.history.replaceState(null, '', buildManageUrl(next, window.location.pathname));
+    rememberManageSearch(buildManageSearch(next));
+  };
+
   if (error) {
     return <Notice tone="error">{error}</Notice>;
   }
@@ -399,67 +401,35 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
           : 'Search name, series or venue'
     : `Find ${meta?.label.toLowerCase()} by name or AKA`;
 
+  // The tab row and chip row: the tab and chip the current route shows.
+  const { tab, chip } = tabOfRoute({ scope: archive ? 'archive' : 'mine', kind, section: archiveSection });
+  const tabItems = MANAGE_TABS.filter((t) => chipsFor(t.id, isOwner).length > 0).map((t) => ({ value: t.id, label: t.label }));
+  const chips = chipsFor(tab, isOwner);
+  const chipOptions = chips.map((c) => ({ value: c.id, label: c.label }));
+
   return (
     <div className="space-y-4">
       <div>
         <h1 className="poster-head text-4xl text-text">Manage</h1>
         <p className="text-xs text-text-muted">
-          {archive
-            ? 'The shared catalog: lineups you look up, the editions they make up, and the artists in them. Nothing here is added to your log.'
-            : 'The names on your events, one record each. Rename one to change it on every event, merge two that are the same, and keep other spellings as AKAs. Every change can be undone from History.'}
+          Everything behind your events in one place: artists, festivals and series, venues, genres and people. Rename a record to change it
+          everywhere, merge look-alikes, and undo any change from Activity.
         </p>
       </div>
 
-      {/* The scope sits above the section menu; it changes what the menu, search and filters act on. */}
-      {isOwner && (
-        <Segmented
-          label="Manage scope"
-          options={SCOPE_OPTIONS}
-          value={scope}
-          onChange={(s) => {
-            setScope(s);
-            setOpenId(null);
-            setQuery('');
-            setArtistPortraitFilter(undefined);
-            if (s === 'archive') {
-              setArchiveSection('editions');
-            }
-            const route: ManageRouteState = s === 'archive'
-              ? { scope: 'archive', section: 'editions', status: editionStatus !== 'all' ? editionStatus : undefined }
-              : { scope: 'mine', kind };
-            const url = buildManageUrl(route, window.location.pathname);
-            window.history.replaceState(null, '', url);
-            rememberManageSearch(buildManageSearch(route));
-          }}
-        />
+      <Tabs
+        label="Manage sections"
+        variant="underline"
+        items={tabItems}
+        value={tab}
+        onChange={(t) => go(routeOfChip(t, chipsFor(t, isOwner)[0].id))}
+      />
+      {chips.length > 1 && (
+        <Segmented label="Show" compact options={chipOptions} value={chip} onChange={(c) => go(routeOfChip(tab, c))} />
       )}
 
-      {/* The archive's sections are header tabs. */}
-      {archive && (
-        <Tabs
-          label="Global archive sections"
-          variant="underline"
-          items={ARCHIVE_TABS}
-          value={archiveSection}
-          onChange={(v) => {
-            setArchiveSection(v);
-            setOpenId(null);
-            setQuery('');
-            if (v !== 'artists') setArtistPortraitFilter(undefined);
-            const route: ManageRouteState = {
-              scope: 'archive',
-              section: v,
-              status: v === 'editions' && editionStatus !== 'all' ? editionStatus : undefined,
-            };
-            const url = buildManageUrl(route, window.location.pathname);
-            window.history.replaceState(null, '', url);
-            rememberManageSearch(buildManageSearch(route));
-          }}
-        />
-      )}
-
-      {/* The search box, the edition filter and (in My records) the section menu share one row. */}
-      {(!archive || archiveFilters) && (
+      {/* The search box and the edition filter share one row. */}
+      {(showSearch || (archive && archiveSection === 'editions')) && (
         <div className="flex items-center gap-2">
           {showSearch && (
             <label className="relative block min-w-0 flex-1">
@@ -508,27 +478,6 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
                 window.history.replaceState(null, '', url);
                 rememberManageSearch(buildManageSearch(route));
               }}
-            />
-          )}
-          {!archive && (
-            <MenuButton
-              label="Manage section"
-              value={kind}
-              options={SECTION_OPTIONS}
-              onChange={(s) => {
-                const nextKind = s as ManageKind | 'history' | 'health';
-                setKind(nextKind);
-                setOpenId(null);
-                setQuery('');
-                const route: ManageRouteState = {
-                  scope: 'mine',
-                  kind: nextKind,
-                };
-                const url = buildManageUrl(route, window.location.pathname);
-                window.history.replaceState(null, '', url);
-                rememberManageSearch(buildManageSearch(route));
-              }}
-              className={showSearch ? '' : 'ml-auto'}
             />
           )}
         </div>

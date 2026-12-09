@@ -163,6 +163,78 @@ export function entityUrl(kind: string, id: string, extra?: Partial<ManageRouteS
   });
 }
 
+export type ManageTabId = 'artists' | 'festivals' | 'venues' | 'genres' | 'people' | 'needs' | 'activity';
+
+export interface ManageChip {
+  id: string;
+  label: string;
+  route: { scope: ManageScope; kind?: string; section?: ArchiveSection };
+  ownerOnly?: boolean;
+}
+
+export interface ManageTab {
+  id: ManageTabId;
+  label: string;
+  chips: ManageChip[];
+}
+
+// Each chip opens an existing screen at the URL it always had.
+export const MANAGE_TABS: ManageTab[] = [
+  { id: 'artists', label: 'Artists', chips: [
+    { id: 'all', label: 'All', route: { scope: 'archive', section: 'artists' }, ownerOnly: true },
+    { id: 'mine', label: 'Mine', route: { scope: 'mine', kind: 'artist' } } ] },
+  { id: 'festivals', label: 'Festivals & series', chips: [
+    { id: 'series', label: 'Series', route: { scope: 'archive', section: 'series' }, ownerOnly: true },
+    { id: 'brands', label: 'Brands', route: { scope: 'archive', section: 'brands' }, ownerOnly: true },
+    { id: 'editions', label: 'Editions', route: { scope: 'archive', section: 'editions' }, ownerOnly: true },
+    { id: 'organizers', label: 'Organizers', route: { scope: 'mine', kind: 'organization' } },
+    { id: 'mine', label: 'Mine', route: { scope: 'mine', kind: 'series' } } ] },
+  { id: 'venues', label: 'Venues & places', chips: [
+    { id: 'venues', label: 'Venues', route: { scope: 'mine', kind: 'venue' } },
+    { id: 'places', label: 'Places', route: { scope: 'mine', kind: 'place' } } ] },
+  { id: 'genres', label: 'Genres', chips: [ { id: 'genres', label: 'Genres', route: { scope: 'archive', section: 'genres' }, ownerOnly: true } ] },
+  { id: 'people', label: 'People & labels', chips: [
+    { id: 'people', label: 'People', route: { scope: 'mine', kind: 'person' } },
+    { id: 'labels', label: 'Labels', route: { scope: 'mine', kind: 'label' } } ] },
+  { id: 'needs', label: 'Needs you', chips: [
+    { id: 'health', label: 'Data health', route: { scope: 'mine', kind: 'health' } },
+    { id: 'lookups', label: 'Lookups', route: { scope: 'archive', section: 'lookups' }, ownerOnly: true } ] },
+  { id: 'activity', label: 'Activity', chips: [
+    { id: 'history', label: 'My changes', route: { scope: 'mine', kind: 'history' } },
+    { id: 'changes', label: 'Shared changes', route: { scope: 'archive', section: 'changes' }, ownerOnly: true } ] },
+];
+
+const MINE_KINDS: readonly string[] = MANAGE_TABS.flatMap((t) =>
+  t.chips.filter((c) => c.route.scope === 'mine').map((c) => c.route.kind ?? ''),
+);
+
+// The tab and chip a route shows. Unknown or missing archive sections read as editions, unknown kinds as artists.
+export function tabOfRoute(route: Pick<ManageRouteState, 'scope' | 'kind' | 'section'>): { tab: ManageTabId; chip: string } {
+  const section: ArchiveSection =
+    route.section && (ARCHIVE_SECTIONS as readonly string[]).includes(route.section) ? route.section : 'editions';
+  const kind: string = route.kind && MINE_KINDS.includes(route.kind) ? route.kind : 'artist';
+  for (const tab of MANAGE_TABS) {
+    for (const chip of tab.chips) {
+      if (chip.route.scope !== route.scope) continue;
+      const hit = route.scope === 'archive' ? chip.route.section === section : chip.route.kind === kind;
+      if (hit) return { tab: tab.id, chip: chip.id };
+    }
+  }
+  return { tab: 'artists', chip: 'mine' };
+}
+
+// The chips a tab shows; owner-only chips are left out for members.
+export function chipsFor(tab: ManageTabId, owner: boolean): ManageChip[] {
+  const chips = MANAGE_TABS.find((t) => t.id === tab)?.chips ?? [];
+  return chips.filter((c) => owner || !c.ownerOnly);
+}
+
+// The route of a chip; a chip that is not in the tab falls back to the tab's first chip.
+export function routeOfChip(tab: ManageTabId, chipId: string): ManageChip['route'] {
+  const chips = MANAGE_TABS.find((t) => t.id === tab)?.chips ?? [];
+  return (chips.find((c) => c.id === chipId) ?? chips[0]).route;
+}
+
 function defaultStorage(): NavStorage | null {
   try {
     if (typeof window !== 'undefined') {
