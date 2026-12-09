@@ -18,7 +18,8 @@ import type { CandidateSummary } from '../server/tours/dryRun';
 
 // Three rows a request, as the tour upload: each request reads the catalog and writes inside one Worker request,
 // and the server hands back any row it could not reach (pendingLines).
-const CHUNK = 3;
+// One row per request: a row's reads and writes already use a good part of the Worker's subrequest limit.
+const CHUNK = 1;
 
 const OUTCOME_WORDS: Record<string, string> = {
   create_edition_and_link: 'new edition',

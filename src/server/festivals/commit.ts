@@ -4,15 +4,14 @@
 // Organizations, brands and series the file names are created or filled first, then each group's rows go through
 // the festival-mode tour commit (writeEdition, Verified). Everything written is logged in the batch for undo.
 // Re-running a chunk adds nothing: what it made is matched as existing the second time.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Edition } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import type { BrandStore } from '../brands/store';
 import { normalizeName } from '../lineup/normalizeName';
 import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from '../canon/editions';
-import { createEntity } from '../entities/manage';
-import type { Entity } from '../entities/types';
+import type { Entity, HistoryEntry } from '../entities/types';
 import { runReserved } from '../lineup/budget';
 import { parseTourCsv, type TourRow } from '../tours/csv';
 import { tourCatalogFor, type DryRunResult } from '../tours/dryRun';
@@ -170,7 +169,23 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
       entity = own;
       await orgStore.addEntities([own]);
     } else {
-      entity = (await createEntity(orgStore, 'organization', ref.name, now)).entity;
+      // Written directly: the dry run already found no organizer of this name, and the Manage helper reads every
+      // record and event first, which a save request cannot afford (Worker subrequest limit).
+      entity = { id: randomUUID(), kind: 'organization', name: ref.name, nameNormalized: key, attrs: {}, createdAt: now, updatedAt: now };
+      await orgStore.addEntities([entity]);
+      const entry: HistoryEntry = {
+        id: randomUUID(),
+        operation: 'create',
+        summary: `Added organization "${ref.name}"`,
+        sourceEntityId: entity.id,
+        entities: { before: [], after: [entity] },
+        touched: [entity.id],
+        aliases: { before: [], after: [] },
+        links: { before: [], after: [] },
+        events: [],
+        createdAt: now,
+      };
+      await orgStore.putEntityHistory(entry);
       if (orgStore !== store) await store.addEntities([entity]);
     }
     madeOrgs.set(key, entity.id);

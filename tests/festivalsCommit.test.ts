@@ -239,3 +239,33 @@ test('an organizer only in the owner\'s records is copied to the shared ones wit
   assert.equal((await own.listEntities()).filter((e) => e.kind === 'organization').length, 1);
   assert.equal((await brands.listBrands())[0].organizationId, sharedOrg?.id);
 });
+
+// Charlie's save stopped with "Too many subrequests": making an organizer read every record and event first.
+test('one saved row with a new organizer stays well inside the request budget', async () => {
+  const fs = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'festivals-count-')));
+  const calls: string[] = [];
+  const counted = new Proxy(fs, {
+    get(t, p, r) {
+      const v = Reflect.get(t, p, r);
+      return typeof v === 'function' ? (...a: unknown[]) => { calls.push(String(p)); return (v as (...x: unknown[]) => unknown).apply(t, a); } : v;
+    },
+  }) as unknown as LineupStore;
+  const out = await commitFestivalsChunk({
+    store: counted,
+    brands: brandStoreOver(),
+    log: createMemoryFestivalImportStore({ newId: () => '00000000-0000-4000-8000-000000000009' }),
+    actor: 'owner:test',
+    batchId: null,
+    filename: 'la.csv',
+    csv: NEW_FEST,
+    lines: [2],
+    decisions: {},
+    now: '2026-12-09T08:00:00.000Z',
+    newId: () => 'brand-1',
+  });
+  assert.equal(out.counts.organizationsCreated, 1);
+  assert.ok(!calls.includes('listEvents'), 'no read of every event');
+  assert.ok(calls.length <= 25, `${calls.length} store calls`);
+  const history = await fs.listEntityHistory(20);
+  assert.ok(history.some((h) => h.operation === 'create' && h.summary.includes('Nova Events')));
+});
