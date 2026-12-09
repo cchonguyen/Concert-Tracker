@@ -65,6 +65,9 @@ import {
   venuePlaceConflicts,
 } from './manage';
 
+// listSeries caps at 500 (supabaseStore and fileStore).
+const SERIES_LIST_MAX = 500;
+
 // Canonical artist preview and apply. The body is one operation. Unknown ops, missing
 // name/into and extra fields are refused with 400. The apply body also takes previewFingerprint.
 const ARTIST_OPS = ['rename', 'alias-add', 'alias-remove', 'merge'] as const;
@@ -556,7 +559,8 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const query = typeof req.query.query === 'string' ? req.query.query : undefined;
       const brand = typeof req.query.brand === 'string' ? req.query.brand : undefined;
       const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
-      const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : undefined;
+      // No limit asked: the whole list (store maximum 500). The store's default of 100 cut Manage off at "K".
+      const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : SERIES_LIST_MAX;
       res.json({ series: await store.listSeries({ query, brand, limit }) });
     } catch (err) {
       logServerError('entitiesRouter', err);
