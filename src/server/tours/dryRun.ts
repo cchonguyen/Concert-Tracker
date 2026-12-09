@@ -574,3 +574,20 @@ export function closeVenueNights(editions: EditionHeader[], date: string, venue:
   const theirs = close.filter((e) => e.subjectKey === headlinerKey);
   return theirs.length > 0 ? theirs : close;
 }
+
+// The catalog a dry run reads: editions (headers), artists and aliases, loaded once. Venues map by alias only.
+// Shared by the festival dry run (src/server/festivals/dryRun.ts).
+export async function tourCatalogFor(store: LineupStore): Promise<TourCatalog> {
+  const [editions, artists, aliases] = await Promise.all([
+    store.listEditionHeaders({ limit: 5000 }),
+    store.listArtists(),
+    store.getAliases(),
+  ]);
+  return {
+    store,
+    editions,
+    venues: [],
+    artists: artists.map((a) => ({ key: a.key, name: a.name })),
+    artistAliases: new Map(Object.entries(aliases)),
+  };
+}
