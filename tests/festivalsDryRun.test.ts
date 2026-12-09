@@ -239,3 +239,38 @@ test('a file of many festivals reads venues, editions and act counts once, not o
   const total = Object.values(calls).reduce((a, b) => a + b, 0);
   assert.ok(total < 20, `store calls ${total}: ${JSON.stringify(calls)}`);
 });
+
+// Charlie's festivals check stopped with "Worker exceeded CPU time": every typed name was scored against every
+// catalog artist, rebuilding each name's trigrams each time. The indexed search must give the same answer.
+test('similarNames gives the same answer as scoring every name', async () => {
+  const { similarNames, trigramSimilarity, SIMILAR_NAME_THRESHOLD } = await import('../src/server/tours/names.ts');
+  const words = ['sun', 'moon', 'star', 'deep', 'blue', 'red', 'night', 'house', 'bass', 'wave', 'dj', 'mc'];
+  const items = Array.from({ length: 400 }, (_, i) => ({
+    name: `${words[i % words.length]} ${words[(i * 5) % words.length]}${i % 7 === 0 ? '' : ` ${i % 13}`}`,
+  }));
+  for (const typed of ['sun moon', 'Deep Blue 3', 'night house', 'dj', 'wave bass 12', 'zzz', '']) {
+    const brute = items
+      .map((item) => ({ item, score: trigramSimilarity(typed, item.name) }))
+      .filter((s) => s.score >= SIMILAR_NAME_THRESHOLD)
+      .sort((x, y) => y.score - x.score)
+      .slice(0, 3);
+    assert.deepEqual(similarNames(typed, items, SIMILAR_NAME_THRESHOLD, 3), brute, typed);
+  }
+});
+
+test('a large file with lineups is checked quickly against a large catalog', async () => {
+  const data = baseData();
+  data.artists = Array.from({ length: 2500 }, (_, i) => ({ key: `artist-${i}`, name: `Name ${i} Act ${i % 37}` }));
+  const lines: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    const acts = Array.from({ length: 10 }, (_, k) => `Act ${i * 10 + k} Name`).join('; ');
+    lines.push(`Fest ${i},,Headliner ${i},2027-0${1 + (i % 9)}-10,2027-0${1 + (i % 9)}-12,Park ${i},Los Angeles,CA,US,,,"${acts}"`);
+  }
+  const text = [`${HEADER},lineup`, ...lines].join('\n');
+  const started = performance.now();
+  const result = await dryRunFestivals(fakeStore(data), createMemoryBrandStore(), text);
+  const ms = performance.now() - started;
+  assert.equal(result.groups.length, 60);
+  // Before the fix this took about 3 seconds; it now takes about a tenth of a second.
+  assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
+});

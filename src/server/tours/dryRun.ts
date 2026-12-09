@@ -6,7 +6,7 @@ import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
 import { editionCoversDate, matchEdition, type MatchResult } from '../canon/match';
 import type { ImportKind, ParsedTour, TourRow, TourWarning } from './csv';
-import { SIMILAR_NAME_THRESHOLD, trigramSimilarity } from './names';
+import { SIMILAR_NAME_THRESHOLD, similarNames, trigramSimilarity } from './names';
 
 export type DryRunOutcome =
   | 'create_edition_and_link'
@@ -112,8 +112,34 @@ const weekendOf = (legName: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
+// The first and last date an edition can cover, kept per header object. A row outside it cannot match, so most of
+// the catalog is skipped without walking the row's days (that walk per edition per row ran past the CPU limit).
+const spans = new WeakMap<EditionHeader, { from: string; to: string } | null>();
+function spanOf(e: EditionHeader): { from: string; to: string } | null {
+  if (spans.has(e)) return spans.get(e) ?? null;
+  const ranges: Array<readonly [string, string]> = e.weekends && e.weekends.length > 0
+    ? e.weekends.map((w) => [w.startDate, w.endDate ?? w.startDate] as const)
+    : e.startDate ? [[e.startDate, e.endDate ?? e.startDate] as const] : [];
+  let from = '';
+  let to = '';
+  for (const [a, b] of ranges) {
+    // A weekend with no start date: the full check below decides.
+    if (!a) { spans.set(e, null); return null; }
+    if (from === '' || a < from) from = a;
+    if (to === '' || b > to) to = b;
+  }
+  const span = from === '' ? null : { from, to };
+  spans.set(e, span);
+  return span;
+}
+
 // Date range overlap for a row, using the edition's weekends when it has them.
 function rowCoversEdition(e: EditionHeader, row: TourRow): boolean {
+  const span = spanOf(e);
+  if (span && row.date) {
+    const rowEnd = row.endDate && row.endDate > row.date ? row.endDate : row.date;
+    if (rowEnd < span.from || row.date > span.to) return false;
+  }
   if (editionCoversDate(e, row.date).matched) return true;
   if (row.endDate) {
     let d = row.date;
@@ -136,8 +162,24 @@ export function artistMatchesOf(name: string, catalog: Pick<TourCatalog, 'artist
   if (!n) return [];
   const alias = catalog.artistAliases.get(n);
   const target = alias ? normalizeName(alias) || n : n;
-  const keys = catalog.artists.filter((a) => a.key === target || normalizeName(a.name) === target).map((a) => a.key);
-  return [...new Set(keys)];
+  return [...new Set(artistIndexOf(catalog.artists).get(target) ?? [])];
+}
+
+// Artist keys by key and by normalized name, built once per artist list (a scan per typed name was too slow).
+const artistIndexes = new WeakMap<TourCatalog['artists'], Map<string, string[]>>();
+function artistIndexOf(artists: TourCatalog['artists']): Map<string, string[]> {
+  let idx = artistIndexes.get(artists);
+  if (idx) return idx;
+  idx = new Map();
+  for (const a of artists) {
+    for (const k of new Set([a.key, normalizeName(a.name)])) {
+      const list = idx.get(k);
+      if (list) list.push(a.key);
+      else idx.set(k, [a.key]);
+    }
+  }
+  artistIndexes.set(artists, idx);
+  return idx;
 }
 
 // The one artist a typed name means, or null when it means none or more than one.
@@ -230,11 +272,8 @@ export async function dryRunTourImport(
     // Two artists answer to this name: list both, never pick the first.
     const scored = matches.length > 1
       ? catalog.artists.filter((a) => matches.includes(a.key)).map((a) => ({ id: a.key, name: a.name, score: 1 }))
-      : catalog.artists
-          .map((a) => ({ id: a.key, name: a.name, score: trigramSimilarity(typed, a.name) }))
-          .filter((s) => s.score >= SIMILAR_NAME_THRESHOLD)
-          .sort((x, y) => y.score - x.score)
-          .slice(0, 3);
+      : similarNames(typed, catalog.artists, SIMILAR_NAME_THRESHOLD, 3)
+          .map(({ item, score }) => ({ id: item.key, name: item.name, score }));
     if (scored.length > 0) {
       const key = `artist|${normalizeName(typed)}`;
       const existing = nameChecks.get(key);
@@ -376,7 +415,7 @@ export async function dryRunTourImport(
       const eventNorm = normalizeName(eventName);
       const venueNorm = normalizeName(row.venue);
       const candidates = catalog.editions.filter((e) => {
-        if (e.status === 'draft' || !isFestival(e)) return false;
+        if (e.status === 'draft' || !isFestival(e) || !rowCoversEdition(e, row)) return false;
         const nameHit =
           eventNorm !== '' &&
           (normalizeName(e.name) === eventNorm || trigramSimilarity(eventName, e.name) >= SIMILAR_NAME_THRESHOLD);
@@ -384,7 +423,7 @@ export async function dryRunTourImport(
           venueNorm !== '' &&
           (normalizeName(e.venue ?? '') === venueNorm || trigramSimilarity(row.venue, e.venue ?? '') >= SIMILAR_NAME_THRESHOLD);
         // A name or venue match alone never links. The date must fall inside the edition.
-        return (nameHit || venueHit) && rowCoversEdition(e, row);
+        return nameHit || venueHit;
       });
       if (candidates.length === 0) {
         const key = `${eventNorm}|${row.date}|${row.endDate ?? ''}`;
