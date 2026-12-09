@@ -9,6 +9,7 @@ import { seriesSlugFor } from '../lineup/text';
 import { parseTourCsv, type TourRow, type TourRowError, type TourWarning } from '../tours/csv';
 import {
   dryRunTourImport,
+  dryRunReads,
   tourCatalogFor,
   type DryRunOutcome,
   type DryRunRow,
@@ -169,7 +170,13 @@ export async function dryRunFestivals(
   const groups = groupFestivalRows(parsed.rows);
   const { catalog, seriesNames } = await readFestivalCatalog(store, brands);
   const plan = planFestivalMatches(groups, catalog);
-  const tourCatalog = options.tourCatalog ?? (await tourCatalogFor(store));
+  const baseCatalog = options.tourCatalog ?? (await tourCatalogFor(store));
+  // One read of venues and editions for the whole file, shared by every group: a read per group ran a file of many
+  // festivals past the Worker's subrequest limit.
+  const scopeRows = parsed.rows.filter((r) => !options.onlyLines || options.onlyLines.has(r.line));
+  const reads = dryRunReads(baseCatalog.store, baseCatalog, scopeRows);
+  await reads.prefetch();
+  const tourCatalog = { ...baseCatalog, store: reads.store };
   const editionById = new Map(tourCatalog.editions.map((e) => [e.id, e] as const));
 
   const totalCounts = emptyCounts();
@@ -226,7 +233,7 @@ export async function dryRunFestivals(
       { columns: parsed.columns, rows: group.rows, errors: [], warnings: tourWarnings },
       target,
       tourCatalog,
-      { kind: 'festival', skipVenueCheck: options.skipVenueCheck, onlyLines: options.onlyLines },
+      { kind: 'festival', skipVenueCheck: options.skipVenueCheck, onlyLines: options.onlyLines, prefetched: true, skipActCounts: true },
     );
 
     const conflicts: Array<FestivalConflict | EditionConflict> = [...gp.conflicts];
@@ -266,6 +273,21 @@ export async function dryRunFestivals(
       newArtists: dry.newArtists,
       newVenues: dry.newVenues,
     });
+  }
+
+  // Act counts for every candidate edition in one read, only in the owner's check. If it fails the counts stay blank.
+  const candidates = results.flatMap((g) => g.rows.flatMap((r) => r.candidates ?? []));
+  if (!options.skipVenueCheck && candidates.length > 0) {
+    try {
+      const ids = [...new Set(candidates.map((c) => c.id))];
+      const counts = new Map<string, number>(ids.map((id) => [id, 0] as const));
+      for (const ref of await store.listEditionArtistRefs({ editionIds: ids })) {
+        counts.set(ref.editionId, (counts.get(ref.editionId) ?? 0) + 1);
+      }
+      for (const c of candidates) c.acts = counts.get(c.id) ?? null;
+    } catch {
+      // Counts stay blank.
+    }
   }
 
   totalCounts.invalid_row += parsed.errors.length;

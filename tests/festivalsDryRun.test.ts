@@ -215,3 +215,27 @@ test('a dry run writes nothing', async () => {
   assert.equal(JSON.stringify([...brands.brands.values()]), brandsBefore);
   assert.equal(brands.history.size, 0);
 });
+
+test('a file of many festivals reads venues, editions and act counts once, not once per festival', async () => {
+  const data = baseData();
+  const calls: Record<string, number> = {};
+  const base = fakeStore(data);
+  const counted = new Proxy(base, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop);
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) => {
+        calls[String(prop)] = (calls[String(prop)] ?? 0) + 1;
+        return (v as (...a: unknown[]) => unknown)(...args);
+      };
+    },
+  }) as LineupStore;
+  const lines = Array.from({ length: 20 }, (_, i) => `Fest ${i},,Artist One,2027-04-10,,Old Park,Los Angeles,CA,US,,`);
+  const result = await dryRunFestivals(counted, createMemoryBrandStore(), csv(...lines, 'Alpha Fest,,Artist One,2027-04-10,,Old Park,Los Angeles,CA,US,,'));
+  assert.equal(result.groups.length, 21);
+  assert.ok((calls.findVenuesByAliases ?? 0) <= 1, `findVenuesByAliases ${calls.findVenuesByAliases}`);
+  assert.ok((calls.getEditions ?? 0) <= 1, `getEditions ${calls.getEditions}`);
+  assert.ok((calls.listEditionArtistRefs ?? 0) <= 1, `listEditionArtistRefs ${calls.listEditionArtistRefs}`);
+  const total = Object.values(calls).reduce((a, b) => a + b, 0);
+  assert.ok(total < 20, `store calls ${total}: ${JSON.stringify(calls)}`);
+});
