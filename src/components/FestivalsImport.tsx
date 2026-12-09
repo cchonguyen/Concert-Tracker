@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
+import { FilePickButton } from './ui/FilePickButton';
 import { Notice } from './ui/Notice';
 import { Pill } from './ui/Pill';
 import { editionUrl } from '../services/manageNav';
@@ -280,10 +281,7 @@ export const FestivalsImport: React.FC<{ onClose: () => void; onDone: () => void
           <Button variant="ghost" onClick={downloadTemplate}>Download CSV template</Button>
         </div>
 
-        <label className="block text-sm">
-          <span className="text-text-muted">Festivals CSV file</span>
-          <input type="file" accept=".csv,text/csv" className="mt-1 block w-full text-sm" onChange={(e) => void pickFile(e.target.files?.[0])} />
-        </label>
+        <FilePickButton label="Festivals CSV file" accept=".csv,text/csv" fileName={csv ? filename : null} onPick={(f) => void pickFile(f)} />
         <Button variant="primary" disabled={!csv || busy} onClick={() => void check()}>
           {busy && !progress ? 'Checking…' : 'Check the file'}
         </Button>

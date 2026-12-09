@@ -64,6 +64,12 @@ export function hasUnambiguousB2bMark(name: string): boolean {
   return UNAMBIGUOUS_B2B.test(name);
 }
 
+// One billed set split on its unambiguous B2B marks ("A b2b B", "A b3b B b3b C", "A back to back B", "A vs B").
+// " x " is left alone: without knowing the solo acts it is also how group names are written.
+export function splitB2bSet(text: string): string[] {
+  return text.split(UNAMBIGUOUS_B2B).map((p) => p.trim()).filter((p) => p !== '');
+}
+
 export interface ReadActOptions {
   // True when a part is known to play on its own (a solo act in the same lineup or a catalog artist).
   // " x " splits a name only when every part passes. Without it, " x " never splits.

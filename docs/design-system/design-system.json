@@ -413,6 +413,18 @@
       "a11y": "Defaults to type=\"button\"; outline-accent focus outline."
     },
     {
+      "name": "FilePickButton",
+      "purpose": "A file picker that looks like a secondary Button (\"Choose file\", then \"Choose another file\") with the picked file's name beside it. Use it instead of a bare <input type=file>. Uses Button's secondary classes on the input's label.",
+      "props": {
+        "label": "what the file is, shown above",
+        "accept": "input accept list",
+        "fileName": "picked file's name or null",
+        "onPick": "(file) => void"
+      },
+      "states": ["no file", "file picked", "focus-visible"],
+      "a11y": "The native input stays in the page (sr-only) and the button is its <label>, so click and keyboard both open it."
+    },
+    {
       "name": "IconButton",
       "purpose": "Icon-only button.",
       "props": {
