@@ -51,7 +51,7 @@ Old Manage URLs (`scope`, `kind`, `section`, `status`, `q`, `id`) keep working: 
 - Requests made without the new parameters behave as today, so nothing else breaks.
 - Each page costs the same store reads as today's full list or fewer: catalog artists stay at 6 reads; series and editions at 1 to 2 reads. Every route stays under the 45-call budget, checked by a test that counts store calls.
 - Personal lists (the owner's own records) are already loaded in one request for the record editor; they are paged and sorted in the browser with the same kit.
-- **Needs you** counts come from one summary request that reads only counts.
+- **Needs you** counts come from the four existing owner lists (inbox, lookups, same-artist checks, Data health), fetched in parallel once when Manage opens; each request alone stays within the limits.
 
 ## Shared collaborations
 

@@ -238,6 +238,7 @@ test('old Manage URLs open the matching tab and chip', () => {
   assert.deepEqual(at('?view=manage'), { tab: 'artists', chip: 'mine' });
   assert.deepEqual(at('?view=manage&scope=archive'), { tab: 'festivals', chip: 'editions' });
   assert.deepEqual(at('?view=manage&kind=health'), { tab: 'needs', chip: 'health' });
+  assert.deepEqual(at('?view=manage&kind=review'), { tab: 'needs', chip: 'review' });
   assert.deepEqual(at('?view=manage&scope=archive&section=changes'), { tab: 'activity', chip: 'changes' });
 });
 
@@ -245,4 +246,11 @@ test('chipsFor hides owner-only chips from members', () => {
   assert.deepEqual(chipsFor('artists', false).map((c) => c.id), ['mine']);
   assert.deepEqual(chipsFor('artists', true).map((c) => c.id), ['all', 'mine']);
   assert.deepEqual(chipsFor('genres', false), []);
+});
+
+test('Needs you starts with To review for the owner and Data health for a member', () => {
+  assert.deepEqual(chipsFor('needs', true).map((c) => c.id), ['review', 'health', 'lookups']);
+  assert.equal(chipsFor('needs', true)[0].id, 'review');
+  assert.deepEqual(chipsFor('needs', false).map((c) => c.id), ['health']);
+  assert.equal(chipsFor('needs', false)[0].id, 'health');
 });

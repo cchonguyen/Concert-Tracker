@@ -197,6 +197,7 @@ export const MANAGE_TABS: ManageTab[] = [
     { id: 'people', label: 'People', route: { scope: 'mine', kind: 'person' } },
     { id: 'labels', label: 'Labels', route: { scope: 'mine', kind: 'label' } } ] },
   { id: 'needs', label: 'Needs you', chips: [
+    { id: 'review', label: 'To review', route: { scope: 'mine', kind: 'review' }, ownerOnly: true },
     { id: 'health', label: 'Data health', route: { scope: 'mine', kind: 'health' } },
     { id: 'lookups', label: 'Lookups', route: { scope: 'archive', section: 'lookups' }, ownerOnly: true } ] },
   { id: 'activity', label: 'Activity', chips: [
