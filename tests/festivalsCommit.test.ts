@@ -192,3 +192,50 @@ test('more than 10 rows, no rows and an unknown or undone batch are refused', as
   await log.markBatchUndone(b.id, '2026-12-09T09:00:00Z');
   await assert.rejects(() => run(NEW_FEST, [2], { batchId: b.id }), /undone/);
 });
+
+// Charlie's save failed with brands_organization_id_fkey: the import made the organizer in the owner's own records,
+// while a brand must point at the shared one. Organizers are read and made in the shared store and mirrored back.
+async function splitSetup() {
+  const own = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'festivals-own-')));
+  const shared = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'festivals-shared-')));
+  const brands = brandStoreOver();
+  const log = createMemoryFestivalImportStore({ newId: () => '00000000-0000-4000-8000-000000000001' });
+  const run = (text: string) =>
+    commitFestivalsChunk({
+      store: own as unknown as LineupStore,
+      organizations: shared as unknown as LineupStore,
+      brands,
+      log,
+      actor: 'owner:test',
+      batchId: null,
+      filename: 'la.csv',
+      csv: text,
+      lines: [2],
+      decisions: {},
+      now: '2026-12-09T08:00:00.000Z',
+      newId: () => 'brand-1',
+    });
+  return { own, shared, brands, run };
+}
+
+test('a new organizer is made in the shared records and mirrored into the owner\'s', async () => {
+  const { own, shared, brands, run } = await splitSetup();
+  const out = await run(NEW_FEST);
+  assert.equal(out.counts.organizationsCreated, 1);
+  const sharedOrg = (await shared.listEntities()).find((e) => e.kind === 'organization');
+  const ownOrg = (await own.listEntities()).find((e) => e.kind === 'organization');
+  assert.equal(sharedOrg?.name, 'Nova Events');
+  assert.equal(ownOrg?.id, sharedOrg?.id);
+  assert.equal((await brands.listBrands())[0].organizationId, sharedOrg?.id);
+});
+
+test('an organizer only in the owner\'s records is copied to the shared ones with the same id', async () => {
+  const { own, shared, brands, run } = await splitSetup();
+  const at = '2026-12-09T07:00:00.000Z';
+  await own.addEntities([{ id: '11111111-1111-4111-8111-111111111111', kind: 'organization', name: 'Nova Events', nameNormalized: 'nova events', attrs: {}, createdAt: at, updatedAt: at }]);
+  await run(NEW_FEST);
+  const sharedOrg = (await shared.listEntities()).find((e) => e.kind === 'organization');
+  assert.equal(sharedOrg?.id, '11111111-1111-4111-8111-111111111111');
+  assert.equal((await own.listEntities()).filter((e) => e.kind === 'organization').length, 1);
+  assert.equal((await brands.listBrands())[0].organizationId, sharedOrg?.id);
+});

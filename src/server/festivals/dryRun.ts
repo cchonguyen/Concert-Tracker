@@ -85,6 +85,9 @@ export type FestivalDryRunOptions = {
   onlyLines?: Set<number>;
   // A catalog already read by the caller, so the commit reads it once.
   tourCatalog?: TourCatalog;
+  // Where organizers live. Brands point at the shared records, so the app passes the shared store here while `store`
+  // is the request's own (a member store keeps its own organizations). Defaults to `store`.
+  organizations?: LineupStore;
 };
 
 const emptyCounts = (): Record<DryRunOutcome, number> => ({
@@ -103,10 +106,11 @@ const blank = (v: string | null | undefined): boolean => v === null || v === und
 async function readFestivalCatalog(
   store: LineupStore,
   brands: BrandStore,
+  organizations: LineupStore = store,
 ): Promise<{ catalog: FestivalCatalog; seriesNames: Map<string, string> }> {
   const [entities, entityAliases, brandRows, links, series] = await Promise.all([
-    store.listEntities(),
-    store.listEntityAliases(),
+    organizations.listEntities(),
+    organizations.listEntityAliases(),
     brands.listBrands(),
     brands.listSeriesLinks(),
     store.listSeries({ limit: 5000 }),
@@ -168,7 +172,7 @@ export async function dryRunFestivals(
 ): Promise<FestivalDryRunResult> {
   const parsed = parseTourCsv(csvText, undefined, 'festival');
   const groups = groupFestivalRows(parsed.rows);
-  const { catalog, seriesNames } = await readFestivalCatalog(store, brands);
+  const { catalog, seriesNames } = await readFestivalCatalog(store, brands, options.organizations);
   const plan = planFestivalMatches(groups, catalog);
   const baseCatalog = options.tourCatalog ?? (await tourCatalogFor(store));
   // One read of venues and editions for the whole file, shared by every group: a read per group ran a file of many

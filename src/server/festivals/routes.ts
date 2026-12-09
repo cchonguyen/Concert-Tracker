@@ -76,6 +76,8 @@ export function readFestivalDecisions(raw: unknown): FestivalDecisions {
 
 export type FestivalsRouterOptions = {
   store: LineupStore;
+  // The shared store, where organizers live (brands point there). Defaults to `store`.
+  organizations?: LineupStore;
   // Tests pass memory stores. Without them the Supabase client is used; with no client the routes answer 503.
   brands?: BrandStore;
   log?: FestivalImportStore;
@@ -117,7 +119,7 @@ export function festivalsImportRouter(opts: FestivalsRouterOptions): Router {
   router.post('/manage/festivals-import/dry-run', (req, res) =>
     run(res, async ({ brands }) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
-      return dryRunFestivals(opts.store, brands, readCsv(body));
+      return dryRunFestivals(opts.store, brands, readCsv(body), { organizations: opts.organizations });
     }),
   );
 
@@ -131,6 +133,7 @@ export function festivalsImportRouter(opts: FestivalsRouterOptions): Router {
       if (body.batchId && !batchId) throw new RouteError('That import id is not valid.');
       return commitFestivalsChunk({
         store: opts.store,
+        organizations: opts.organizations,
         brands,
         log,
         actor: actor(),
