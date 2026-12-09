@@ -30,7 +30,8 @@ export interface BrandStore {
   listSeriesEditions(): Promise<EditionBrief[]>;
   saveBrand(row: BrandRow): Promise<void>;
   removeBrand(id: string): Promise<void>;
-  moveSeries(slugs: readonly string[], brandId: string): Promise<void>;
+  // brandId null takes the series out of any brand (festivals import undo).
+  moveSeries(slugs: readonly string[], brandId: string | null): Promise<void>;
   writeHistory(row: BrandHistoryRow): Promise<void>;
   getHistory(id: string): Promise<BrandHistoryRow | null>;
   markUndone(id: string, at: string): Promise<void>;

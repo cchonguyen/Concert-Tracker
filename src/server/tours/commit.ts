@@ -69,7 +69,8 @@ export type CommitSummary = {
   skipped: CommitSkip[];
   counts: { links: number; artists: number; changes: number; editionsCreated: number; editionsEnriched: number };
   // Every edition this round wrote, with its edition_changes id (null when the write recorded no change).
-  editionWrites: Array<{ editionId: string; changeId: string | null; created: boolean }>;
+  // addedActs: artist keys this write added to an existing edition (the festivals import's undo removes them).
+  editionWrites: Array<{ editionId: string; changeId: string | null; created: boolean; addedActs: string[] }>;
   // Artists this round added to the catalog (no earlier key or alias matched them).
   createdArtists: Array<{ key: string; name: string }>;
 };
@@ -319,7 +320,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         const w = await writeEdition(store, { edition: next, actor, reason });
         if (w.changed) {
           editionsEnriched++;
-          editionWrites.push({ editionId: targetId, changeId: w.change?.id ?? null, created: false });
+          editionWrites.push({ editionId: targetId, changeId: w.change?.id ?? null, created: false, addedActs: added.map((a) => a.artistKey) });
         }
         madeByLine.set(d.line, targetId);
         committedLines.push(d.line);
@@ -385,7 +386,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         });
         if (w.changed) {
           editionsEnriched++;
-          editionWrites.push({ editionId: editionId, changeId: w.change?.id ?? null, created: false });
+          editionWrites.push({ editionId, changeId: w.change?.id ?? null, created: false, addedActs: added.map((a) => a.artistKey) });
         }
         const link = { ...base, edition_id: editionId };
         links.push(link);
@@ -440,7 +441,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
         };
         const w = await writeEdition(store, { edition, actor, reason, before: null });
         editionsCreated++;
-        editionWrites.push({ editionId: id, changeId: w.change?.id ?? null, created: true });
+        editionWrites.push({ editionId: id, changeId: w.change?.id ?? null, created: true, addedActs: [] });
         if (festival) {
           madeByLine.set(d.line, id);
           committedLines.push(d.line);

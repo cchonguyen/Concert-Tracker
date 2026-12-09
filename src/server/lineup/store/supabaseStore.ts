@@ -3076,6 +3076,37 @@ export class SupabaseLineupStore implements LineupStore {
     return (rows ?? []).length > 0;
   }
 
+  // Festivals import undo: one row is enough to keep the edition or series.
+  private async anyRow(table: string, column: string, value: string, label: string): Promise<boolean> {
+    const rows = this.check(await this.db.from(table).select(column).eq(column, value).limit(1), label) as any[] | null;
+    return (rows ?? []).length > 0;
+  }
+
+  async editionInUse(id: string): Promise<boolean> {
+    return (
+      (await this.anyRow('logged_events', 'edition_id', id, 'editionInUse events')) ||
+      (await this.anyRow('tour_edition_links', 'edition_id', id, 'editionInUse tour links'))
+    );
+  }
+
+  // Acts and inferences go with it (on delete cascade). A table that refuses the delete leaves it in place.
+  async deleteEdition(id: string): Promise<void> {
+    this.check(await this.db.from('event_editions').delete().eq('id', id), 'deleteEdition');
+  }
+
+  async seriesInUse(slug: string): Promise<boolean> {
+    return (
+      (await this.anyRow('event_editions', 'series_slug', slug, 'seriesInUse editions')) ||
+      (await this.anyRow('logged_events', 'series_slug', slug, 'seriesInUse events')) ||
+      (await this.anyRow('tour_edition_links', 'series_slug', slug, 'seriesInUse tour links')) ||
+      (await this.anyRow('series_artists', 'series_slug', slug, 'seriesInUse credits'))
+    );
+  }
+
+  async deleteSeries(slug: string): Promise<void> {
+    this.check(await this.db.from('event_series').delete().eq('slug', slug), 'deleteSeries');
+  }
+
   // One atomic call (0042_merge_editions.sql). Param names are the SQL's own: keep_id, drop_id, p_actor, p_reason.
   async mergeEditions(keepId: string, dropId: string, actor: string, reason?: string): Promise<MergeSummary> {
     const { data, error } = await this.db.rpc('merge_editions', { keep_id: keepId, drop_id: dropId, p_actor: actor, p_reason: reason ?? null });

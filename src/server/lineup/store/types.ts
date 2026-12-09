@@ -650,6 +650,13 @@ export interface LineupStore {
   resolveReviewItem(id: string, resolvedBy: string, status: string): Promise<boolean>;
   // Folds dropId into keepId (the 0042 merge_editions function in Supabase). Returns the counts moved.
   mergeEditions(keepId: string, dropId: string, actor: string, reason?: string): Promise<MergeSummary>;
+  // Festivals import undo. In use = a logged event (any member's) or a tour link points at the edition.
+  editionInUse(id: string): Promise<boolean>;
+  // Removes one edition the import created; its acts go with it. Callers check editionInUse first.
+  deleteEdition(id: string): Promise<void>;
+  // In use = an edition, a logged event, a tour link or a series credit points at the series.
+  seriesInUse(slug: string): Promise<boolean>;
+  deleteSeries(slug: string): Promise<void>;
 }
 
 export type MergeSummary = Record<string, unknown>;
