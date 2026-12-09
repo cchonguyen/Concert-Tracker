@@ -907,7 +907,10 @@
     }
   ],
   "appSpecific": [
-    "DemoPrompt (sample-mode explainer) is LiveArchive-only and not part of the export."
+    "DemoPrompt (sample-mode explainer) is LiveArchive-only and not part of the export.",
+    "ManageToolbar (src/components/manage/) is the one search, sort, action and More row for Manage lists.",
+    "ManageList (src/components/manage/) is the paged, letter-grouped list for Manage lists.",
+    "ManagePanel (src/components/manage/) is the record panel: a sticky side column on wide screens and a Sheet on phones."
   ],
   "typography": {
     "roles": {
