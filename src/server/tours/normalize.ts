@@ -1,5 +1,7 @@
 // Tour CSV normalizers (docs/specs/tour-ingestion-v1.md). Pure functions, no I/O, no model calls.
 // Nothing here guesses: an unknown value is returned as typed and flagged by the caller.
+import { splitB2bSet } from '../lineup/actName';
+
 
 export const STOP_TYPES = ['headline_stop', 'festival_slot', 'residency', 'support_slot'] as const;
 export type StopType = (typeof STOP_TYPES)[number];
@@ -99,28 +101,21 @@ export function stripSetModifiers(raw: string): ActName {
   return { name, modifiers };
 }
 
-// A headliner or lineup cell: "|" separates sets, "b2b" joins acts inside one set (D5).
+// A headliner or lineup cell: "|" separates sets, a B2B mark ("b2b", "b3b", "back to back", "vs") joins acts
+// inside one set (D5), read by the same code as every other lineup (lineup/actName.ts).
 // Returns one entry per set; each set is the list of acts in it.
 export function splitSets(cell: string): string[][] {
   return cell
     .split('|')
     .map((set) => set.trim())
     .filter((set) => set !== '')
-    .map((set) =>
-      set
-        .split(/\s+b2b\s+/i)
-        .map((act) => act.trim())
-        .filter((act) => act !== ''),
-    )
+    .map((set) => splitB2bSet(set))
     .filter((acts) => acts.length > 0);
 }
 
-// Lineup cell for "other acts": pipe-separated, a B2B stays one entry. Never guessed.
-export function splitLineup(cell: string): string[] {
-  return cell
-    .split('|')
-    .map((act) => act.trim())
-    .filter((act) => act !== '');
+// Lineup cell for "other acts": pipe-separated sets, each split into its B2B acts like the headliner cell.
+export function splitLineup(cell: string): string[][] {
+  return splitSets(cell);
 }
 
 export type StatusResult = { value: TourStatus | null };

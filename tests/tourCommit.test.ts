@@ -377,3 +377,21 @@ test('a festival upload in rounds: the second weekend joins the edition the firs
   assert.equal(y2025.length, 1);
   assert.deepEqual((await store.getEdition(y2025[0].id))?.weekends?.map((w) => w.weekend), [1, 2]);
 });
+
+test('a b2b in the lineup becomes two acts that name each other as b2b partners', async () => {
+  const store = await freshStore();
+  const csv = [
+    'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+    'Some Tour,,Max Styler,2026-10-03,Shrine Expo Hall,Los Angeles,CA,US,headline_stop,William Black b2b Blanke|Dab The Sky,,poster,',
+  ].join('\n');
+  await runImport(store, csv, { tourName: 'Some Tour', seriesSlug: 'some-tour' });
+  const [h] = await store.listEditionHeaders({ limit: 10 });
+  const full = await store.getEdition(h.id);
+  assert.ok(full);
+  const byName = new Map(full.performances.map((p) => [p.name, p]));
+  assert.deepEqual([...byName.keys()].sort(), ['Blanke', 'Dab The Sky', 'Max Styler', 'William Black']);
+  assert.deepEqual(byName.get('William Black')?.b2b, [byName.get('Blanke')?.artistKey]);
+  assert.deepEqual(byName.get('Blanke')?.b2b, [byName.get('William Black')?.artistKey]);
+  assert.equal(byName.get('Dab The Sky')?.b2b, undefined);
+  assert.equal(byName.get('Max Styler')?.b2b, undefined);
+});

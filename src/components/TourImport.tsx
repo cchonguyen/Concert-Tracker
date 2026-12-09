@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Dialog } from './ui/Dialog';
 import { Button } from './ui/Button';
+import { FilePickButton } from './ui/FilePickButton';
 import { Notice } from './ui/Notice';
 import { normalizeName } from '../server/lineup/normalizeName';
 import { tourImportApi, type TourImportBody } from '../services/lineupApi';
@@ -245,10 +246,7 @@ export const TourImport: React.FC<{
           </Button>
         </div>
 
-        <label className="block text-sm">
-          <span className="text-text-muted">{festival ? 'Festival CSV file' : 'Tour CSV file'}</span>
-          <input type="file" accept=".csv,text/csv" className="mt-1 block w-full text-sm" onChange={(e) => pickFile(e.target.files?.[0])} />
-        </label>
+        <FilePickButton label={festival ? 'Festival CSV file' : 'Tour CSV file'} accept=".csv,text/csv" fileName={csv ? filename : null} onPick={(f) => void pickFile(f)} />
 
         <Button variant="primary" disabled={!csv || busy || !name.trim()} onClick={check}>
           {busy && !progress ? 'Checking…' : 'Check the file'}
