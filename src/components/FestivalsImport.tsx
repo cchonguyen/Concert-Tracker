@@ -7,6 +7,8 @@ import { Pill } from './ui/Pill';
 import { editionUrl } from '../services/manageNav';
 import { FESTIVALS_DEFAULT_REGION, festivalsCsvTemplate, festivalsDefaultYears, festivalsPrompt } from '../services/festivalsPrompt';
 import {
+  COMMIT_RETRY_WAITS_MS,
+  COMMIT_ROW_PAUSE_MS,
   commitFestivalsImport,
   dryRunFestivalsImport,
   listFestivalsImportBatches,
@@ -181,14 +183,23 @@ export const FestivalsImport: React.FC<{ onClose: () => void; onDone: () => void
         }
         chunk.sort((x, y) => x - y);
         if (chunk.length > 10) queue.unshift(...chunk.splice(10));
-        setProgress(`Saving rows: ${lines.length - queue.length - chunk.length} of ${lines.length} done`);
-        const res = await commitFestivalsImport({
-          csv,
-          filename,
-          batchId,
-          lines: chunk,
-          decisions: { ticks: [...ticks], picks, moves },
-        });
+        const done = lines.length - queue.length - chunk.length;
+        setProgress(`Saving rows: ${done} of ${lines.length} done`);
+        // A short pause between rows lets the server's processing allowance refill (free hosting plan).
+        if (batchId) await new Promise((r) => setTimeout(r, COMMIT_ROW_PAUSE_MS));
+        const res = await commitFestivalsImport(
+          {
+            csv,
+            filename,
+            batchId,
+            lines: chunk,
+            decisions: { ticks: [...ticks], picks, moves },
+          },
+          COMMIT_RETRY_WAITS_MS,
+          undefined,
+          (attempt, ms) =>
+            setProgress(`Saving rows: ${done} of ${lines.length} done. The server is busy, trying again in ${Math.round(ms / 1000)} seconds (try ${attempt} of ${COMMIT_RETRY_WAITS_MS.length}).`),
+        );
         batchId = res.batchId;
         total.batchId = res.batchId;
         total.editions += res.counts.editionsCreated;
