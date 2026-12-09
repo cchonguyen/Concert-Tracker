@@ -14,6 +14,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
 | [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Built (slices 54.1 to 54.17, 54.1276 to 54.1288; migration 0065). Named gap slices 54.12 to 54.14 unbuilt. |
 | [specs/festival-import-v1.md](specs/festival-import-v1.md) | Built (slices 56.1 to 56.3): festival series upload through the tour import. |
+| [specs/manage-consolidation.md](specs/manage-consolidation.md) | Approved by Charlie 2026-12-09: one Manage tab row, one toolbar, paged sortable lists, Needs you and Activity tabs, real links, shared group projects (migration 0079). Slices 67.1 to 67.11. |
 | [specs/festivals-import.md](specs/festivals-import.md) | Approved by Charlie 2026-12-09: one AI-filled CSV of many festivals (brand, organizer, editions, weekends) into the shared archive, with whole-import undo. Built 2026-12-09 (slices 65.1 to 65.10); migration 0078 applied 2026-12-09. |
 | [specs/import-request-budget.md](specs/import-request-budget.md) | Approved by Charlie 2026-12-09 (import audit): each festivals and tour save request fits the Workers Free limits (50 calls, about 10 ms CPU); production-sized budget test, targeted reads on save. Planned (slices 66.1 to 66.4). |
 | [specs/system-audit-optimizations.md](specs/system-audit-optimizations.md) | Built (slices 57.1 to 57.3): Cloudflare, Supabase, cron, and API/UI optimizations. |
