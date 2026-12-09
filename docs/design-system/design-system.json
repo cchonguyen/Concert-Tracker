@@ -522,7 +522,8 @@
         "value": "T",
         "onChange": "(T) => void",
         "variant": "folder (default) | underline",
-        "panel": "page | surface-1 | surface-2"
+        "panel": "page | surface-1 | surface-2",
+        "wrap": "boolean (default false): row wraps onto more lines instead of scrolling sideways"
       },
       "states": [
         "open (bold, raised folder or underline, aria-current=page)",

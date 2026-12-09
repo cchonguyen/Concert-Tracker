@@ -25,6 +25,8 @@ interface Props<T extends string> {
   end?: ReactNode; // Anything that sits at the far end of the row (a button, a count).
   // false when the row sits on a line its container already draws (the app header).
   line?: boolean;
+  // wrap: the row flows onto a second line instead of scrolling sideways (phones, Manage).
+  wrap?: boolean;
 }
 
 const PANEL_BG = { page: 'bg-page', 'surface-1': 'bg-surface-1', 'surface-2': 'bg-surface-2' } as const;
@@ -35,7 +37,7 @@ const PANEL_BORDER = { page: 'border-b-page', 'surface-1': 'border-b-surface-1',
 // bold, raised and marked with aria-current, so the state is never shown by colour alone.
 // The open tab's folder (or the underline) slides to the new tab with a little overshoot and settles with a
 // subtle squish, and the new tab's icon hops; with reduced motion it all moves at once.
-export function Tabs<T extends string>({ label, items, value, onChange, variant = 'folder', panel = 'surface-1', className = '', end, line = true }: Props<T>) {
+export function Tabs<T extends string>({ label, items, value, onChange, variant = 'folder', panel = 'surface-1', className = '', end, line = true, wrap = false }: Props<T>) {
   const id = useId();
   const still = useReducedMotion();
   const slide = still ? { duration: 0 } : { type: 'spring' as const, stiffness: 141, damping: 13.75, mass: 0.7 };
@@ -67,7 +69,7 @@ export function Tabs<T extends string>({ label, items, value, onChange, variant 
   return (
     <nav
       aria-label={label}
-      className={`flex items-end gap-0.5 overflow-x-auto overflow-y-hidden [scrollbar-width:none] ${line ? (folder ? 'border-b border-line-strong' : 'border-b border-line') : ''} ${folder ? 'px-1.5' : ''} ${className}`}
+      className={`flex items-end gap-0.5 ${wrap ? 'flex-wrap' : 'overflow-x-auto overflow-y-hidden'} [scrollbar-width:none]${line ? (folder ? 'border-b border-line-strong' : 'border-b border-line') : ''} ${folder ? 'px-1.5' : ''} ${className}`}
     >
       {items.map((t) => {
         const on = t.value === value;
