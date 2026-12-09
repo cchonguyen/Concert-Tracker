@@ -27,6 +27,7 @@ main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
 h1,h2{font-family:'Newsreader',Georgia,serif;font-weight:400;letter-spacing:-0.015em}
 h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:32px 0 12px}h3{font-size:16px;font-weight:800;margin:20px 0 8px;color:var(--ink)}
 .sub{color:var(--quiet);margin:0 0 20px}
+.collage{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 20px}.collage figure{margin:0;position:relative;aspect-ratio:1;overflow:hidden;background:var(--card);border:1px solid var(--line-strong)}.collage img{width:100%;height:100%;object-fit:cover;object-position:50% 22%;display:block}.collage .l{display:flex;align-items:center;justify-content:center;height:100%;font:700 34px 'Newsreader',Georgia,serif;color:var(--quiet)}.collage figcaption{position:absolute;left:0;right:0;bottom:0;padding:16px 8px 6px;font-size:12px;font-weight:600;color:#fff;background:linear-gradient(transparent,rgb(0 0 0 / .72))}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
 .tile{background:var(--card);border:1px solid var(--line-strong);border-radius:12px;padding:10px 12px}
 .tile b{display:block;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}.tile span{color:var(--quiet);font-size:13px}
@@ -41,8 +42,25 @@ nav{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0 0}nav a{color:var(--ac
 footer{margin-top:40px;color:var(--quiet);font-size:13px}
 `;
 
-const doc = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+const doc = (title: string, body: string, head = '') =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)}</title>${head}<style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+
+/** Link-preview tags, only when the owner turned on the preview image and one is stored (docs/specs/artist-photo-showcase.md §6). */
+export interface SharePageMeta {
+  cardUrl?: string;
+}
+
+const previewTags = (title: string, cardUrl: string) =>
+  [
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:title" content="${escapeHtml(title)}">`,
+    `<meta property="og:image" content="${escapeHtml(cardUrl)}">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+    `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+    `<meta name="twitter:image" content="${escapeHtml(cardUrl)}">`,
+  ].join('');
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -53,7 +71,7 @@ function eventHtml(e: ShareEvent): string {
   }${e.acts.length ? `<div class="a">${e.acts.map(escapeHtml).join(', ')}</div>` : ''}</li>`;
 }
 
-export function renderSharePage(v: ShareView): string {
+export function renderSharePage(v: ShareView, meta: SharePageMeta = {}): string {
   const t = v.totals;
   const name = escapeHtml(v.displayName);
   const span = t.firstYear && t.lastYear ? (t.firstYear === t.lastYear ? `${t.firstYear}` : `${t.firstYear} to ${t.lastYear}`) : '';
@@ -69,10 +87,22 @@ export function renderSharePage(v: ShareView): string {
       tile(t.countries, 'countries'),
     ].join('')}</div>`,
   ];
-  if (v.mostSeen.length)
+  if (v.mostSeen.length) {
+    // The collage shows only when at least one of the six has a photo; the rest get their initial.
+    const six = v.mostSeen.slice(0, 6);
+    if (six.some((r) => r.photo))
+      parts.push(
+        `<div class="collage">${six
+          .map(
+            (r) =>
+              `<figure>${r.photo ? `<img src="${escapeHtml(r.photo)}" alt="" loading="lazy">` : `<div class="l">${escapeHtml(r.name.trim().charAt(0).toUpperCase())}</div>`}<figcaption>${escapeHtml(r.name)}</figcaption></figure>`,
+          )
+          .join('')}</div>`,
+      );
     parts.push(
       `<h2>Most seen</h2><ol class="rank">${v.mostSeen.map((r) => `<li><span>${escapeHtml(r.name)}</span><span class="n">${plural(r.count, 'time')}</span></li>`).join('')}</ol>`,
     );
+  }
   if (v.series.length)
     parts.push(
       `<h2>Back again</h2><ul class="series">${v.series.map((s) => `<li><span>${escapeHtml(s.name)}</span><span class="n">${s.years.join(', ')}</span></li>`).join('')}</ul>`,
@@ -89,7 +119,8 @@ export function renderSharePage(v: ShareView): string {
     );
   if (!t.events) parts.push('<p class="sub">No events to show yet.</p>');
   parts.push('<footer>Shared from Concert Tracker. This page is read-only.</footer>');
-  return doc(`${v.displayName}'s concerts`, parts.join(''));
+  const title = `${v.displayName}'s concerts`;
+  return doc(title, parts.join(''), meta.cardUrl ? previewTags(title, meta.cardUrl) : '');
 }
 
 // The same page for a wrong, unknown or turned-off link.

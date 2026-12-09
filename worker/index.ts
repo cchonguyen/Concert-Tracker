@@ -395,6 +395,7 @@ export default {
         return db ? supabaseEmailPreferences(db) : null;
       },
       unsubscribeSecret: unsubscribeSecretFromEnv(settings),
+      shareCards: () => (env.PORTRAITS_BUCKET ? createR2PortraitStorage(env.PORTRAITS_BUCKET) : null),
     });
     if (answered) return answered;
     const path = new URL(request.url).pathname;

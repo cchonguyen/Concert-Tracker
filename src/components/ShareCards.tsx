@@ -20,6 +20,8 @@ import { eventYear, whenLabel } from '../services/format';
 import { stubPiecesShared } from '../services/ticket';
 import { parseStubStyle, type StubStyle } from '../services/theme';
 import { TicketStylePicker } from './ThemePicker';
+import { artistSummaries, sortArtists } from '../services/artists';
+import { resolveArtistPortraits, useMemberPortraits, type MemberPortraitsResponse } from '../services/portraits';
 import { Segmented } from './ui/Segmented';
 
 // Event cards: pick a show you went to, choose what shows, and save the card
@@ -389,6 +391,194 @@ function drawYearGenreCard(canvas: HTMLCanvasElement, c: YearGenreCardContent, p
   });
 }
 
+// The "Most seen" card (docs/specs/artist-photo-showcase.md §6): totals and the top three names on the left,
+// the six most-seen acts' large photos in a 3×2 grid on the right (a letter tile when there is none).
+interface MostSeenTile {
+  name: string;
+  count: number;
+  photo?: string;
+  initials: string;
+  hue: number;
+}
+interface MostSeenContent {
+  shows: number;
+  artists: number;
+  top: MostSeenTile[];
+}
+
+const mostSeenText = (c: MostSeenContent) =>
+  `Most seen: ${c.shows} shows, ${c.artists} artists. ${c.top
+    .slice(0, 3)
+    .map((t, i) => `${i + 1}. ${t.name}, ${t.count} times`)
+    .join('. ')}.`;
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous'; // /portraits/* sends CORS headers, so the canvas stays exportable.
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+// Cover-crops img into the box, weighted towards the top (faces), like object-position 50% 22%.
+function drawCover(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const sw = w / scale;
+  const sh = h / scale;
+  const sx = (img.naturalWidth - sw) * 0.5;
+  const sy = (img.naturalHeight - sh) * 0.22;
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: string, size: number, family: string, maxW: number): void {
+  let px = size;
+  ctx.font = `${weight} ${px}px ${family}`;
+  while (px > 24 && ctx.measureText(text).width > maxW) {
+    px -= 2;
+    ctx.font = `${weight} ${px}px ${family}`;
+  }
+}
+
+function drawMostSeenCard(
+  canvas: HTMLCanvasElement,
+  c: MostSeenContent,
+  imgs: Array<HTMLImageElement | null>,
+  p: Palette,
+  look: { poster: string; second: string },
+): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  canvas.width = W;
+  canvas.height = H;
+  ctx.fillStyle = p.page;
+  ctx.fillRect(0, 0, W, H);
+  // A faint accent wash on the text side, as on the banners; skipped where the browser cannot mix colours.
+  const tint = usableColour(`color-mix(in oklab, ${p.accent} 18%, ${p.page})`);
+  if (tint) {
+    const wash = ctx.createLinearGradient(0, 0, 640, 0);
+    wash.addColorStop(0, tint);
+    wash.addColorStop(1, p.page);
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  const left = 64;
+  const textW = 520;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  const shows = `${c.shows} ${c.shows === 1 ? 'SHOW' : 'SHOWS'}.`;
+  const artists = `${c.artists} ${c.artists === 1 ? 'ARTIST' : 'ARTISTS'}.`;
+  fitFont(ctx, shows, '400', 92, look.poster, textW);
+  ctx.fillStyle = p.ink;
+  ctx.fillText(shows, left, 150);
+  fitFont(ctx, artists, '400', 92, look.poster, textW);
+  ctx.fillStyle = look.second;
+  ctx.fillText(artists, left, 252);
+
+  ctx.font = `600 20px ${p.mono}`;
+  ctx.fillStyle = p.muted;
+  ctx.fillText('MOST SEEN', left, 330);
+  let y = 378;
+  c.top.slice(0, 3).forEach((t, i) => {
+    const count = `${t.count}×`;
+    ctx.font = `600 26px ${p.mono}`;
+    const countW = ctx.measureText(count).width;
+    ctx.font = `500 34px ${p.display}`;
+    ctx.fillStyle = p.ink;
+    const line = `${i + 1}. ${t.name}`;
+    ctx.fillText(fit(ctx, line, textW - countW - 16, 1)[0] ?? line, left, y);
+    ctx.font = `600 26px ${p.mono}`;
+    ctx.fillStyle = look.second;
+    ctx.textAlign = 'right';
+    ctx.fillText(count, left + textW, y);
+    ctx.textAlign = 'left';
+    y += 54;
+  });
+
+  ctx.font = `500 22px ${p.mono}`;
+  ctx.fillStyle = p.muted;
+  ctx.fillText('stubsets.com', left, H - 48);
+
+  const gx = 620;
+  const gy = 40;
+  const gap = 8;
+  const cw = (W - 40 - gx - gap * 2) / 3;
+  const ch = (H - 80 - gap) / 2;
+  c.top.slice(0, 6).forEach((t, i) => {
+    const x = gx + (i % 3) * (cw + gap);
+    const yy = gy + Math.floor(i / 3) * (ch + gap);
+    const img = imgs[i];
+    if (img) drawCover(ctx, img, x, yy, cw, ch);
+    else {
+      ctx.fillStyle = `hsl(${t.hue} 45% 32%)`;
+      ctx.fillRect(x, yy, cw, ch);
+      ctx.font = `400 72px ${look.poster}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.textAlign = 'center';
+      ctx.fillText(t.initials, x + cw / 2, yy + ch / 2 + 26);
+      ctx.textAlign = 'left';
+    }
+    const shade = ctx.createLinearGradient(0, yy + ch - 70, 0, yy + ch);
+    shade.addColorStop(0, 'rgba(0,0,0,0)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.75)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(x, yy + ch - 70, cw, 70);
+    ctx.font = `600 18px ${p.sans}`;
+    ctx.fillStyle = '#ffffff';
+    const name = fit(ctx, t.name, cw - 20, 1)[0] ?? t.name;
+    ctx.fillText(name, x + 10, yy + ch - 14);
+  });
+}
+
+function mostSeenContent(cards: LoggedEvent[], portraits?: MemberPortraitsResponse): MostSeenContent | null {
+  const ranked = sortArtists(artistSummaries(cards), 'most');
+  if (!ranked.length) return null;
+  return {
+    shows: cards.length,
+    artists: ranked.length,
+    top: ranked.slice(0, 6).map((a) => {
+      const r = resolveArtistPortraits({ key: a.key, name: a.name }, portraits, { size: 256 });
+      const it = r.mode === 'single' ? r.items[0] : undefined;
+      return { name: a.name, count: a.events.length, photo: it?.urlLg, initials: it?.initials ?? a.name.charAt(0).toUpperCase(), hue: it?.hue ?? 260 };
+    }),
+  };
+}
+
+// Waits for the fonts and photos, then draws. Returns false when nothing was drawn.
+async function paintMostSeen(canvas: HTMLCanvasElement, c: MostSeenContent, style: StubStyle, cancelled: () => boolean = () => false): Promise<boolean> {
+  const p = palette(style);
+  const rootCs = getComputedStyle(document.documentElement);
+  const look = {
+    poster: rootCs.getPropertyValue('--font-poster').trim() || "'Anton', Impact, sans-serif",
+    second: usableColour(rootCs.getPropertyValue('--la-second').trim()) ?? '#f472b6',
+  };
+  const [, imgs] = await Promise.all([
+    Promise.allSettled([document.fonts.ready, document.fonts.load(`400 92px ${look.poster}`), document.fonts.load(`500 34px ${p.display}`), document.fonts.load(`600 20px ${p.mono}`)]),
+    Promise.all(c.top.map((t) => (t.photo ? loadImage(t.photo) : Promise.resolve(null)))),
+  ]);
+  if (cancelled()) return false;
+  drawMostSeenCard(canvas, c, imgs, p, look);
+  return true;
+}
+
+const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
+  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+
+/** The Most seen card as an image for the share link preview: PNG, or JPEG when the PNG would be over 1 MB. */
+export async function mostSeenCardImage(events: LoggedEvent[], today: string, portraits?: MemberPortraitsResponse): Promise<Blob | null> {
+  const content = mostSeenContent(cardEvents(events, today), portraits);
+  if (!content) return null;
+  const canvas = document.createElement('canvas');
+  if (!(await paintMostSeen(canvas, content, parseStubStyle(document.documentElement.dataset.stub)))) return null;
+  const png = await toBlob(canvas, 'image/png');
+  if (png && png.size <= 1_000_000) return png;
+  const jpeg = await toBlob(canvas, 'image/jpeg', 0.88);
+  return jpeg && jpeg.size <= 1_000_000 ? jpeg : null;
+}
+
 type GenreData = Pick<GenresList, 'genres' | 'vocabulary' | 'map'>;
 const NO_GENRES: GenreData = { genres: [], vocabulary: { genres: [] }, map: [] };
 
@@ -412,8 +602,20 @@ export const ShareCards: React.FC<{ events: LoggedEvent[]; today: string; sample
       .filter((r): r is NonNullable<typeof r> => r !== null);
   }, [cards, byArtist, genreData.vocabulary, today]);
 
-  const [cardKind, setCardKind] = useState<'event' | 'yearGenres'>('event');
+  const [cardKind, setCardKind] = useState<'event' | 'yearGenres' | 'mostSeen'>('event');
   const [stubStyle, setStubStyle] = useState<StubStyle>(() => parseStubStyle(document.documentElement.dataset.stub));
+  const portraits = useMemberPortraits(cards.length);
+  const msContent = useMemo(() => mostSeenContent(cards, portraits), [cards, portraits]);
+  const msCanvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (cardKind !== 'mostSeen' || !msContent) return;
+    let cancelled = false;
+    const canvas = msCanvasRef.current;
+    if (canvas) void paintMostSeen(canvas, msContent, stubStyle, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [cardKind, msContent, stubStyle]);
   const [pickedYear, setPickedYear] = useState<number | null>(null);
   const [ygOpts, setYgOpts] = useState<YearGenreCardOptions>({ artists: true, percentages: true });
   const ygCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -477,6 +679,24 @@ export const ShareCards: React.FC<{ events: LoggedEvent[]; today: string; sample
     );
   }
 
+  const saveMostSeen = () => {
+    if (sample) {
+      sample();
+      return;
+    }
+    const canvas = msCanvasRef.current;
+    if (!canvas) return;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `most-seen-${today}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  };
+
   const saveYearGenre = () => {
     if (sample) {
       sample();
@@ -520,20 +740,36 @@ export const ShareCards: React.FC<{ events: LoggedEvent[]; today: string; sample
 
   return (
     <div className="space-y-4" role="region" aria-label="Event cards">
-      {yearResults.length > 0 && (
-        <Segmented
-          label="Card type"
-          compact
-          value={cardKind}
-          onChange={setCardKind}
-          options={[
-            { value: 'event', label: 'Event card' },
-            { value: 'yearGenres', label: 'Year in genres' },
-          ]}
-        />
-      )}
+      <Segmented
+        label="Card type"
+        compact
+        value={cardKind}
+        onChange={setCardKind}
+        options={[
+          { value: 'event', label: 'Event card' },
+          ...(yearResults.length > 0 ? [{ value: 'yearGenres' as const, label: 'Year in genres' }] : []),
+          { value: 'mostSeen', label: 'Most seen' },
+        ]}
+      />
 
-      {cardKind === 'yearGenres' && selectedYearData && ygContent ? (
+      {cardKind === 'mostSeen' && msContent ? (
+        <div className="space-y-4">
+          <canvas
+            ref={msCanvasRef}
+            role="img"
+            aria-label={mostSeenText(msContent)}
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+            className="rounded-card border border-line"
+          />
+          <button
+            type="button"
+            onClick={saveMostSeen}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-control border border-line-strong bg-surface-2 px-3 py-1.5 text-sm text-text hover:border-warn/60 sm:min-h-9"
+          >
+            Save as image
+          </button>
+        </div>
+      ) : cardKind === 'yearGenres' && selectedYearData && ygContent ? (
         <div className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="share-year-genres" className="block text-sm text-text-muted">

@@ -2,7 +2,9 @@ import type { LineupStore } from '../lineup/store/types';
 import { type AccessConfig, verifyAccessToken } from './access';
 import { findShareLink } from './links';
 import { NOT_ACTIVE_HTML, renderSharePage, SHARE_HEADERS, UNAVAILABLE_HTML } from './page';
-import type { ShareSettings } from './types';
+import type { ShareSettings, ShareView } from './types';
+import { normalizeName } from '../lineup/normalizeName';
+import type { PortraitStorage } from '../portraits/storage';
 import { buildShareView } from './view';
 import { isPublicPath, oldAppLink, robotsTxt, SITE_ORIGIN, sitemapXml } from '../site/publicPaths';
 import type { EmailPreferenceStore } from '../email/store';
@@ -10,11 +12,38 @@ import { handleUnsubscribeRequest, unsubscribeSecretFromEnv } from '../email/uns
 
 // The page for these settings, read with the share columns only. Used by
 // /s/<code> and by the owner's preview.
-export async function sharePageHtml(store: LineupStore, settings: ShareSettings, now: Date): Promise<string> {
+export async function sharePageHtml(store: LineupStore, settings: ShareSettings, now: Date, code?: string): Promise<string> {
   const events = await store.listShareEvents();
   const editionIds = [...new Set(events.flatMap((e) => (e.editionId ? [e.editionId] : [])))];
   const lineups = editionIds.length ? await store.editionLineupFacts(editionIds) : {};
-  return renderSharePage(buildShareView(events, settings, now, lineups));
+  const view = buildShareView(events, settings, now, lineups);
+  // The preview image's address carries the link's code, so it opens only for people who have the link.
+  const cardUrl = code && settings.previewPhotos && settings.previewImage ? `${SITE_ORIGIN}/s/${code}/card.png` : undefined;
+  return renderSharePage(await withCollagePhotos(store, view), { cardUrl });
+}
+
+// The six most-seen acts get their large shared portrait for the page's collage (docs/specs/artist-photo-showcase.md §6).
+// Only names the page already lists are looked up; a lookup failure leaves the page as it was.
+export async function withCollagePhotos(store: LineupStore, view: ShareView): Promise<ShareView> {
+  const top = view.mostSeen.slice(0, 6);
+  const keys = [...new Set(top.map((r) => normalizeName(r.name)).filter(Boolean))];
+  if (!keys.length) return view;
+  try {
+    const rows = await store.getArtistPortraits(keys);
+    const lg = new Map(
+      rows.flatMap((r) => (r.portraitStatus === 'ready' && r.portraitKeyLg && !r.portraitKeepSmall ? [[r.artistKey, `/portraits/${r.portraitKeyLg}`] as const] : [])),
+    );
+    if (!lg.size) return view;
+    return {
+      ...view,
+      mostSeen: view.mostSeen.map((r, i) => {
+        const photo = i < 6 ? lg.get(normalizeName(r.name)) : undefined;
+        return photo ? { ...r, photo } : r;
+      }),
+    };
+  } catch {
+    return view;
+  }
 }
 
 // Cloudflare Access keeps its sign-in token in this cookie as well as in the
@@ -42,6 +71,8 @@ export async function isSignedIn(request: Request, access: AccessConfig | null, 
 // trailing slash, more path, percent-encoding) is the "not active" page.
 const SHARE_PATH = /^\/s\/([A-Za-z0-9_-]{22})$/;
 const UNDER_SHARE = /^\/s(\/|$)/i;
+// The link preview image: /s/<code>/card.png, while the owner has the option on.
+const CARD_PATH = /^\/s\/([A-Za-z0-9_-]{22})\/card\.png$/;
 
 export interface DoorDeps {
   store: () => Promise<LineupStore>;
@@ -50,6 +81,8 @@ export interface DoorDeps {
   verify?: typeof verifyAccessToken;
   emailPrefs?: () => Promise<EmailPreferenceStore | null>;
   unsubscribeSecret?: string | null;
+  /** Where share-link preview cards are stored (the portrait bucket); none means no card is served. */
+  shareCards?: () => PortraitStorage | null;
 }
 
 const html = (body: string, status: number, method: string) =>
@@ -74,6 +107,8 @@ export async function frontDoor(request: Request, deps: DoorDeps): Promise<Respo
       now: deps.now,
     });
   }
+  const cardCode = request.method === 'GET' || request.method === 'HEAD' ? CARD_PATH.exec(path)?.[1] : undefined;
+  if (cardCode) return shareCardResponse(cardCode, request.method === 'HEAD', deps);
   if (UNDER_SHARE.test(path)) {
     const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
     const code = request.method === 'GET' || request.method === 'HEAD' ? SHARE_PATH.exec(path)?.[1] : undefined;
@@ -84,7 +119,7 @@ export async function frontDoor(request: Request, deps: DoorDeps): Promise<Respo
       if (!link) return html(NOT_ACTIVE_HTML, 404, method);
       // A member's link shows that member's events only (multi-user mode).
       const owner = link.userId && store.forUser ? store.forUser({ userId: link.userId, role: 'member' }) : store;
-      const page = await sharePageHtml(owner, link.settings, deps.now?.() ?? new Date());
+      const page = await sharePageHtml(owner, link.settings, deps.now?.() ?? new Date(), code);
       // Only the link's id is logged, never its code.
       console.log(`Share page served for link ${link.id}`);
       return html(page, 200, method);
@@ -98,4 +133,31 @@ export async function frontDoor(request: Request, deps: DoorDeps): Promise<Respo
     if (!ok) return new Response('Sign in required.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   return null;
+}
+
+const NO_CARD = () => new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+// The stored preview card for an active link with the option on; anything else is a plain 404.
+async function shareCardResponse(code: string, head: boolean, deps: DoorDeps): Promise<Response> {
+  try {
+    const storage = deps.shareCards?.() ?? null;
+    if (!storage) return NO_CARD();
+    const link = await findShareLink(await deps.store(), code);
+    const key = link?.settings.previewPhotos ? link.settings.previewImage : undefined;
+    if (!key) return NO_CARD();
+    const obj = await storage.get(key);
+    if (!obj) return NO_CARD();
+    return new Response(head ? null : (obj.bytes as unknown as BodyInit), {
+      status: 200,
+      headers: {
+        'Content-Type': obj.contentType,
+        'Cache-Control': 'public, max-age=600',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Robots-Tag': 'noindex',
+      },
+    });
+  } catch (err) {
+    console.error('Share card failed:', err instanceof Error ? err.message : String(err));
+    return NO_CARD();
+  }
 }
