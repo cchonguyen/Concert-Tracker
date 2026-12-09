@@ -1,10 +1,12 @@
-# Scout: docs, comments and app text audit (2026-11-23)
+# Scout: festivals CSV import, many festivals in one file (2026-12-09)
 
-Files-Touched: 120
-Contract-Change: no
+Files-Touched: 11
+Contract-Change: yes
 Cross-Module: yes
 
-- Docs: 36 specs and plans under docs/, 24 architecture sections, 11 .spec files. docs/README.md index misses docs/specs/ and lists 8 wrong statuses. One broken link.
-- Code comments: about 106 comments cite slice numbers in src/ and worker/. No TODO or FIXME markers.
-- App text: about 660 short strings found in src/components (labels, tooltips, placeholders, help lines), plus multi-line help text. Jargon seen: "canonical", "ingest", "edition", "candidate", "Lookups", "Finders", "Reader".
-- Out of scope: migrations, .env.example (tripwire), engine files (.claude, .harness).
+- Reuse: festival upload (src/server/tours/csv.ts, dryRun.ts, commit.ts, routes.ts; TourImport.tsx; services/tourPrompt.ts). Today it handles one series per request, needs a headliner per row (csv.ts:215), 10-row chunks under a subrequest budget.
+- Brands: src/server/brands/store.ts (rename, organization, merge with brand_history undo); brand creation via findOrCreateBrandId is unlogged.
+- Organizers: shared `entities` kind organization, createEntity in src/server/entities/manage.ts (logged).
+- Series: upsertSeries / POST /manage/canonical/series, unlogged, no undo.
+- Placement: CanonicalArchive.tsx series section (Import a festival at ~1258).
+- Possible migration (next free 0078) only if whole-import undo is wanted.
