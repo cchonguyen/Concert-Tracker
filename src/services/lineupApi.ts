@@ -815,12 +815,19 @@ export interface CollaborationItem {
   aliasNormalized: string;
   canonicalName: string;
   partners: string[];
+  status?: 'verified' | 'provisional';
+  proposalId?: string;
 }
 
 export const collaborationsApi = {
   list: () => request<CollaborationItem[]>('/api/collaborations'),
   save: (body: { alias: string; partners: string[]; oldAlias?: string }) =>
-    request<{ record: CollaborationItem; entry: HistoryEntry }>('/api/collaborations', post(body)),
+    request<{ record?: CollaborationItem; entry?: HistoryEntry; proposed?: boolean; duplicate?: boolean; id?: string }>(
+      '/api/collaborations',
+      post(body),
+    ),
+  approve: (id: string) =>
+    request<{ record: CollaborationItem; entry: HistoryEntry }>(`/api/collaborations/proposals/${encodeURIComponent(id)}/approve`, post()),
   remove: (alias: string) =>
     request<{ entry: HistoryEntry }>(`/api/collaborations/${encodeURIComponent(alias)}`, { method: 'DELETE' }),
 };
@@ -1210,7 +1217,7 @@ export const canonicalApi = {
 export interface InboxEdition { id: string; name: string; startDate: string | null; endDate: string | null; venue: string | null; city: string | null; country: string | null; status: string }
 export interface InboxItem {
   id: string;
-  kind: 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'tour_stop';
+  kind: 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'tour_stop' | 'group_project';
   status: string;
   editionId?: string | null;
   payload: Record<string, unknown>;

@@ -17,7 +17,7 @@ Manage grew one screen at a time and no longer reads as one place:
 
 1. One list per kind. Own records and the shared catalog appear on the same tab, with a **Mine** chip, instead of the My records / Global archive split.
 2. Inbox, Data health, waiting lookups and "Same artist?" fold into a **Needs you** tab. Reader, Finders, History and Changes fold into an **Activity** tab. Nothing is removed.
-3. Collaborations and group projects become shared records. Members may add one; a member's addition is **Provisional** until the owner or a verified source agrees (`docs/specs/verify-by-default.md`). The owner's additions are Verified.
+3. Group projects are already shared (one shared alias table). Members may now add one; a member's addition is **Provisional** until the owner approves it (`docs/specs/verify-by-default.md`). The owner's additions are Verified.
 4. Long lists show numbered pages of 50 plus a row of letters to jump to.
 
 ## Shape
@@ -55,11 +55,14 @@ Old Manage URLs (`scope`, `kind`, `section`, `status`, `q`, `id`) keep working: 
 
 ## Shared collaborations
 
-- New migration 0079: `artist_groups` (one row per group project: display name, `name_key`, member artist names and keys, status Verified or Provisional, who added it) and append-only `artist_group_changes` (every create, edit, remove, verify, with before and after) so every change is logged and undoable. RLS on, service role only, like 0078.
-- `writeArtistGroup` is the only writer. Owner writes are Verified. A member's new group is Provisional and shows the Provisional tag.
-- A member's events read shared groups at read time on top of their own aliases; the member's own alias wins on a clash. No event rows are rewritten.
-- The owner's existing personal collaborations are copied into the shared table once, by an owner-only "Share my group projects" step on the Group projects chip, logged like any other write.
-- The migration PR is held until Charlie says 0079 is applied.
+What the code already does: group projects ("A b2b B" saved under one name) live in the shared `artist_aliases` table, so every member already sees and matches the owner's group projects. Only the owner can add, edit or remove one.
+
+What changes:
+- A member can add a group project. It is saved as a **Provisional** proposal in the owner's review queue (`review_queue`, new kind `group_project`; payload holds the group name and the partner names only, never a personal field). It does not change matching for anyone until the owner approves it.
+- The group projects list shows open proposals with the Provisional tag beside the shared ones. A proposal cannot be edited or removed from the list; the owner approves or dismisses it.
+- The owner sees each proposal under Needs you > To check, with Approve and Dismiss. Approve runs the existing save (logged in the history, undoable there) and closes the item; Dismiss closes it.
+- Migration 0079 only adds `group_project` to the review queue's allowed kinds. The PR is held until Charlie says 0079 is applied.
+- The owner's own adds stay Verified and work exactly as today.
 
 ## Do not build
 

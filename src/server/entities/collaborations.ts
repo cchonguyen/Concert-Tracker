@@ -5,12 +5,60 @@ import { normalizeName } from '../lineup/text';
 import { readActName } from '../lineup/actName';
 import { findPerformanceGroups } from '../events/seen';
 import type { LoggedEvent, SeenAct } from '../events/types';
+import type { ReviewQueueItem } from '../lineup/types';
 
 export interface CollaborationRecord {
   alias: string;
   aliasNormalized: string;
   canonicalName: string;
   partners: string[];
+  status?: 'verified' | 'provisional';
+  proposalId?: string;
+}
+
+// Member proposal input: names only. Throws the same messages as saveCollaboration.
+export function groupProposalInput(body: unknown): { alias: string; partners: string[] } {
+  const raw = (body ?? {}) as { alias?: unknown; partners?: unknown };
+  const alias = String(raw.alias ?? '').trim().slice(0, 200);
+  if (!alias) throw new Error('Alias moniker name is required.');
+  const seen = new Set<string>();
+  const partners: string[] = [];
+  const list = Array.isArray(raw.partners) ? raw.partners : [];
+  for (const p of list) {
+    const name = String(p ?? '').trim().slice(0, 200);
+    if (!name) continue;
+    const key = normalizeName(name);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    partners.push(name);
+    if (partners.length === 12) break;
+  }
+  if (partners.length < 2) throw new Error('At least two partners are required for a collaboration.');
+  return { alias, partners };
+}
+
+// Verified rows plus open member proposals (review kind group_project), shown as Provisional.
+export function withProposals(verified: CollaborationRecord[], open: ReviewQueueItem[]): CollaborationRecord[] {
+  const out: CollaborationRecord[] = verified.map((r) => ({ ...r, status: 'verified' as const }));
+  const verifiedAliases = new Set(verified.map((r) => r.aliasNormalized));
+  for (const item of open) {
+    if (item.kind !== 'group_project') continue;
+    const p = item.payload as { alias?: unknown; partners?: unknown };
+    const alias = typeof p.alias === 'string' ? p.alias.trim() : '';
+    const partners = Array.isArray(p.partners) ? p.partners.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [];
+    if (!alias || partners.length < 2) continue;
+    const aliasNormalized = normalizeName(alias);
+    if (verifiedAliases.has(aliasNormalized)) continue;
+    out.push({
+      alias,
+      aliasNormalized,
+      canonicalName: partners.join(' b2b '),
+      partners,
+      status: 'provisional',
+      proposalId: item.id,
+    });
+  }
+  return out.sort((a, b) => a.alias.localeCompare(b.alias));
 }
 
 export async function listCollaborations(store: LineupStore): Promise<CollaborationRecord[]> {

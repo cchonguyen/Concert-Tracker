@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react';
-import { canonicalApi, inboxApi, type InboxItem, type InboxTrace } from '../services/lineupApi';
+import { canonicalApi, collaborationsApi, inboxApi, type InboxItem, type InboxTrace } from '../services/lineupApi';
 import { change, editionLine, failedReason, groupByKind, mergeChoices, missingNightLine, traceSummary } from '../services/adminInbox';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
 import { useIsOwner, useMe } from './MeContext';
@@ -143,6 +143,13 @@ export const AdminInbox: React.FC = () => {
   );
 };
 
+// A member's group project proposal: names only, from the review payload.
+function groupProjectLine(item: InboxItem): string {
+  const p = item.payload as { alias?: unknown; partners?: unknown };
+  const partners = Array.isArray(p.partners) ? p.partners.filter((x): x is string => typeof x === 'string') : [];
+  return `Group project: ${typeof p.alias === 'string' ? p.alias : 'unnamed'} = ${partners.join(' b2b ')}`;
+}
+
 const InboxRow: React.FC<{
   item: InboxItem;
   busy: boolean;
@@ -155,6 +162,9 @@ const InboxRow: React.FC<{
   const line = editionLine(item.edition);
   return (
     <Ledger.Row edge="needs" className="flex-col items-stretch gap-2 p-2.5">
+      {item.kind === 'group_project' ? (
+        <p className="break-words text-sm text-text">{groupProjectLine(item)}</p>
+      ) : (
       <p className="break-words text-sm text-text">
         {editionId ? (
           <a
@@ -175,6 +185,7 @@ const InboxRow: React.FC<{
           line
         )}
       </p>
+      )}
       {c && <p className="break-words text-sm text-text-muted">{c.field}: {c.oldValue} became {c.newValue}.</p>}
       {item.kind === 'failed_lookup' && <p className="text-sm text-text-muted">{failedReason(item)}</p>}
       {item.kind === 'tour_stop' && <p className="break-words text-sm text-text-muted">{missingNightLine(item)}</p>}
@@ -197,6 +208,8 @@ const InboxRow: React.FC<{
         {item.kind === 'failed_lookup' && dismiss('Dismiss', 'Dismissed.')}
         {item.kind === 'tour_stop' && <NightChoice item={item} busy={busy} onRun={onRun} />}
         {item.kind === 'tour_stop' && dismiss('Dismiss', 'Dismissed.')}
+        {item.kind === 'group_project' && <Button variant="primary" disabled={busy} onClick={() => onRun(item, 'Approved.', () => collaborationsApi.approve(item.id))}>Approve</Button>}
+        {item.kind === 'group_project' && dismiss('Dismiss', 'Dismissed.')}
       </div>
       {note && <p role="alert" className="break-words text-sm text-warn">{note}</p>}
     </Ledger.Row>

@@ -34,6 +34,7 @@ export const CollaborationsCard: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<CollaborationItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const artistNames = useMemo(() => allArtists.map((a) => a.name), [allArtists]);
   const artistByName = useMemo(() => {
@@ -67,6 +68,7 @@ export const CollaborationsCard: React.FC<Props> = ({
     setPartners([]);
     setNewPartner('');
     setError(null);
+    setNotice(null);
     setOpen(true);
   };
 
@@ -77,6 +79,7 @@ export const CollaborationsCard: React.FC<Props> = ({
     setPartners([...collab.partners]);
     setNewPartner('');
     setError(null);
+    setNotice(null);
     setOpen(true);
   };
 
@@ -120,7 +123,11 @@ export const CollaborationsCard: React.FC<Props> = ({
       });
       await load();
       cancelForm();
-      await onChanged(res.entry);
+      if (res.proposed) {
+        setNotice(res.duplicate ? 'Already sent to the owner.' : 'Sent to the owner to check. It shows as Provisional until then.');
+        return;
+      }
+      if (res.entry) await onChanged(res.entry);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -184,6 +191,7 @@ export const CollaborationsCard: React.FC<Props> = ({
 
       {open && (
         <div className="space-y-4 pt-2">
+          {notice && <p className="text-xs text-text-muted">{notice}</p>}
           {(isNew || editing) && (
             <div className="space-y-3 rounded-card border border-line bg-accent-tint p-3">
               <div className="flex items-center justify-between">
@@ -271,6 +279,11 @@ export const CollaborationsCard: React.FC<Props> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="text-sm font-semibold text-text">{item.alias}</span>
+                      {item.status === 'provisional' && (
+                        <span className="ml-2 align-middle">
+                          <Pill tone="warn">Provisional</Pill>
+                        </span>
+                      )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
                         {item.partners.map((partner) => {
                           const artistId = artistByName.get(normalizeName(partner));
@@ -293,20 +306,22 @@ export const CollaborationsCard: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      <IconButton
-                        icon={Edit2}
-                        label={`Edit ${item.alias}`}
-                        size="chip"
-                        onClick={() => startEdit(item)}
-                      />
-                      <IconButton
-                        icon={Trash2}
-                        label={`Delete ${item.alias}`}
-                        size="chip"
-                        onClick={() => setRemoving(item)}
-                      />
-                    </div>
+                    {item.status !== 'provisional' && (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <IconButton
+                          icon={Edit2}
+                          label={`Edit ${item.alias}`}
+                          size="chip"
+                          onClick={() => startEdit(item)}
+                        />
+                        <IconButton
+                          icon={Trash2}
+                          label={`Delete ${item.alias}`}
+                          size="chip"
+                          onClick={() => setRemoving(item)}
+                        />
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
