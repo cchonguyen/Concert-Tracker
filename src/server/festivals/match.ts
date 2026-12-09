@@ -16,7 +16,8 @@ export type BrandInput = {
   // normalizeName(name) as stored. Computed from name when absent.
   nameKey?: string;
   aliases: string[];
-  organizationId: string | null;
+  // Every organizer of the brand, in order.
+  organizationIds: string[];
 };
 
 export type SeriesInput = {
@@ -51,30 +52,32 @@ export type FestivalFill =
   | { kind: 'series_brand'; slug: string; brand: ResolvedRef }
   | { kind: 'series_field'; slug: string; field: 'city' | 'region' | 'country'; value: string }
   | { kind: 'series_aliases'; slug: string; aliases: string[] }
-  | { kind: 'brand_organizer'; brandId: string; organizer: ResolvedRef };
+  | { kind: 'brand_organizer'; brandId: string; organizers: ResolvedRef[] };
 
 // Archive value kept by default; the file value is shown beside it and can be ticked.
 export type FestivalConflict =
   | { kind: 'series_brand'; slug: string; archiveBrandId: string; fileBrand: ResolvedRef }
-  | { kind: 'brand_organizer'; brandId: string; archiveOrganizationId: string; fileOrganizer: ResolvedRef };
+  | { kind: 'brand_organizer'; brandId: string; archiveOrganizationIds: string[]; fileOrganizers: ResolvedRef[] };
 
 export type FestivalGroupPlan = {
   groupKey: string;
-  // null when the file leaves the value blank, or when the group has a brand or organizer conflict (group value null).
-  organizer: EntityMatch | null;
+  // One match per organizer in the cell (splitOrganizers). Empty when the file leaves it blank or the group's rows
+  // disagree. brand is null when the file leaves it blank or the rows disagree.
+  organizers: EntityMatch[];
   brand: EntityMatch | null;
   series: SeriesMatch | null;
   fills: FestivalFill[];
   conflicts: FestivalConflict[];
 };
 
-export type NewBrand = { name: string; organizer: ResolvedRef | null };
+// organizers is empty when the groups that name this brand disagree, or name none.
+export type NewBrand = { name: string; organizers: ResolvedRef[] };
 
 export type FestivalMatchPlan = {
   groups: FestivalGroupPlan[];
   // Deduplicated across groups: one entry per normalized name, spelling of the first group.
   newOrganizations: string[];
-  // Deduplicated across groups. organizer is null when the groups that name this brand disagree.
+  // Deduplicated across groups.
   newBrands: NewBrand[];
 };
 
@@ -137,6 +140,26 @@ function refKey(ref: ResolvedRef | null): string {
   return ref.kind === 'existing' ? `id:${ref.id}` : `name:${normalizeName(ref.name)}`;
 }
 
+// The same organizers in any order give the same key.
+const refsKey = (refs: readonly ResolvedRef[] | null): string => (refs ? refs.map(refKey).sort().join(',') : '');
+
+// Every organizer resolved, or null when any is ambiguous (a partial list would drop one).
+function resolvedAll(matches: readonly EntityMatch[]): ResolvedRef[] | null {
+  const out: ResolvedRef[] = [];
+  for (const m of matches) {
+    if (m.kind === 'ambiguous') return null;
+    out.push(m);
+  }
+  return out;
+}
+
+// The archive brand's organizers equal the file's when both name the same existing records, in any order.
+function sameOrganizers(archive: readonly string[], file: readonly ResolvedRef[]): boolean {
+  if (archive.length !== file.length) return false;
+  const have = new Set(archive);
+  return file.every((r) => r.kind === 'existing' && have.has(r.id));
+}
+
 // The first spelling seen for a normalized new name, so two groups naming it produce one record.
 function canonicalNew(names: Map<string, string>, name: string): string {
   const key = normalizeName(name);
@@ -153,16 +176,19 @@ export function planFestivalMatches(groups: FestivalGroup[], catalog: FestivalCa
 
   const newOrgNames = new Map<string, string>();
   const newBrandNames = new Map<string, string>();
-  const newBrandOrganizers = new Map<string, (ResolvedRef | null)[]>();
+  const newBrandOrganizers = new Map<string, ResolvedRef[][]>();
   const seenFills = new Set<string>();
   const seenConflicts = new Set<string>();
 
   const plans: FestivalGroupPlan[] = groups.map((group) => {
-    // Organizer: resolved first, so a brand can reference it.
-    const orgMatch = group.organizer ? findOrganizer(catalog, group.organizer) : null;
-    let organizer: EntityMatch | null = orgMatch;
-    if (orgMatch?.kind === 'new') organizer = { kind: 'new', name: canonicalNew(newOrgNames, orgMatch.name) };
-    const organizerRef = resolvedOrNull(organizer);
+    // Organizers: resolved first, so a brand can reference them. One cell may name several (splitOrganizers).
+    const organizers: EntityMatch[] = [];
+    for (const name of group.organizers ?? []) {
+      const m = findOrganizer(catalog, name);
+      if (!m) continue;
+      organizers.push(m.kind === 'new' ? { kind: 'new', name: canonicalNew(newOrgNames, m.name) } : m);
+    }
+    const organizerRefs = organizers.length > 0 ? resolvedAll(organizers) : null;
 
     // Brand: none when the group value is null (blank, or a brand_conflict warning).
     const brandMatch = group.brand ? findBrand(catalog, group.brand) : null;
@@ -170,7 +196,7 @@ export function planFestivalMatches(groups: FestivalGroup[], catalog: FestivalCa
     if (brandMatch?.kind === 'new') {
       brand = { kind: 'new', name: canonicalNew(newBrandNames, brandMatch.name) };
       const list = newBrandOrganizers.get(normalizeName(brandMatch.name)) ?? [];
-      list.push(organizerRef);
+      list.push(organizerRefs ?? []);
       newBrandOrganizers.set(normalizeName(brandMatch.name), list);
     }
     const brandRef = resolvedOrNull(brand);
@@ -190,19 +216,19 @@ export function planFestivalMatches(groups: FestivalGroup[], catalog: FestivalCa
       }
     };
 
-    // Brand organizer: fill when empty, conflict when a different organization is on the archive brand.
-    if (brandRef?.kind === 'existing' && organizerRef) {
+    // Brand organizers: fill when the brand has none, conflict when its list differs from the file's (any order).
+    if (brandRef?.kind === 'existing' && organizerRefs && organizerRefs.length > 0) {
       const record = brandById.get(brandRef.id);
       if (record) {
-        if (record.organizationId === null) {
+        if (record.organizationIds.length === 0) {
           addFill(
-            { kind: 'brand_organizer', brandId: record.id, organizer: organizerRef },
-            `brand_organizer|${record.id}|${refKey(organizerRef)}`,
+            { kind: 'brand_organizer', brandId: record.id, organizers: organizerRefs },
+            `brand_organizer|${record.id}|${refsKey(organizerRefs)}`,
           );
-        } else if (!(organizerRef.kind === 'existing' && organizerRef.id === record.organizationId)) {
+        } else if (!sameOrganizers(record.organizationIds, organizerRefs)) {
           addConflict(
-            { kind: 'brand_organizer', brandId: record.id, archiveOrganizationId: record.organizationId, fileOrganizer: organizerRef },
-            `brand_organizer|${record.id}|${refKey(organizerRef)}`,
+            { kind: 'brand_organizer', brandId: record.id, archiveOrganizationIds: [...record.organizationIds], fileOrganizers: organizerRefs },
+            `brand_organizer|${record.id}|${refsKey(organizerRefs)}`,
           );
         }
       }
@@ -244,7 +270,7 @@ export function planFestivalMatches(groups: FestivalGroup[], catalog: FestivalCa
 
     return {
       groupKey: group.key,
-      organizer,
+      organizers,
       brand,
       series,
       fills,
@@ -254,9 +280,9 @@ export function planFestivalMatches(groups: FestivalGroup[], catalog: FestivalCa
 
   const newBrands: NewBrand[] = [...newBrandNames].map(([key, name]) => {
     const refs = newBrandOrganizers.get(key) ?? [];
-    const first = refs[0] ?? null;
-    const agreed = refs.every((ref) => refKey(ref) === refKey(first));
-    return { name, organizer: agreed ? first : null };
+    const first = refs[0] ?? [];
+    const agreed = refs.every((list) => refsKey(list) === refsKey(first));
+    return { name, organizers: agreed ? first : [] };
   });
 
   return {

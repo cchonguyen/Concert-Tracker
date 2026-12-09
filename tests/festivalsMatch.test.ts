@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { FestivalGroup } from '../src/server/festivals/group.ts';
+import { splitOrganizers, type FestivalGroup } from '../src/server/festivals/group.ts';
 import { planFestivalMatches, type FestivalCatalog } from '../src/server/festivals/match.ts';
 
 function group(over: Partial<FestivalGroup> & { festivalName: string; city: string }): FestivalGroup {
@@ -13,6 +13,7 @@ function group(over: Partial<FestivalGroup> & { festivalName: string; city: stri
     rows: [],
     warnings: [],
     ...over,
+    organizers: over.organizers ?? splitOrganizers(over.organizer ?? null),
   };
 }
 
@@ -22,8 +23,8 @@ test('brand matches by name_key and by alias', () => {
   const catalog: FestivalCatalog = {
     ...emptyCatalog,
     brands: [
-      { id: 'b1', name: 'Insomniac', nameKey: 'insomniac', aliases: [], organizationId: null },
-      { id: 'b2', name: 'Other Co', aliases: ['Kaleidoscope Presents'], organizationId: null },
+      { id: 'b1', name: 'Insomniac', nameKey: 'insomniac', aliases: [], organizationIds: [] },
+      { id: 'b2', name: 'Other Co', aliases: ['Kaleidoscope Presents'], organizationIds: [] },
     ],
   };
   const plan = planFestivalMatches(
@@ -47,7 +48,7 @@ test('organizer matches by alias', () => {
     [group({ festivalName: 'Fest', city: 'Austin', organizer: 'lne' })],
     catalog,
   );
-  assert.deepEqual(plan.groups[0].organizer, { kind: 'existing', id: 'o1' });
+  assert.deepEqual(plan.groups[0].organizers, [{ kind: 'existing', id: 'o1' }]);
   assert.deepEqual(plan.newOrganizations, []);
 });
 
@@ -59,10 +60,10 @@ test('new brand and organizer are deduplicated across groups', () => {
     ],
     emptyCatalog,
   );
-  assert.deepEqual(plan.newBrands, [{ name: 'Neon Rally', organizer: { kind: 'new', name: 'Rally Inc' } }]);
+  assert.deepEqual(plan.newBrands, [{ name: 'Neon Rally', organizers: [{ kind: 'new', name: 'Rally Inc' }] }]);
   assert.deepEqual(plan.newOrganizations, ['Rally Inc']);
   assert.deepEqual(plan.groups[1].brand, { kind: 'new', name: 'Neon Rally' });
-  assert.deepEqual(plan.groups[1].organizer, { kind: 'new', name: 'Rally Inc' });
+  assert.deepEqual(plan.groups[1].organizers, [{ kind: 'new', name: 'Rally Inc' }]);
 });
 
 test('new brand organizer is null when the groups naming it disagree', () => {
@@ -73,15 +74,15 @@ test('new brand organizer is null when the groups naming it disagree', () => {
     ],
     emptyCatalog,
   );
-  assert.deepEqual(plan.newBrands, [{ name: 'Neon Rally', organizer: null }]);
+  assert.deepEqual(plan.newBrands, [{ name: 'Neon Rally', organizers: [] }]);
 });
 
 test('ambiguous brand is never picked', () => {
   const catalog: FestivalCatalog = {
     ...emptyCatalog,
     brands: [
-      { id: 'b1', name: 'Sunset', aliases: [], organizationId: null },
-      { id: 'b2', name: 'Sunset Records', aliases: ['Sunset'], organizationId: null },
+      { id: 'b1', name: 'Sunset', aliases: [], organizationIds: [] },
+      { id: 'b2', name: 'Sunset Records', aliases: ['Sunset'], organizationIds: [] },
     ],
   };
   const plan = planFestivalMatches([group({ festivalName: 'Fest', city: 'Miami', brand: 'Sunset' })], catalog);
@@ -162,7 +163,7 @@ test('ambiguous series is never picked', () => {
 test('series with empty brand gets a brand fill and empty region and country fills', () => {
   const catalog: FestivalCatalog = {
     ...emptyCatalog,
-    brands: [{ id: 'b1', name: 'Neon Rally', aliases: [], organizationId: 'o1' }],
+    brands: [{ id: 'b1', name: 'Neon Rally', aliases: [], organizationIds: ['o1'] }],
     organizations: [{ id: 'o1', name: 'Rally Inc', aliases: [] }],
     series: [
       { slug: 'neon', name: 'Neon Fest', kind: 'festival', aliases: [], brandId: null, city: 'Austin', region: '', country: null },
@@ -199,8 +200,8 @@ test('series with a different brand gets a conflict, not a fill', () => {
   const catalog: FestivalCatalog = {
     ...emptyCatalog,
     brands: [
-      { id: 'b1', name: 'Old Brand', aliases: [], organizationId: null },
-      { id: 'b2', name: 'New Brand', aliases: [], organizationId: null },
+      { id: 'b1', name: 'Old Brand', aliases: [], organizationIds: [] },
+      { id: 'b2', name: 'New Brand', aliases: [], organizationIds: [] },
     ],
     series: [
       { slug: 'neon', name: 'Neon Fest', kind: 'festival', aliases: [], brandId: 'b1', city: 'Austin', region: null, country: null },
@@ -224,8 +225,8 @@ test('brand with a different organizer gets a conflict, and an empty one gets a 
       { id: 'o2', name: 'Org Two', aliases: [] },
     ],
     brands: [
-      { id: 'b1', name: 'Brand A', aliases: [], organizationId: 'o1' },
-      { id: 'b2', name: 'Brand B', aliases: [], organizationId: null },
+      { id: 'b1', name: 'Brand A', aliases: [], organizationIds: ['o1'] },
+      { id: 'b2', name: 'Brand B', aliases: [], organizationIds: [] },
     ],
   };
   const plan = planFestivalMatches(
@@ -239,19 +240,19 @@ test('brand with a different organizer gets a conflict, and an empty one gets a 
     {
       kind: 'brand_organizer',
       brandId: 'b1',
-      archiveOrganizationId: 'o1',
-      fileOrganizer: { kind: 'existing', id: 'o2' },
+      archiveOrganizationIds: ['o1'],
+      fileOrganizers: [{ kind: 'existing', id: 'o2' }],
     },
   ]);
   assert.deepEqual(plan.groups[1].fills, [
-    { kind: 'brand_organizer', brandId: 'b2', organizer: { kind: 'existing', id: 'o2' } },
+    { kind: 'brand_organizer', brandId: 'b2', organizers: [{ kind: 'existing', id: 'o2' }] },
   ]);
 });
 
 test('blank brand gives a null brand, and a conflicting brand gives no brand match', () => {
   const catalog: FestivalCatalog = {
     ...emptyCatalog,
-    brands: [{ id: 'b1', name: 'Neon Rally', aliases: [], organizationId: null }],
+    brands: [{ id: 'b1', name: 'Neon Rally', aliases: [], organizationIds: [] }],
     series: [
       { slug: 'neon', name: 'Neon Fest', kind: 'festival', aliases: [], brandId: 'b1', city: 'Austin', region: null, country: null },
     ],
@@ -269,9 +270,68 @@ test('blank brand gives a null brand, and a conflicting brand gives no brand mat
     catalog,
   );
   assert.equal(plan.groups[0].brand, null);
-  assert.equal(plan.groups[0].organizer, null);
+  assert.deepEqual(plan.groups[0].organizers, []);
   assert.equal(plan.groups[1].brand, null);
   assert.deepEqual(plan.groups[1].conflicts, []);
   assert.deepEqual(plan.groups[1].fills, []);
   assert.deepEqual(plan.newBrands, []);
+});
+
+// Several organizers per brand (docs/specs/multi-organizer-brands.md).
+test('an organizer cell splits on &, /, x and +, never on "and"', () => {
+  assert.deepEqual(splitOrganizers('Tomorrowland & Insomniac'), ['Tomorrowland', 'Insomniac']);
+  assert.deepEqual(splitOrganizers('Goldenvoice/AEG'), ['Goldenvoice', 'AEG']);
+  assert.deepEqual(splitOrganizers('Insomniac x Dirtybird + Factory 93'), ['Insomniac', 'Dirtybird', 'Factory 93']);
+  assert.deepEqual(splitOrganizers('Above and Beyond Presents'), ['Above and Beyond Presents']);
+  assert.deepEqual(splitOrganizers('Insomniac & insomniac'), ['Insomniac']);
+  assert.deepEqual(splitOrganizers('Max Events'), ['Max Events']);
+  assert.deepEqual(splitOrganizers(' & '), []);
+  assert.deepEqual(splitOrganizers(null), []);
+});
+
+test('each organizer in a cell is matched on its own; a brand with none gets them all', () => {
+  const catalog: FestivalCatalog = {
+    organizations: [{ id: 'o-ins', name: 'Insomniac', aliases: [] }],
+    brands: [{ id: 'b-core', name: 'CORE', aliases: [], organizationIds: [] }],
+    series: [],
+  };
+  const plan = planFestivalMatches([group({ festivalName: 'Core Fest', city: 'LA', brand: 'CORE', organizer: 'Tomorrowland & Insomniac' })], catalog);
+  const organizers = [{ kind: 'new', name: 'Tomorrowland' }, { kind: 'existing', id: 'o-ins' }];
+  assert.deepEqual(plan.groups[0].organizers, organizers);
+  assert.deepEqual(plan.newOrganizations, ['Tomorrowland']);
+  assert.deepEqual(plan.groups[0].fills, [{ kind: 'brand_organizer', brandId: 'b-core', organizers }]);
+});
+
+test('the same organizers in another order are no conflict; a different list is', () => {
+  const catalog: FestivalCatalog = {
+    organizations: [
+      { id: 'o-tml', name: 'Tomorrowland', aliases: [] },
+      { id: 'o-ins', name: 'Insomniac', aliases: [] },
+    ],
+    brands: [{ id: 'b-core', name: 'CORE', aliases: [], organizationIds: ['o-tml', 'o-ins'] }],
+    series: [],
+  };
+  const same = planFestivalMatches([group({ festivalName: 'Core Fest', city: 'LA', brand: 'CORE', organizer: 'Insomniac / Tomorrowland' })], catalog);
+  assert.deepEqual(same.groups[0].conflicts, []);
+  assert.deepEqual(same.groups[0].fills, []);
+  const fewer = planFestivalMatches([group({ festivalName: 'Core Fest', city: 'LA', brand: 'CORE', organizer: 'Insomniac' })], catalog);
+  assert.deepEqual(fewer.groups[0].conflicts, [
+    { kind: 'brand_organizer', brandId: 'b-core', archiveOrganizationIds: ['o-tml', 'o-ins'], fileOrganizers: [{ kind: 'existing', id: 'o-ins' }] },
+  ]);
+});
+
+test('one ambiguous organizer leaves the brand alone rather than half a list', () => {
+  const catalog: FestivalCatalog = {
+    organizations: [
+      { id: 'o1', name: 'Nova', aliases: [] },
+      { id: 'o2', name: 'Nova', aliases: [] },
+      { id: 'o-ins', name: 'Insomniac', aliases: [] },
+    ],
+    brands: [{ id: 'b-core', name: 'CORE', aliases: [], organizationIds: [] }],
+    series: [],
+  };
+  const plan = planFestivalMatches([group({ festivalName: 'Core Fest', city: 'LA', brand: 'CORE', organizer: 'Nova & Insomniac' })], catalog);
+  assert.equal(plan.groups[0].organizers.length, 2);
+  assert.deepEqual(plan.groups[0].fills, []);
+  assert.deepEqual(plan.groups[0].conflicts, []);
 });

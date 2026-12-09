@@ -42,9 +42,11 @@ export type FestivalGroupResult = {
   key: string;
   festivalName: string;
   city: string;
+  // The organizer cell as typed, its organizers once split, and one match per organizer (same order).
   organizer: string | null;
+  organizers: string[];
   brand: string | null;
-  organizerMatch: EntityMatch | null;
+  organizerMatches: EntityMatch[];
   brandMatch: EntityMatch | null;
   // Series match from planFestivalMatches. Ambiguous groups keep their slugs here and run no rows.
   series: SeriesMatch | null;
@@ -126,7 +128,7 @@ async function readFestivalCatalog(
       organizations: entities
         .filter((e) => e.kind === 'organization')
         .map((e) => ({ id: e.id, name: e.name, aliases: orgAliases.get(e.id) ?? [] })),
-      brands: brandRows.map((b) => ({ id: b.id, name: b.name, aliases: b.aliases, organizationId: b.organizationId })),
+      brands: brandRows.map((b) => ({ id: b.id, name: b.name, aliases: b.aliases, organizationIds: [...b.organizationIds] })),
       series: series.map((s) => ({
         slug: s.slug,
         name: s.name,
@@ -203,8 +205,9 @@ export async function dryRunFestivals(
       festivalName: group.festivalName,
       city: group.city,
       organizer: group.organizer,
+      organizers: group.organizers,
       brand: group.brand,
-      organizerMatch: gp.organizer,
+      organizerMatches: gp.organizers,
       brandMatch: gp.brand,
       series,
       fills: gp.fills,

@@ -13,9 +13,9 @@ import {
 } from '../src/server/brands/plan.ts';
 
 const AT = '2026-11-17T21:00:00.000Z';
-const insomniac: BrandRow = { id: 'b-ins', name: 'Insomniac', aliases: [], organizationId: 'org-1' };
-const edc: BrandRow = { id: 'b-edc', name: 'EDC', aliases: ['Electric Daisy'], organizationId: null };
-const goldenvoice: BrandRow = { id: 'b-gv', name: 'Goldenvoice', aliases: [], organizationId: 'org-2' };
+const insomniac: BrandRow = { id: 'b-ins', name: 'Insomniac', aliases: [], organizationIds: ['org-1'] };
+const edc: BrandRow = { id: 'b-edc', name: 'EDC', aliases: ['Electric Daisy'], organizationIds: [] };
+const goldenvoice: BrandRow = { id: 'b-gv', name: 'Goldenvoice', aliases: [], organizationIds: ['org-2'] };
 
 test('normalizeBrandName trims, collapses spaces and rejects blanks', () => {
   assert.equal(normalizeBrandName('  Electric   Daisy  '), 'Electric Daisy');
@@ -52,9 +52,27 @@ test('rename to the same name only changes case and keeps the record', () => {
   assert.deepEqual(change.after.aliases, []);
 });
 
-test('organization change attaches and detaches', () => {
-  assert.equal(planOrganization(edc, 'org-9', AT).after.organizationId, 'org-9');
-  assert.equal(planOrganization(insomniac, null, AT).after.organizationId, null);
+test('organization change sets the whole list, in order, and can clear it', () => {
+  assert.deepEqual(planOrganization(edc, ['org-9'], AT).after.organizationIds, ['org-9']);
+  assert.deepEqual(planOrganization(edc, ['org-9', 'org-2', 'org-9'], AT).after.organizationIds, ['org-9', 'org-2']);
+  const withOne: BrandRow = { ...insomniac, organizationIds: ['org-1'] };
+  assert.deepEqual(planOrganization(withOne, [], AT).after.organizationIds, []);
+  assert.deepEqual(planOrganization(withOne, ['org-1', 'org-2'], AT).before.organizationIds, ['org-1']);
+  assert.throws(() => planOrganization(withOne, ['org-1'], AT), BrandError);
+});
+
+test('undo reads a change written before several organizers (one organizationId)', () => {
+  const brand: BrandRow = { ...insomniac, organizationIds: ['org-2'] };
+  const change = {
+    operation: 'organization' as const,
+    brandId: brand.id,
+    before: { name: brand.name, aliases: [...brand.aliases], organizationId: null },
+    after: { name: brand.name, aliases: [...brand.aliases], organizationId: 'org-2' },
+    seriesMoved: [],
+    at: AT,
+  };
+  const undo = planUndo(change, brand, [], false);
+  assert.deepEqual(undo.restoreTarget.organizationIds, []);
 });
 
 test('merge moves the source series, unions aliases and keeps the target organization', () => {
@@ -67,14 +85,14 @@ test('merge moves the source series, unions aliases and keeps the target organiz
   assert.equal(change.brandId, 'b-ins');
   assert.equal(change.mergedFromId, 'b-edc');
   assert.deepEqual(change.after.aliases, ['EDC', 'Electric Daisy']);
-  assert.equal(change.after.organizationId, 'org-1');
+  assert.deepEqual(change.after.organizationIds, ['org-1']);
   assert.deepEqual(change.seriesMoved.map((s) => s.slug), ['edc-las-vegas', 'edc-orlando']);
   assert.equal(change.removedBrand?.id, 'b-edc');
 });
 
 test('merge takes the source organization only when the target has none', () => {
   const change = planMerge(insomniac, edc, [], AT);
-  assert.equal(change.after.organizationId, 'org-1');
+  assert.deepEqual(change.after.organizationIds, ['org-1']);
 });
 
 test('merge of a brand into itself is refused', () => {
@@ -87,7 +105,7 @@ test('undo of a merge restores the source and relinks only series still on the t
     { slug: 'edc-orlando', brandId: 'b-edc' },
   ], AT);
   // After the merge, the target row matches the change's result.
-  const current: BrandRow = { ...insomniac, name: change.after.name, aliases: change.after.aliases, organizationId: change.after.organizationId };
+  const current: BrandRow = { ...insomniac, name: change.after.name, aliases: change.after.aliases, organizationIds: change.after.organizationIds ?? [] };
   const undo = planUndo(change, current, [
     { slug: 'edc-las-vegas', brandId: 'b-ins' },
     { slug: 'edc-orlando', brandId: 'b-gv' }, // moved again since the merge: left alone
@@ -122,8 +140,8 @@ test('undo of a rename restores the name and aliases', () => {
 
 test('brandCounts counts each brand\'s series, and its editions through those series', () => {
   const brands = [
-    { id: 'b-ins', name: 'Insomniac', aliases: [], organizationId: null },
-    { id: 'b-edc', name: 'EDC', aliases: [], organizationId: null },
+    { id: 'b-ins', name: 'Insomniac', aliases: [], organizationIds: [] },
+    { id: 'b-edc', name: 'EDC', aliases: [], organizationIds: [] },
   ];
   const series = [
     { slug: 'edc-las-vegas', brandId: 'b-edc' },
@@ -147,7 +165,7 @@ test('brandCounts counts each brand\'s series, and its editions through those se
 });
 
 test('brandCounts lists each brand\'s series by name with editions newest first', () => {
-  const brands = [{ id: 'b-edc', name: 'EDC', aliases: [], organizationId: null }];
+  const brands = [{ id: 'b-edc', name: 'EDC', aliases: [], organizationIds: [] }];
   const series = [
     { slug: 'edc-orlando', brandId: 'b-edc', name: 'EDC Orlando' },
     { slug: 'edc-las-vegas', brandId: 'b-edc', name: 'EDC Las Vegas' },

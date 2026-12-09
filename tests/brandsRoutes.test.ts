@@ -6,8 +6,8 @@ import { createMemoryBrandStore } from '../src/server/brands/store.ts';
 
 const ORG = '11111111-2222-4333-8444-555555555555';
 const brands: BrandRow[] = [
-  { id: 'b-ins', name: 'Insomniac', aliases: [], organizationId: null },
-  { id: 'b-edc', name: 'EDC', aliases: [], organizationId: null },
+  { id: 'b-ins', name: 'Insomniac', aliases: [], organizationIds: [] },
+  { id: 'b-edc', name: 'EDC', aliases: [], organizationIds: [] },
 ];
 
 function actions() {
@@ -25,17 +25,19 @@ test('rename, organization and undo work through the actions', async () => {
   const { store, a } = actions();
   await a.rename('b-edc', 'Electric Daisy Carnival');
   assert.equal(store.brands.get('b-edc')?.name, 'Electric Daisy Carnival');
-  await a.setOrganization('b-edc', ORG);
-  assert.equal(store.brands.get('b-edc')?.organizationId, ORG);
+  await a.setOrganizations('b-edc', [ORG]);
+  assert.deepEqual(store.brands.get('b-edc')?.organizationIds, [ORG]);
   await a.undo('h-2');
-  assert.equal(store.brands.get('b-edc')?.organizationId, null);
+  assert.deepEqual(store.brands.get('b-edc')?.organizationIds, []);
 });
 
-test('organization accepts null to detach and rejects a non-id string', async () => {
-  const { a } = actions();
-  await a.setOrganization('b-edc', ORG);
-  await a.setOrganization('b-edc', null);
-  await assert.rejects(() => a.setOrganization('b-edc', 'Goldenvoice'), BrandError);
+test('organizers take a list, an empty list clears them, and anything else is refused', async () => {
+  const { store, a } = actions();
+  await a.setOrganizations('b-edc', [ORG]);
+  await a.setOrganizations('b-edc', []);
+  assert.deepEqual(store.brands.get('b-edc')?.organizationIds, []);
+  await assert.rejects(() => a.setOrganizations('b-edc', ORG), BrandError);
+  await assert.rejects(() => a.setOrganizations('b-edc', ['Goldenvoice']), BrandError);
 });
 
 test('merge moves series and the source is removed', async () => {
@@ -59,7 +61,7 @@ test('errors map to HTTP statuses; unknown errors are 500', () => {
 
 test('list returns each brand with its series, editions and counts', async () => {
   const store = createMemoryBrandStore(
-    [{ id: 'b-edc', name: 'EDC', aliases: [], organizationId: null }],
+    [{ id: 'b-edc', name: 'EDC', aliases: [], organizationIds: [] }],
     [{ slug: 'edc-las-vegas', brandId: 'b-edc', name: 'EDC Las Vegas' }],
     [
       { id: 'e1', seriesSlug: 'edc-las-vegas', name: 'EDC Las Vegas 2024', year: 2024, startDate: '2024-05-17', status: 'verified' },
