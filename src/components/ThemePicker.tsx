@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
-import { Segmented } from './ui/Segmented';
 import { Tooltip } from './ui/Tooltip';
 import {
   ACCENT_KEY,
@@ -134,15 +133,22 @@ export function ThemeControls({ theme }: { theme: Theme }) {
   const { mode, accent, pickMode, pickAccent, stubStyle, pickStubStyle } = theme;
   return (
     <div className="space-y-3">
-      <Segmented
-        label="Theme mode"
-        compact
-        stretch
-        className="w-full"
-        value={mode}
-        onChange={pickMode}
-        options={MODES.map(([value, icon, label]) => ({ value, icon, label }))}
-      />
+      <div role="group" aria-label="Theme mode" className="grid grid-cols-3 gap-1">
+        {MODES.map(([m, Icon, label]) => (
+          <button
+            key={m}
+            type="button"
+            aria-pressed={mode === m}
+            onClick={() => pickMode(m)}
+            className={`flex w-full flex-col items-center gap-1 rounded-control px-1 py-2 text-xs transition-colors ${
+              mode === m ? 'bg-accent-fill text-on-accent' : 'text-text-muted hover:bg-surface-2 hover:text-text'
+            }`}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="flex justify-between border-t border-line pt-3">
         {ACCENTS.map((a) => (
           <Tooltip key={a} label={a[0].toUpperCase() + a.slice(1)}>
