@@ -397,7 +397,7 @@ export class FileLineupStore implements LineupStore {
     }
     const q = (opts.query ?? '').trim().toLowerCase();
     const b = (opts.brand ?? '').trim().toLowerCase();
-    const limit = Math.max(1, Math.min(500, Math.floor(opts.limit ?? 100)));
+    const limit = Math.max(1, Math.min(5000, Math.floor(opts.limit ?? 100)));
     return clone(
       Object.values(state.series)
         .map((s) => this.normalizeSeriesRecord(s))

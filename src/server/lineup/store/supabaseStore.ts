@@ -459,7 +459,7 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async listSeries(opts: { query?: string; brand?: string; limit?: number } = {}): Promise<SeriesSummary[]> {
-    const limit = Math.max(1, Math.min(500, Math.floor(opts.limit ?? 100)));
+    const limit = Math.max(1, Math.min(5000, Math.floor(opts.limit ?? 100)));
     const { data, error } = await this.db.rpc('list_canonical_series_summary', {
       p_query: opts.query?.trim() || null,
       p_brand: opts.brand?.trim() || null,
@@ -850,6 +850,8 @@ export class SupabaseLineupStore implements LineupStore {
   async listCanonicalEditionsPage(options: CanonicalEditionPageOptions) {
     const queryText = (options.query ?? '').trim();
     const limit = Math.max(0, Math.min(200, Math.floor(options.limit)));
+    const offset = Math.max(0, Math.floor(options.offset ?? 0));
+    const sort = options.sort ?? 'recent';
     let query = this.db
       .from('event_editions')
       .select(SupabaseLineupStore.EDITION_HEADER_COLUMNS, { count: 'exact' });
@@ -860,15 +862,18 @@ export class SupabaseLineupStore implements LineupStore {
       const pattern = `"%${escaped}%"`;
       query = query.or(`name.ilike.${pattern},series_slug.ilike.${pattern},venue.ilike.${pattern}`);
     }
-    const result = await query
-      .order('year', { ascending: false })
-      .order('name', { ascending: true })
-      .order('id', { ascending: true })
-      .limit(limit);
+    const ordered =
+      sort === 'az'
+        ? query.order('name', { ascending: true }).order('year', { ascending: false }).order('id', { ascending: true })
+        : sort === 'za'
+          ? query.order('name', { ascending: false }).order('year', { ascending: false }).order('id', { ascending: true })
+          : query.order('year', { ascending: false }).order('name', { ascending: true }).order('id', { ascending: true });
+    // limit 0 keeps today's behaviour (no rows, exact count); a range would be invalid for it.
+    const result = limit === 0 ? await ordered.limit(0) : await ordered.range(offset, offset + limit - 1);
     const rows = this.check(result, 'listCanonicalEditionsPage') ?? [];
     if (result.count === null) throw new Error('Supabase listCanonicalEditionsPage did not return an exact count.');
     if (!rows.length) {
-      return { editions: [], total: result.count, hasMore: false };
+      return { editions: [], total: result.count, hasMore: result.count > offset };
     }
     const ids = rows.map((row: any) => row.id as string);
     const chunks: string[][] = [];
@@ -899,7 +904,7 @@ export class SupabaseLineupStore implements LineupStore {
     return {
       editions: rows.map((r: any) => this.toEdition(r, perfsByEdition.get(r.id) ?? [])),
       total: result.count,
-      hasMore: result.count > rows.length,
+      hasMore: result.count > offset + rows.length,
     };
   }
 
