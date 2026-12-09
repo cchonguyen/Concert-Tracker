@@ -3,6 +3,7 @@
 // and nothing is inferred: a bad or missing value is a row error, not a guess.
 
 import { parseCsv } from '../../services/listImport.ts';
+import { normalizeName } from '../lineup/normalizeName';
 import {
   STOP_TYPES,
   findRecycledLinks,
@@ -74,6 +75,8 @@ export type TourRow = {
   countryKnown: boolean;
   stopType: StopType;
   lineupActs: string[];
+  // The lineup cell's sets (B2B acts together). Absent on rows built before B2B splitting: each act is its own set.
+  lineupSets?: string[][];
   status: TourStatus;
   sourceUrl: string;
   notes: string;
@@ -118,6 +121,14 @@ export function readIsoDate(text: string): string | null {
   return text;
 }
 
+// A row's tour name fits the picked series when, ignoring case, accents and punctuation, one holds the other.
+export function tourNameFits(typed: string, picked: string): boolean {
+  const a = normalizeName(typed);
+  const b = normalizeName(picked);
+  if (a === '' || b === '') return a === b;
+  return a === b || ` ${b} `.includes(` ${a} `) || ` ${a} `.includes(` ${b} `);
+}
+
 export function parseTourCsv(text: string, expectedTourName?: string, kind: ImportKind = 'tour'): ParsedTour {
   const table = parseCsv(text).filter((cells) => cells.some((c) => c.trim() !== ''));
   if (table.length === 0) throw new Error('The file is empty.');
@@ -126,7 +137,8 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
   const header = table[0]
     .map((h) => h.trim().toLowerCase())
     .map((h) => (festival && h === 'festival_name' ? 'tour_name' : h));
-  const required: readonly string[] = festival ? FESTIVAL_REQUIRED_COLUMNS : BASE_COLUMNS;
+  // A tour file may leave tour_name out: the series picked for the upload names the tour.
+  const required: readonly string[] = festival ? FESTIVAL_REQUIRED_COLUMNS : BASE_COLUMNS.filter((c) => c !== 'tour_name');
   const missing = required.filter((c) => !header.includes(c));
   if (missing.length > 0) throw new Error(`Missing columns: ${missing.join(', ')}.`);
   const known: readonly string[] = [
@@ -156,8 +168,11 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
     };
     const fail = (reason: string) => errors.push({ line, reason });
 
-    const tourName = get('tour_name');
-    if (expectedTourName !== undefined && tourName !== expectedTourName) {
+    const typedTourName = get('tour_name');
+    // The series picked for the upload names the tour. A blank tour_name, a different spelling or case, or a
+    // shorter or longer form of the same name ("2026 World Tour" for "Max Styler 2026 World Tour") all fit it.
+    const tourName = expectedTourName !== undefined && !festival && typedTourName === '' ? expectedTourName : typedTourName;
+    if (expectedTourName !== undefined && !tourNameFits(tourName, expectedTourName)) {
       fail(`${festival ? 'festival_name' : 'tour_name'} "${tourName}" does not match the series picked for this upload.`);
       continue;
     }
@@ -231,11 +246,19 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
       continue;
     }
 
-    const lineupActs = splitLineup(get('lineup')).map((act) => {
-      const parsed = stripSetModifiers(act);
-      setModifiers.push(...parsed.modifiers.map((m) => `${parsed.name} (${m})`));
-      return parsed.name;
-    }).filter((a) => a !== '');
+    // Each lineup set is split into its B2B acts, so every artist is checked and linked on its own.
+    const lineupSets = splitLineup(get('lineup'))
+      .map((set) =>
+        set
+          .map((act) => {
+            const parsed = stripSetModifiers(act);
+            setModifiers.push(...parsed.modifiers.map((m) => `${parsed.name} (${m})`));
+            return parsed.name;
+          })
+          .filter((a) => a !== ''),
+      )
+      .filter((set) => set.length > 0);
+    const lineupActs = lineupSets.flat();
 
     const country = normalizeCountry(get('country'));
     const city = get('city');
@@ -257,6 +280,7 @@ export function parseTourCsv(text: string, expectedTourName?: string, kind: Impo
       countryKnown: country.known,
       stopType,
       lineupActs,
+      lineupSets,
       status: statusResult.value,
       sourceUrl,
       notes: notesParts.join('; '),

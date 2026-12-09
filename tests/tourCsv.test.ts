@@ -184,3 +184,39 @@ test('findRecycledLinks: one URL in one city is fine, the same URL in two cities
   assert.equal(warned.length, 1);
   assert.deepEqual(warned[0].lines, [2, 3]);
 });
+
+test('lineup cell: a b2b set splits into its artists, kept together as one set', () => {
+  const csv = [
+    'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+    'Tour,,Max Styler,2026-10-03,Shrine,Los Angeles,CA,US,headline_stop,William Black b2b Blanke|Dab The Sky|A vs B,,poster,',
+  ].join('\n');
+  const row = parseTourCsv(csv, 'Tour').rows[0];
+  assert.deepEqual(row.lineupSets, [['William Black', 'Blanke'], ['Dab The Sky'], ['A', 'B']]);
+  assert.deepEqual(row.lineupActs, ['William Black', 'Blanke', 'Dab The Sky', 'A', 'B']);
+});
+
+test('splitSets: back to back and b3b split; " x " stays one name', () => {
+  assert.deepEqual(splitSets('A back to back B'), [['A', 'B']]);
+  assert.deepEqual(splitSets('A b3b B b3b C'), [['A', 'B', 'C']]);
+  assert.deepEqual(splitSets('Niiko x Swae'), [['Niiko x Swae']]);
+});
+
+test('tour_name: blank, other case or a shorter form fits the picked series; another tour does not', () => {
+  const head = 'tour_name,leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes';
+  const row = (name: string) => `${name},,Max Styler,2026-10-03,Shrine,Los Angeles,CA,US,headline_stop,,,poster,`;
+  const csv = [head, row(''), row('max styler 2026 world tour'), row('2026 World Tour'), row('Max Styler – 2026 World Tour!'), row('Odyssey')].join('\n');
+  const parsed = parseTourCsv(csv, 'Max Styler 2026 World Tour');
+  assert.deepEqual(parsed.rows.map((r) => r.line), [2, 3, 4, 5]);
+  assert.deepEqual(parsed.errors.map((e) => e.line), [6]);
+  assert.equal(parsed.rows[0].tourName, 'Max Styler 2026 World Tour');
+});
+
+test('tour_name column may be left out of a tour file', () => {
+  const csv = [
+    'leg_name,headliner,date,venue,city,region,country,stop_type,lineup,status,source_url,notes',
+    ',Max Styler,2026-10-03,Shrine,Los Angeles,CA,US,headline_stop,,,poster,',
+  ].join('\n');
+  const parsed = parseTourCsv(csv, 'Max Styler 2026 World Tour');
+  assert.deepEqual(parsed.errors, []);
+  assert.equal(parsed.rows[0].tourName, 'Max Styler 2026 World Tour');
+});
