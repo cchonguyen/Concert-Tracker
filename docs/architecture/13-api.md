@@ -92,3 +92,14 @@ Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 - `POST /api/manage/canonical/tours/import/commit`: body as above plus `batchId`, `filename`, `lines` (up to 10 file line numbers per request), and `decisions` (`moves` for D4 choices, `picks` for candidate editions, `names` for artist check-list answers). The server re-reads the file and re-runs the dry run, then commits the chosen rows through `writeEdition` and one `tour_commit` call. Send the same `batchId` for every chunk of one file. A re-upload adds nothing.
 
 Both routes return 400 for an input problem (bad file, missing column, bad role) and 403 for a non-owner.
+
+## Festivals import (owner only)
+
+Many festivals in one file, with brand and organizer (docs/specs/festivals-import.md). Every write is logged in `festival_import_batches` and `festival_import_changes` (migration 0078).
+
+- `POST /api/manage/festivals-import/dry-run`: body `{ csv, filename }`. Groups rows by festival and city, matches organizers, brands and series, and lists fills, conflicts and row outcomes. Changes nothing.
+- `POST /api/manage/festivals-import/commit`: body `{ csv, filename, batchId | null, lines, decisions }`. At most 10 file lines per request. `decisions` holds `ticks` (conflict keys where the file value wins), `picks` and `sameEvent` (edition choices by line), `moves` and `names`. The first chunk starts a batch and returns its `batchId`; send it with every later chunk. Rows the request budget did not reach come back in `pendingLines`. Re-sending a chunk adds nothing.
+- `GET /api/manage/festivals-import/batches`: imports, newest first, with counts only.
+- `POST /api/manage/festivals-import/batches/:id/undo`: body `{ after }`. Takes back up to 10 changes, newest first. Send `next` back as `after` until it is null. Anything changed since is kept and listed in `kept`; organizers the file made stay (shared organizer records are never deleted) and are listed in `organizersLeft`.
+
+The routes return 400 for an input problem, 403 for a non-owner, 404 for an unknown batch, 409 for a chunk sent to an undone batch, and 503 when the database is not configured.

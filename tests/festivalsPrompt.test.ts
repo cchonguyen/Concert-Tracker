@@ -108,7 +108,7 @@ test('commit posts the chunk to the commit route', async () => {
     filename: 'f.csv',
     batchId: 'b1',
     lines: [2, 3],
-    decisions: { ticks: {}, picks: {}, sameEvent: {} },
+    decisions: { ticks: [], picks: {}, sameEvent: {} },
   });
   assert.equal(calls[0].url, '/api/manage/festivals-import/commit');
   assert.equal(JSON.parse(String(calls[0].init?.body)).batchId, 'b1');
@@ -128,6 +128,7 @@ test('undo posts to the batch undo route with the id encoded', async () => {
   assert.equal(calls[0].url, '/api/manage/festivals-import/batches/a%2Fb/undo');
   assert.equal(calls[0].init?.method, 'POST');
   assert.equal(out.remaining, 3);
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { after: null });
 });
 
 test('a server error surfaces its error message', async () => {
