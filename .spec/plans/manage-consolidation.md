@@ -31,5 +31,5 @@ Slices:
 - 67.7 [UI / VISUAL] Festivals & series tab on the kit (Series, Brands, Editions, Organizers, Mine); Import festivals and Create series in the toolbar.
 - 67.8 [UI / VISUAL] Venues & places, People & labels and Genres on the kit.
 - 67.9 [UI / VISUAL] RecordLink: every name inside a record is a real link.
-- 67.10 [CORE / DATA] Shared group projects: migration 0079, writeArtistGroup, routes, read-time use, one-time copy of the owner's collaborations. Held until 0079 is applied.
+- 67.10 [CORE / DATA] Member group projects as Provisional proposals: migration 0079 (review queue kind group_project), propose and approve routes, Provisional rows in the list, Approve and Dismiss under Needs you. Held until 0079 is applied.
 - 67.11 [UI / VISUAL] Polish: poster headings, post-it empty states, shared Button everywhere in Manage, design-system docs.

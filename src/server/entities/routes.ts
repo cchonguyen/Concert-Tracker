@@ -1183,20 +1183,67 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   // Multi-artist collaboration / group project aliases
   router.get('/collaborations', async (_req, res) => {
     try {
-      const { listCollaborations } = await import('./collaborations');
-      res.json(await listCollaborations(store));
+      const { listCollaborations, withProposals } = await import('./collaborations');
+      const verified = await listCollaborations(store);
+      let open: Awaited<ReturnType<typeof store.listReviewItems>> = [];
+      try {
+        open = await store.listReviewItems({ status: 'open', kind: 'group_project' });
+      } catch (err) {
+        // Before migration 0079 the kind is not allowed yet; show verified rows only.
+        logServerError('entitiesRouter', err);
+      }
+      res.json(withProposals(verified, open));
     } catch (err) {
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  router.post('/collaborations', ownerOnly as any, async (req, res) => {
+  // Owner saves a group project as before. A signed-in member proposes one: a Provisional review item for the owner.
+  router.post('/collaborations', (_req: any, res: Response, next: () => void) =>
+    currentMember() ? next() : res.status(401).json({ error: 'Sign in to add a group project.' }), async (req, res) => {
     try {
-      const { saveCollaboration } = await import('./collaborations');
-      res.json(await saveCollaboration(store, req.body ?? {}));
+      const { saveCollaboration, groupProposalInput } = await import('./collaborations');
+      if (isOwner(currentMember())) {
+        res.json(await saveCollaboration(store, req.body ?? {}));
+        return;
+      }
+      if (req.body?.oldAlias) return res.status(403).json({ error: 'Only the owner can edit a group project.' });
+      const input = groupProposalInput(req.body ?? {});
+      const norm = normalizeName(input.alias);
+      const aliases = await store.getAliases();
+      if (aliases[norm]) return res.status(409).json({ error: 'That group project already exists.' });
+      const open = (await store.listReviewItems({ status: 'open', kind: 'group_project' })).find(
+        (r) => normalizeName(String((r.payload as { alias?: unknown }).alias ?? '')) === norm,
+      );
+      if (open) return res.json({ ok: true, proposed: true, duplicate: true, id: open.id });
+      const item = await store.addReviewItem({
+        kind: 'group_project',
+        payload: { alias: input.alias, partners: input.partners },
+      });
+      res.json({ ok: true, proposed: true, duplicate: false, id: item.id });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Owner approves a member's group project proposal: the existing save runs, then the item closes.
+  router.post('/collaborations/proposals/:id/approve', ownerOnly as any, async (req, res) => {
+    try {
+      const { saveCollaboration } = await import('./collaborations');
+      const item = (await store.listReviewItems({ kind: 'group_project' })).find((r) => r.id === String(req.params.id));
+      if (!item) return res.status(404).json({ error: 'No such proposal.' });
+      if (item.status !== 'open') return res.status(409).json({ error: 'That proposal is already closed.' });
+      const p = item.payload as { alias?: unknown; partners?: unknown };
+      const saved = await saveCollaboration(store, {
+        alias: String(p.alias ?? ''),
+        partners: Array.isArray(p.partners) ? p.partners.map((x) => String(x)) : [],
+      });
+      await store.resolveReviewItem(item.id, 'owner', 'promoted');
+      res.json(saved);
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(err instanceof Error && /required/.test(err.message) ? 400 : 500).json({ error: err instanceof Error ? err.message : String(err) });
     }
   });
 

@@ -92,6 +92,7 @@ Additive and idempotent (`supabase/migrations/0065_tour_ingestion.sql`, spec `do
 - Added columns: `event_series.coverage_status`, `venue_aliases.alias`, `logged_events.excluded_edition_ids`. `review_queue` gains kind `tour_stop` (payload: series slug, date, venue text; no member id).
 - Functions (service role only): `tour_suggest` (capture-bar candidates by artist and word similarity of place, drafts never offered) and `tour_commit` (batch, links, artists and change rows in one transaction, duplicates skipped).
 - `merge_canonical_series` also re-points tour links and artists to the kept series.
+- `review_queue` gains kind `group_project` (migration 0079; payload: group name and partner names only, no member id).
 - Extensions `pg_trgm` and `unaccent` live in the `extensions` schema. Match keys are computed in TypeScript (`normalizeName`), not in Postgres.
 
 ## Festivals import log (migration 0078)

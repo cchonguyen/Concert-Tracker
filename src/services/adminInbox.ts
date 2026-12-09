@@ -2,7 +2,7 @@
 import type { InboxEdition, InboxItem, InboxTrace } from './lineupApi';
 
 export type InboxKind = InboxItem['kind'];
-export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'tour_stop'];
+export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'tour_stop', 'group_project'];
 export const KIND_LABELS: Record<InboxKind, string> = {
   override: 'Changes people made',
   merge_suggestion: 'Possible duplicates',
@@ -10,6 +10,7 @@ export const KIND_LABELS: Record<InboxKind, string> = {
   formatting: 'Name and venue tidy-ups',
   failed_lookup: 'Lookups that did not work',
   tour_stop: 'Nights not on a tour',
+  group_project: 'Group projects to check',
 };
 
 export interface InboxGroup { kind: InboxKind; label: string; items: InboxItem[] }
