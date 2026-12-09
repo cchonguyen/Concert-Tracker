@@ -26,7 +26,7 @@ import { NeedsYou } from './manage/NeedsYou';
 import { loadNeedsYou, type NeedsYouCounts } from '../services/needsYou';
 import { ManageList } from './manage/ManageList';
 import { ManagePanel } from './manage/ManagePanel';
-import { ManageToolbar, SORT_OPTIONS } from './manage/ManageToolbar';
+import { ManageToolbar, SORT_OPTIONS, type ToolbarAction } from './manage/ManageToolbar';
 import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 import {
   parseManageParams,
@@ -168,6 +168,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [query, setQuery] = useState(init.q ?? '');
   const [sort, setSort] = useState<SortKey>('az');
   const [page, setPage] = useState(1);
+  const [actions, setActions] = useState<{ primary?: ToolbarAction; more?: ToolbarAction[] }>({});
   useEffect(() => {
     setPage(1);
   }, [kind, scope, archiveSection, query, sort]);
@@ -388,6 +389,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     if (isOwner && !sample && tabOfRoute(route).tab === 'needs') refreshNeeds();
     setOpenId(null);
     setQuery('');
+    setActions({});
     if (!(route.scope === 'archive' && route.section === 'artists')) setArtistPortraitFilter(undefined);
     const next: ManageRouteState =
       route.scope === 'archive'
@@ -420,31 +422,47 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   // The count a row shows: linked labels, or the events that point at the record.
   const rowCount = (e: Entity) =>
     e.kind === 'label' ? data.links.filter((l) => l.toId === e.id && l.role === 'has_label').length : (counts.get(e.id)?.length ?? 0);
-  const sorted = sortItems<MineRow>(
-    live.filter(matches).map((e) => ({ id: e.id, name: entityLabel(e), count: rowCount(e), entity: e })),
-    sort,
-  );
-  const pageNow = clampPage(page, sorted.length);
-  const rows = pageSlice(sorted, pageNow);
-  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
   const meta = KINDS.find((k) => k.kind === kind);
   const archive = scope === 'archive' && isOwner;
   // The search box belongs to a record list: not on Data health, History or an open record.
   // In the archive it filters the artists or editions; Lookups has no list to search.
   // Only the artists and editions lists in the archive have anything to filter.
-  const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions');
+  const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions' || archiveSection === 'brands');
   const showSearch = archive ? archiveFilters : isRecordKind(kind);
   const searchPlaceholder = archive
     ? archiveSection === 'artists'
       ? 'Find artists in the archive by name or AKA'
       : archiveSection === 'series'
         ? 'Find series by name, brand or alias'
+        : archiveSection === 'brands'
+          ? 'Find brands by name or alias'
         : archiveSection === 'genres'
           ? 'Find genres by name or alias'
           : 'Search name, series or venue'
     : `Find ${meta?.label.toLowerCase()} by name or AKA`;
   // Sort applies to the record lists and to the archive's artists.
-  const sortable = archive ? archiveSection === 'artists' : isRecordKind(kind);
+  // The sort options each list offers; a sort the list does not offer falls back to its first option.
+  const sortOptions: MenuOption<SortKey>[] | undefined = !archive
+    ? isRecordKind(kind)
+      ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count]
+      : undefined
+    : archiveSection === 'artists'
+      ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count]
+      : archiveSection === 'series'
+        ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most editions' }]
+        : archiveSection === 'brands'
+          ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most series' }]
+          : archiveSection === 'editions'
+            ? [{ value: 'recent', label: 'Newest year' }, SORT_OPTIONS.az, SORT_OPTIONS.za]
+            : undefined;
+  const effectiveSort: SortKey = sortOptions && !sortOptions.some((o) => o.value === sort) ? sortOptions[0].value : sort;
+  const sorted = sortItems<MineRow>(
+    live.filter(matches).map((e) => ({ id: e.id, name: entityLabel(e), count: rowCount(e), entity: e })),
+    effectiveSort,
+  );
+  const pageNow = clampPage(page, sorted.length);
+  const rows = pageSlice(sorted, pageNow);
+  const letters = effectiveSort === 'az' || effectiveSort === 'za' ? letterPages(sorted) : undefined;
 
   // The tab row and chip row: the tab and chip the current route shows.
   const { tab, chip } = tabOfRoute({ scope: archive ? 'archive' : 'mine', kind, section: archiveSection });
@@ -500,9 +518,11 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             rememberManageSearch(buildManageSearch(route));
           }}
           placeholder={searchPlaceholder}
-          sort={sortable ? sort : undefined}
-          sortOptions={sortable ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count] : undefined}
+          sort={sortOptions ? effectiveSort : undefined}
+          sortOptions={sortOptions}
           onSort={setSort}
+          primary={actions.primary}
+          more={actions.more}
         >
           {archive && archiveSection === 'editions' && (
             <MenuButton
@@ -553,7 +573,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             events={events}
             initialPortraitFilter={artistPortraitFilter}
             onEventsChanged={onEventsChanged}
-            sort={sort}
+            sort={effectiveSort}
+            onActions={setActions}
           />
         </>
       ) : kind === 'review' ? (
@@ -711,7 +732,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               }}
               noun={{ one: meta?.one ?? 'record', many: meta?.label.toLowerCase() ?? 'records' }}
               letters={letters}
-              grouped={sort === 'az' || sort === 'za'}
+              grouped={effectiveSort === 'az' || effectiveSort === 'za'}
               renderRow={(item) => {
                 const e = item.entity;
                 const akas = data.aliases.filter((a) => a.entityId === e.id).length;

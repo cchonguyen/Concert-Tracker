@@ -63,8 +63,9 @@ import {
 } from '../services/manageNav';
 import { useKeptScroll } from './useKeptScroll';
 import { ManageList } from './manage/ManageList';
+import type { ToolbarAction } from './manage/ManageToolbar';
 import { ManagePanel } from './manage/ManagePanel';
-import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
+import { PAGE_SIZE, clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 
 // Global Archive (owner only, spec Phase 4). Each section is one body rendered by ManageView:
 // Artists, Series, Brands, Genres, Editions & Lineups, Lookups, Changes. Counts only; no member names. Never writes a personal log.
@@ -166,6 +167,7 @@ export const CanonicalArchive: React.FC<{
   initialPortraitFilter?: PortraitFilter;
   onEventsChanged?: () => void;
   sort?: SortKey;
+  onActions?: (a: { primary?: ToolbarAction; more?: ToolbarAction[] }) => void;
 }> = ({
   section,
   query,
@@ -174,13 +176,14 @@ export const CanonicalArchive: React.FC<{
   initialPortraitFilter,
   onEventsChanged,
   sort,
+  onActions,
 }) => {
   if (section === 'lookups') return <ArchiveLookups onEventsChanged={onEventsChanged} />;
   if (section === 'changes') return <ArchiveChanges />;
-  if (section === 'series') return <ArchiveSeries query={query} />;
-  if (section === 'brands') return <ArchiveBrands query={query} />;
+  if (section === 'series') return <ArchiveSeries query={query} sort={sort} onActions={onActions} />;
+  if (section === 'brands') return <ArchiveBrands query={query} sort={sort} />;
   if (section === 'genres') return <GenresPanel query={query} events={events} />;
-  if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} />;
+  if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} sort={sort} />;
   return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} sort={sort} />;
 };
 
@@ -563,7 +566,14 @@ const BrandSeriesList: React.FC<{ brand: BrandRecord; open: boolean; onToggle: (
   );
 };
 
-const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
+// A brand row on the list kit: the name sorts and pages it, the brand is what it shows.
+type BrandRow = ListItem & { b: BrandRecord };
+
+const ArchiveBrands: React.FC<{ query: string; sort?: SortKey }> = ({ query, sort = 'az' }) => {
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [query, sort]);
   const [brands, setBrands] = useState<BrandRecord[] | null>(null);
   const [organizations, setOrganizations] = useState<Array<{ id: string; name: string }>>([]);
   const [editing, setEditing] = useState<{ id: string; mode: 'rename' | 'merge' } | null>(null);
@@ -601,6 +611,12 @@ const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
     if (!q) return rows;
     return rows.filter((b) => [b.name, ...b.aliases].some((n) => n.toLowerCase().includes(q)));
   }, [brands, query]);
+
+  const rowItems: BrandRow[] = visible.map((b) => ({ id: b.id, name: b.name, count: b.series.length, b }));
+  const sorted = sortItems<BrandRow>(rowItems, sort);
+  const pageNow = clampPage(page, sorted.length);
+  const rows = pageSlice(sorted, pageNow);
+  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
 
   const run = async (text: string, action: () => Promise<{ id: string }>) => {
     setBusy(true);
@@ -642,9 +658,19 @@ const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
       )}
       {brands && brands.length === 0 && <p className="text-sm text-text-muted">No brands yet. A brand appears once a series has one.</p>}
       {visible.length > 0 && (
-        <Ledger>
-          {visible.map((b) => (
-            <Ledger.Row key={b.id} edge="none" className="flex-col items-stretch gap-2 p-3">
+        <ManageList
+          items={rows}
+          total={sorted.length}
+          page={pageNow}
+          onPage={(p) => {
+            setPage(p);
+            window.scrollTo({ top: 0 });
+          }}
+          noun={{ one: 'brand', many: 'brands' }}
+          letters={letters}
+          grouped={sort === 'az' || sort === 'za'}
+          renderRow={({ b }) => (
+            <Ledger.Row edge="none" className="flex-col items-stretch gap-2 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium text-text">{b.name}</span>
                 <span className="text-xs text-text-muted">{b.organizationId ? orgName.get(b.organizationId) ?? 'Organization' : 'No organization'}</span>
@@ -734,14 +760,21 @@ const ArchiveBrands: React.FC<{ query: string }> = ({ query }) => {
                 </form>
               )}
             </Ledger.Row>
-          ))}
-        </Ledger>
+          )}
+        />
       )}
     </section>
   );
 };
 
-const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
+// A series row on the list kit: the name sorts and pages it, the summary is what it shows.
+type SeriesRow = ListItem & { s: SeriesSummary };
+
+const ArchiveSeries: React.FC<{ query: string; sort?: SortKey; onActions?: (a: { primary?: ToolbarAction; more?: ToolbarAction[] }) => void }> = ({
+  query,
+  sort = 'az',
+  onActions,
+}) => {
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [brandFilter, setBrandFilter] = useState('');
   const [debouncedBrand, setDebouncedBrand] = useState('');
@@ -755,6 +788,10 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
 
   const [creating, setCreating] = useState(false);
   const [importingFestivals, setImportingFestivals] = useState(false);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [query, brandFilter, sort]);
   const [newKind, setNewKind] = useState<SeriesKind>('festival');
   const [newName, setNewName] = useState('');
   const [newBrand, setNewBrand] = useState('');
@@ -874,6 +911,19 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
 
   useKeptScroll('archive:series', !detailSlug, seriesList !== null);
 
+  // The toolbar actions for this list. None while a series is open.
+  useEffect(() => {
+    if (detailSlug) {
+      onActions?.({});
+      return;
+    }
+    onActions?.({
+      primary: { label: 'Import festivals', onClick: () => setImportingFestivals(true) },
+      more: [{ label: creating ? 'Cancel new series' : 'New series', onClick: () => setCreating((v) => !v) }],
+    });
+    return () => onActions?.({});
+  }, [onActions, creating, detailSlug]);
+
   if (detailSlug) {
     return (
       <div className="space-y-4">
@@ -909,6 +959,12 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
 
   const brands = [...new Set((seriesList ?? []).map((s) => s.brand).filter((b): b is string => Boolean(b)))].sort();
 
+  const rowItems: SeriesRow[] = (seriesList ?? []).map((s) => ({ id: s.slug, name: s.name, count: s.editionCount, s }));
+  const sorted = sortItems<SeriesRow>(rowItems, sort);
+  const pageNow = clampPage(page, sorted.length);
+  const rows = pageSlice(sorted, pageNow);
+  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
+
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -926,12 +982,6 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
             <option key={b} value={b} />
           ))}
         </datalist>
-        <Button onClick={() => setImportingFestivals(true)} className="ml-auto">
-          Import festivals
-        </Button>
-        <Button onClick={() => setCreating((v) => !v)}>
-          {creating ? 'Cancel' : '+ New series'}
-        </Button>
       </div>
 
       {importingFestivals && (
@@ -1075,8 +1125,18 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
       ) : seriesList.length === 0 ? (
         <p className="text-sm text-text-muted">{query || brandFilter ? 'No series match.' : 'No series yet.'}</p>
       ) : (
-        <Ledger>
-          {seriesList.map((s) => {
+        <ManageList
+          items={rows}
+          total={sorted.length}
+          page={pageNow}
+          onPage={(p) => {
+            setPage(p);
+            window.scrollTo({ top: 0 });
+          }}
+          noun={{ one: 'series', many: 'series' }}
+          letters={letters}
+          grouped={sort === 'az' || sort === 'za'}
+          renderRow={({ s }) => {
             const url = seriesUrl(s.slug, { q: query || undefined });
             const place = s.kind !== 'tour' ? formatPlaceLabel(s) : '';
             return (
@@ -1103,8 +1163,8 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
                 </a>
               </Ledger.Row>
             );
-          })}
-        </Ledger>
+          }}
+        />
       )}
     </section>
   );
@@ -1568,7 +1628,18 @@ const SeriesDetail: React.FC<{
   );
 };
 
-const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEventsChanged?: () => void }> = ({ query, status, onEventsChanged }) => {
+const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEventsChanged?: () => void; sort?: SortKey }> = ({
+  query,
+  status,
+  onEventsChanged,
+  sort,
+}) => {
+  // The list kit's sort for editions: A to Z, Z to A, or the newest year (the server's default).
+  const serverSort: 'recent' | 'az' | 'za' = sort === 'az' || sort === 'za' ? sort : 'recent';
+  const [pageNo, setPageNo] = useState(1);
+  useEffect(() => {
+    setPageNo(1);
+  }, [query, status, serverSort]);
   // The page is the first 200 matches of the filter (searched across the whole catalog); `total` counts every match.
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [page, setPage] = useState<{ editions: CanonicalEditionSummary[]; total: number; hasMore: boolean } | null>(null);
@@ -1593,14 +1664,16 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        setPage(await canonicalApi.editions(debouncedQuery, status, signal));
+        setPage(
+          await canonicalApi.editions(debouncedQuery, status, signal, { offset: (pageNo - 1) * PAGE_SIZE, limit: PAGE_SIZE, sort: serverSort }),
+        );
         setError(null);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(messageOf(err));
       }
     },
-    [debouncedQuery, status],
+    [debouncedQuery, status, pageNo, serverSort],
   );
 
   useEffect(() => {
@@ -1746,10 +1819,7 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
         <p className="text-sm text-text-muted">{query || status !== 'all' ? 'No editions match.' : 'No editions yet. Find a lineup under Lineup lookups to add one.'}</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono text-xs tabular-nums text-text-muted" role="status">
-              {page.hasMore ? `Showing ${page.editions.length} of ${page.total}` : `${page.total} ${page.total === 1 ? 'edition' : 'editions'}`}
-            </p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {selectMode && (
                 <>
@@ -1773,8 +1843,17 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
               </Button>
             </div>
           </div>
-          <Ledger>
-            {page.editions.map((e) => {
+          <ManageList
+            items={page.editions}
+            total={page.total}
+            page={pageNo}
+            onPage={(p) => {
+              setPageNo(p);
+              window.scrollTo({ top: 0 });
+            }}
+            noun={{ one: 'edition', many: 'editions' }}
+            grouped={serverSort !== 'recent'}
+            renderRow={(e) => {
               const url = editionUrl(e.id, { status, q: query || undefined });
               const checked = selectedIds.has(e.id);
               const dateSummary = e.weekends.length > 1
@@ -1829,8 +1908,8 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
                   </a>
                 </Ledger.Row>
               );
-            })}
-          </Ledger>
+            }}
+          />
         </>
       )}
       {mergeEditions && (
