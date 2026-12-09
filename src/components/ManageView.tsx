@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Layers, MapPin, Mic2, Plus, Search, Tag, Undo2, Users } from 'lucide-react';
+import { Building2, Layers, MapPin, Mic2, Plus, Tag, Undo2, Users } from 'lucide-react';
 import { canonicalApi, entitiesApi, LoggedEvent, type LineupStatus } from '../services/lineupApi';
 import { ReaderPanel } from './ReaderPanel';
 import { FinderReadoutPanel } from './FinderReadoutPanel';
@@ -24,6 +24,10 @@ import { useIsOwner, useMe } from './MeContext';
 import { Notice } from './ui/Notice';
 import { NeedsYou } from './manage/NeedsYou';
 import { loadNeedsYou, type NeedsYouCounts } from '../services/needsYou';
+import { ManageList } from './manage/ManageList';
+import { ManagePanel } from './manage/ManagePanel';
+import { ManageToolbar, SORT_OPTIONS } from './manage/ManageToolbar';
+import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 import {
   parseManageParams,
   buildManageUrl,
@@ -37,6 +41,9 @@ import {
   MANAGE_TABS,
   type ManageRouteState,
 } from '../services/manageNav';
+
+// A record row on the list kit: the label sorts and pages it, the entity is what it shows.
+type MineRow = ListItem & { entity: Entity };
 
 const ORIGIN_BADGE: Record<ArtistOrigin, string> = {
   from_me: 'From me',
@@ -159,6 +166,11 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   });
   const [openId, setOpenId] = useState<string | null>(init.id ?? target?.id ?? null);
   const [query, setQuery] = useState(init.q ?? '');
+  const [sort, setSort] = useState<SortKey>('az');
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [kind, scope, archiveSection, query, sort]);
 
   const isOwner = useIsOwner();
   const sample = useMe().sample;
@@ -405,16 +417,23 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const q = norm(query);
   const matches = (e: Entity) =>
     !q || norm(entityLabel(e)).includes(q) || data.aliases.some((a) => a.entityId === e.id && a.aliasNormalized.includes(q));
-  const list = live
-    .filter(matches)
-    .sort((a, b) => (counts.get(b.id)?.length ?? 0) - (counts.get(a.id)?.length ?? 0) || entityLabel(a).localeCompare(entityLabel(b)));
+  // The count a row shows: linked labels, or the events that point at the record.
+  const rowCount = (e: Entity) =>
+    e.kind === 'label' ? data.links.filter((l) => l.toId === e.id && l.role === 'has_label').length : (counts.get(e.id)?.length ?? 0);
+  const sorted = sortItems<MineRow>(
+    live.filter(matches).map((e) => ({ id: e.id, name: entityLabel(e), count: rowCount(e), entity: e })),
+    sort,
+  );
+  const pageNow = clampPage(page, sorted.length);
+  const rows = pageSlice(sorted, pageNow);
+  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
   const meta = KINDS.find((k) => k.kind === kind);
   const archive = scope === 'archive' && isOwner;
   // The search box belongs to a record list: not on Data health, History or an open record.
   // In the archive it filters the artists or editions; Lookups has no list to search.
   // Only the artists and editions lists in the archive have anything to filter.
   const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions');
-  const showSearch = archive ? archiveFilters : isRecordKind(kind) && !(open && open.kind === kind);
+  const showSearch = archive ? archiveFilters : isRecordKind(kind);
   const searchPlaceholder = archive
     ? archiveSection === 'artists'
       ? 'Find artists in the archive by name or AKA'
@@ -424,6 +443,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
           ? 'Find genres by name or alias'
           : 'Search name, series or venue'
     : `Find ${meta?.label.toLowerCase()} by name or AKA`;
+  // Sort applies to the record lists and to the archive's artists.
+  const sortable = archive ? archiveSection === 'artists' : isRecordKind(kind);
 
   // The tab row and chip row: the tab and chip the current route shows.
   const { tab, chip } = tabOfRoute({ scope: archive ? 'archive' : 'mine', kind, section: archiveSection });
@@ -458,37 +479,31 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
 
       {/* The search box and the edition filter share one row. */}
       {(showSearch || (archive && archiveSection === 'editions')) && (
-        <div className="flex items-center gap-2">
-          {showSearch && (
-            <label className="relative block min-w-0 flex-1">
-              <Search className="pointer-events-none absolute left-2.5 top-3 h-4 w-4 text-text-muted sm:top-2.5" />
-              <input
-                className={`${control} pl-8`}
-                value={query}
-                onChange={(e) => {
-                  const nextQ = e.target.value;
-                  setQuery(nextQ);
-                  const route: ManageRouteState = archive
-                    ? {
-                        scope: 'archive',
-                        section: archiveSection,
-                        status: archiveSection === 'editions' && editionStatus !== 'all' ? editionStatus : undefined,
-                        q: nextQ.trim() || undefined,
-                      }
-                    : {
-                        scope: 'mine',
-                        kind,
-                        q: nextQ.trim() || undefined,
-                      };
-                  const url = buildManageUrl(route, window.location.pathname);
-                  window.history.replaceState(null, '', url);
-                  rememberManageSearch(buildManageSearch(route));
-                }}
-                placeholder={searchPlaceholder}
-                aria-label="Find"
-              />
-            </label>
-          )}
+        <ManageToolbar
+          query={query}
+          onQuery={(nextQ) => {
+            setQuery(nextQ);
+            const route: ManageRouteState = archive
+              ? {
+                  scope: 'archive',
+                  section: archiveSection,
+                  status: archiveSection === 'editions' && editionStatus !== 'all' ? editionStatus : undefined,
+                  q: nextQ.trim() || undefined,
+                }
+              : {
+                  scope: 'mine',
+                  kind,
+                  q: nextQ.trim() || undefined,
+                };
+            const url = buildManageUrl(route, window.location.pathname);
+            window.history.replaceState(null, '', url);
+            rememberManageSearch(buildManageSearch(route));
+          }}
+          placeholder={searchPlaceholder}
+          sort={sortable ? sort : undefined}
+          sortOptions={sortable ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count] : undefined}
+          onSort={setSort}
+        >
           {archive && archiveSection === 'editions' && (
             <MenuButton
               label="Edition status"
@@ -508,7 +523,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               }}
             />
           )}
-        </div>
+        </ManageToolbar>
       )}
 
       {notice && (
@@ -538,6 +553,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             events={events}
             initialPortraitFilter={artistPortraitFilter}
             onEventsChanged={onEventsChanged}
+            sort={sort}
           />
         </>
       ) : kind === 'review' ? (
@@ -684,92 +700,86 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
               </button>
             </form>
           )}
-          {open && open.kind === kind && !list.some((e) => e.id === open.id) && (
-            <ManageEntry
-              key={open.id}
-              entity={open}
-              data={data}
-              events={counts.get(open.id) ?? []}
-              allEvents={events}
-              duplicates={(duplicateOf.get(open.id) ?? []).map((id) => byId.get(id)!).filter(Boolean)}
-              onBack={closeEntity}
-              onOpen={(id) => openEntity(id)}
-              onOpenEvent={onOpenEvent}
-              onOpenTable={onOpenTable}
-              onChanged={changed}
-            />
-          )}
-          {list.length ? (
-            <Ledger>
-              {list.map((e) => {
-                const n = e.kind === 'label' ? data.links.filter((l) => l.toId === e.id && l.role === 'has_label').length : (counts.get(e.id)?.length ?? 0);
+          <div className={open && open.kind === kind ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-4' : ''}>
+            <ManageList
+              items={rows}
+              total={sorted.length}
+              page={pageNow}
+              onPage={(p) => {
+                setPage(p);
+                window.scrollTo({ top: 0 });
+              }}
+              noun={{ one: meta?.one ?? 'record', many: meta?.label.toLowerCase() ?? 'records' }}
+              letters={letters}
+              grouped={sort === 'az' || sort === 'za'}
+              renderRow={(item) => {
+                const e = item.entity;
                 const akas = data.aliases.filter((a) => a.entityId === e.id).length;
                 const hosts = e.kind === 'series' ? data.links.filter((l) => l.fromId === e.id && l.role === 'hosted_by').length : 0;
                 const hasDup = duplicateOf.has(e.id);
                 const isOpen = open?.id === e.id && open.kind === kind;
                 return (
-                  <React.Fragment key={e.id}>
-                    <Ledger.Row edge={hasDup ? 'needs' : 'none'} selected={isOpen} className="row-hover hover:border-l-4">
-                      <a
-                        href={entityUrl(kind, e.id)}
-                        onClick={(ev) => {
-                          if (isModifiedClick(ev)) return;
-                          ev.preventDefault();
-                          if (isOpen) closeEntity();
-                          else openEntity(e.id);
-                        }}
-                        className="flex w-full items-baseline gap-3 px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                      >
-                        <span className="min-w-0 flex-1 truncate text-sm text-text">{entityLabel(e)}</span>
-                        {hasDup && (
-                          <span title="Another record looks like the same one">
-                            <HintPill tone="needs">Look-alike</HintPill>
-                          </span>
-                        )}
-                        {e.kind === 'artist' &&
-                          (origins.get(normalizeName(e.name)) ?? []).map((o) => (
-                            <Pill key={o} tone="neutral">
-                              {ORIGIN_BADGE[o]}
-                            </Pill>
-                          ))}
-                        {akas > 0 && <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">{akas} AKA</span>}
-                        {hosts > 0 && <span className="shrink-0 text-[11px] text-text-muted">hosted</span>}
-                        {e.kind === 'label' && typeof e.attrs.group === 'string' && <span className="shrink-0 text-[11px] text-text-muted">{e.attrs.group}</span>}
-                        <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-text-muted">{e.kind === 'organization' ? '' : n}</span>
-                      </a>
-                    </Ledger.Row>
-                    {isOpen && open && (
-                      <div className="border-b border-line bg-surface-0 p-3">
-                        <ManageEntry
-                          key={open.id}
-                          entity={open}
-                          data={data}
-                          events={counts.get(open.id) ?? []}
-                          allEvents={events}
-                          duplicates={(duplicateOf.get(open.id) ?? []).map((id) => byId.get(id)!).filter(Boolean)}
-                          onBack={closeEntity}
-                          onOpen={(id) => openEntity(id)}
-                          onOpenEvent={onOpenEvent}
-                          onOpenTable={onOpenTable}
-                          onChanged={changed}
-                        />
-                      </div>
-                    )}
-                  </React.Fragment>
+                  <Ledger.Row edge={hasDup ? 'needs' : 'none'} selected={isOpen} className="row-hover hover:border-l-4">
+                    <a
+                      href={entityUrl(kind, e.id)}
+                      onClick={(ev) => {
+                        if (isModifiedClick(ev)) return;
+                        ev.preventDefault();
+                        if (isOpen) closeEntity();
+                        else openEntity(e.id);
+                      }}
+                      className="flex w-full items-baseline gap-3 px-3 py-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm text-text">{entityLabel(e)}</span>
+                      {hasDup && (
+                        <span title="Another record looks like the same one">
+                          <HintPill tone="needs">Look-alike</HintPill>
+                        </span>
+                      )}
+                      {e.kind === 'artist' &&
+                        (origins.get(normalizeName(e.name)) ?? []).map((o) => (
+                          <Pill key={o} tone="neutral">
+                            {ORIGIN_BADGE[o]}
+                          </Pill>
+                        ))}
+                      {akas > 0 && <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">{akas} AKA</span>}
+                      {hosts > 0 && <span className="shrink-0 text-[11px] text-text-muted">hosted</span>}
+                      {e.kind === 'label' && typeof e.attrs.group === 'string' && <span className="shrink-0 text-[11px] text-text-muted">{e.attrs.group}</span>}
+                      <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-text-muted">{e.kind === 'organization' ? '' : item.count}</span>
+                    </a>
+                  </Ledger.Row>
                 );
-              })}
-            </Ledger>
-          ) : (
-            <p className="text-sm text-text-muted">
-              {live.length
-                ? 'Nothing matches.'
-                : kind === 'organization'
-                  ? 'No organizations yet. Add the promoters and record labels that put on your series.'
-                  : kind === 'label'
-                    ? 'No labels yet. Add one, such as Outdoor with the group Indoor/Outdoor, then put it on venues and series.'
-                  : `No ${meta?.label.toLowerCase()} yet. They appear here from the names on your events.`}
-            </p>
-          )}
+              }}
+              empty={
+                <p className="text-sm text-text-muted">
+                  {live.length
+                    ? 'Nothing matches.'
+                    : kind === 'organization'
+                      ? 'No organizations yet. Add the promoters and record labels that put on your series.'
+                      : kind === 'label'
+                        ? 'No labels yet. Add one, such as Outdoor with the group Indoor/Outdoor, then put it on venues and series.'
+                        : `No ${meta?.label.toLowerCase()} yet. They appear here from the names on your events.`}
+                </p>
+              }
+            />
+            {open && open.kind === kind && (
+              <ManagePanel open title={entityLabel(open)} onClose={closeEntity}>
+                <ManageEntry
+                  key={open.id}
+                  entity={open}
+                  data={data}
+                  events={counts.get(open.id) ?? []}
+                  allEvents={events}
+                  duplicates={(duplicateOf.get(open.id) ?? []).map((id) => byId.get(id)!).filter(Boolean)}
+                  onBack={closeEntity}
+                  onOpen={(id) => openEntity(id)}
+                  onOpenEvent={onOpenEvent}
+                  onOpenTable={onOpenTable}
+                  onChanged={changed}
+                />
+              </ManagePanel>
+            )}
+          </div>
         </section>
       )}
     </div>

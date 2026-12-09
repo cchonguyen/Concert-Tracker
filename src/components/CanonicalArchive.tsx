@@ -62,6 +62,9 @@ import {
   seriesUrl,
 } from '../services/manageNav';
 import { useKeptScroll } from './useKeptScroll';
+import { ManageList } from './manage/ManageList';
+import { ManagePanel } from './manage/ManagePanel';
+import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 
 // Global Archive (owner only, spec Phase 4). Each section is one body rendered by ManageView:
 // Artists, Series, Brands, Genres, Editions & Lineups, Lookups, Changes. Counts only; no member names. Never writes a personal log.
@@ -162,6 +165,7 @@ export const CanonicalArchive: React.FC<{
   events: LoggedEvent[];
   initialPortraitFilter?: PortraitFilter;
   onEventsChanged?: () => void;
+  sort?: SortKey;
 }> = ({
   section,
   query,
@@ -169,6 +173,7 @@ export const CanonicalArchive: React.FC<{
   events,
   initialPortraitFilter,
   onEventsChanged,
+  sort,
 }) => {
   if (section === 'lookups') return <ArchiveLookups onEventsChanged={onEventsChanged} />;
   if (section === 'changes') return <ArchiveChanges />;
@@ -176,13 +181,24 @@ export const CanonicalArchive: React.FC<{
   if (section === 'brands') return <ArchiveBrands query={query} />;
   if (section === 'genres') return <GenresPanel query={query} events={events} />;
   if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} />;
-  return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} />;
+  return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} sort={sort} />;
 };
 
-const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: PortraitFilter }> = ({ query, initialPortraitFilter }) => {
+// An artist row on the list kit: the name sorts and pages it, the summary is what it shows.
+type ArtistRow = ListItem & { artist: CanonicalArtistSummary };
+
+const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: PortraitFilter; sort?: SortKey }> = ({
+  query,
+  initialPortraitFilter,
+  sort = 'az',
+}) => {
   const [artists, setArtists] = useState<CanonicalArtistSummary[] | null>(null);
   const [portraitHealth, setPortraitHealth] = useState<PortraitHealthCounts | null>(null);
   const [portraitFilter, setPortraitFilter] = useState<PortraitFilter>(initialPortraitFilter ?? 'all');
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [query, sort, portraitFilter]);
   const [backfilling, setBackfilling] = useState(false);
   const [backfillNotice, setBackfillNotice] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[]; portrait: ArtistPortrait | null } | null>(null);
@@ -340,6 +356,14 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
       (!q || a.name.toLowerCase().includes(q) || a.key.includes(q) || a.akas.some((k) => k.includes(q))),
   );
 
+  const rowItems: ArtistRow[] = shown.map((a) => ({ id: a.key, name: a.name, count: a.editionsCount, artist: a }));
+  const sorted = sortItems<ArtistRow>(rowItems, sort);
+  const pageNow = clampPage(page, sorted.length);
+  const rows = pageSlice(sorted, pageNow);
+  const letters = sort === 'az' || sort === 'za' ? letterPages(sorted) : undefined;
+  const emptyLine =
+    artists && artists.length === 0 ? 'No artists yet.' : q ? `No artist matches "${query}".` : 'No artists match this portrait filter.';
+
   return (
     <section className="space-y-3">
       <ArtistCleanupPanel onApplied={() => void loadList()} />
@@ -383,30 +407,21 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
 
       {noticeLine}
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      {detail && !shown.some((a) => a.key === detail.artist.key) && (
-        <CanonicalArtistEntry
-          artist={detail.artist}
-          appearances={detail.appearances}
-          artists={artists ?? []}
-          portrait={detail.portrait}
-          onPortraitChanged={(next) => handlePortraitUpdated(detail.artist.key, next)}
-          onBack={handleBackToArtists}
-          onChanged={(entry, key) => void changed(entry, key)}
-        />
-      )}
-      {artists === null ? (
-        <span role="status" aria-label="Loading artists" className="inline-flex items-center text-text-muted">
-          <Equalizer />
-        </span>
-      ) : artists.length === 0 ? (
-        <p className="text-sm text-text-muted">No artists yet.</p>
-      ) : shown.length === 0 ? (
-        <p className="text-sm text-text-muted">
-          {q ? `No artist matches "${query}".` : 'No artists match this portrait filter.'}
-        </p>
-      ) : (
-        <Ledger>
-          {shown.map((a) => {
+      <div className={detail ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-4' : ''}>
+        <ManageList
+          items={rows}
+          total={sorted.length}
+          page={pageNow}
+          onPage={(p) => {
+            setPage(p);
+            window.scrollTo({ top: 0 });
+          }}
+          noun={{ one: 'artist', many: 'artists' }}
+          letters={letters}
+          grouped={sort === 'az' || sort === 'za'}
+          loading={artists === null}
+          renderRow={(item) => {
+            const a = item.artist;
             const url = canonicalArtistUrl(a.key, { q: query || undefined });
             const isOpen = detail?.artist.key === a.key;
             const thumbKey =
@@ -422,55 +437,54 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
                       ? { label: 'Manual', tone: 'accent' as const }
                       : null;
             return (
-              <React.Fragment key={a.key}>
-                <Ledger.Row edge="none" selected={isOpen} className="row-hover hover:border-l-4">
-                  <a
-                    href={url}
-                    onClick={(e) => {
-                      if (isModifiedClick(e)) return;
-                      e.preventDefault();
-                      if (isOpen) {
-                        handleBackToArtists();
-                        return;
-                      }
-                      window.history.pushState({ fromManageList: true }, '', url);
-                      rememberManageSearch(new URL(url, window.location.origin).search);
-                      window.dispatchEvent(new PopStateEvent('popstate'));
-                    }}
-                    className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                  >
-                    <ArtistThumb artistKey={a.key} name={a.name} portraitKey={thumbKey} />
-                    <span className="font-medium text-text">{a.name}</span>
-                    {a.origins.map((o) => (
-                      <Pill key={o} tone="neutral">{ORIGIN_LABEL[o]}</Pill>
-                    ))}
-                    {portraitBadge && <Pill tone={portraitBadge.tone}>{portraitBadge.label}</Pill>}
-                    <span className="text-[11px] text-text-faint">{a.mbid ? 'MusicBrainz' : 'No MusicBrainz id'}</span>
-                    {a.akas.length > 0 && <span className="basis-full pl-9 text-xs text-text-faint">Also known as {a.akas.join(', ')}</span>}
-                    <span className="ml-auto font-mono text-xs tabular-nums text-text-muted">
-                      {a.editionsCount} billed {a.editionsCount === 1 ? 'edition' : 'editions'}
-                      {a.communityCount === null ? '' : ` · ${a.communityCount} community`}
-                    </span>
-                  </a>
-                </Ledger.Row>
-                {isOpen && detail && (
-                  <div className="border-b border-line bg-surface-0 p-3">
-                    <CanonicalArtistEntry
-                      artist={detail.artist}
-                      appearances={detail.appearances}
-                      artists={artists ?? []}
-                      portrait={detail.portrait}
-                      onPortraitChanged={(next) => handlePortraitUpdated(detail.artist.key, next)}
-                      onBack={handleBackToArtists}
-                      onChanged={(entry, key) => void changed(entry, key)}
-                    />
-                  </div>
-                )}
-              </React.Fragment>
+              <Ledger.Row edge="none" selected={isOpen} className="row-hover hover:border-l-4">
+                <a
+                  href={url}
+                  onClick={(e) => {
+                    if (isModifiedClick(e)) return;
+                    e.preventDefault();
+                    if (isOpen) {
+                      handleBackToArtists();
+                      return;
+                    }
+                    window.history.pushState({ fromManageList: true }, '', url);
+                    rememberManageSearch(new URL(url, window.location.origin).search);
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }}
+                  className="flex w-full flex-wrap items-center gap-2 px-3 py-2.5 text-left text-sm focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                >
+                  <ArtistThumb artistKey={a.key} name={a.name} portraitKey={thumbKey} />
+                  <span className="font-medium text-text">{a.name}</span>
+                  {a.origins.map((o) => (
+                    <Pill key={o} tone="neutral">{ORIGIN_LABEL[o]}</Pill>
+                  ))}
+                  {portraitBadge && <Pill tone={portraitBadge.tone}>{portraitBadge.label}</Pill>}
+                  <span className="text-[11px] text-text-faint">{a.mbid ? 'MusicBrainz' : 'No MusicBrainz id'}</span>
+                  {a.akas.length > 0 && <span className="basis-full pl-9 text-xs text-text-faint">Also known as {a.akas.join(', ')}</span>}
+                  <span className="ml-auto font-mono text-xs tabular-nums text-text-muted">
+                    {a.editionsCount} billed {a.editionsCount === 1 ? 'edition' : 'editions'}
+                    {a.communityCount === null ? '' : ` · ${a.communityCount} community`}
+                  </span>
+                </a>
+              </Ledger.Row>
             );
-          })}
-        </Ledger>
-      )}
+          }}
+          empty={<p className="text-sm text-text-muted">{emptyLine}</p>}
+        />
+        {detail && (
+          <ManagePanel open title={detail.artist.name} onClose={handleBackToArtists}>
+            <CanonicalArtistEntry
+              artist={detail.artist}
+              appearances={detail.appearances}
+              artists={artists ?? []}
+              portrait={detail.portrait}
+              onPortraitChanged={(next) => handlePortraitUpdated(detail.artist.key, next)}
+              onBack={handleBackToArtists}
+              onChanged={(entry, key) => void changed(entry, key)}
+            />
+          </ManagePanel>
+        )}
+      </div>
     </section>
   );
 };
