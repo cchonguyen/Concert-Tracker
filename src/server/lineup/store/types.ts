@@ -66,10 +66,14 @@ export function editionMatchesStatusFilter(status: string | undefined | null, fi
   return status === filter;
 }
 
+export type CanonicalEditionSort = 'recent' | 'az' | 'za';
+
 export interface CanonicalEditionPageOptions {
   query?: string;
   status?: CanonicalEditionStatusFilter;
   limit: number;
+  offset?: number;
+  sort?: CanonicalEditionSort;
 }
 
 export interface CanonicalEditionPage<T = Edition> {
@@ -89,6 +93,7 @@ export function canonicalEditionPage<T extends CanonicalEditionListRow>(
 ): CanonicalEditionPage<T> {
   const query = (options.query ?? '').trim().toLowerCase();
   const status = options.status ?? 'all';
+  const sort: CanonicalEditionSort = options.sort ?? 'recent';
   const matching = rows
     .filter((edition) => editionMatchesStatusFilter(edition.status, status))
     .filter(
@@ -98,10 +103,15 @@ export function canonicalEditionPage<T extends CanonicalEditionListRow>(
           (value) => value.toLowerCase().includes(query),
         ),
     )
-    .sort((a, b) => b.year - a.year || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    .sort((a, b) => {
+      if (sort === 'az') return a.name.localeCompare(b.name) || b.year - a.year || a.id.localeCompare(b.id);
+      if (sort === 'za') return b.name.localeCompare(a.name) || b.year - a.year || a.id.localeCompare(b.id);
+      return b.year - a.year || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+    });
   const limit = Math.max(0, Math.min(200, Math.floor(options.limit)));
-  const editions = matching.slice(0, limit);
-  return { editions, total: matching.length, hasMore: matching.length > editions.length };
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const editions = matching.slice(offset, offset + limit);
+  return { editions, total: matching.length, hasMore: matching.length > offset + editions.length };
 }
 
 // Canonical edition suggestions. Confirmed editions only. Each typed word must be a word prefix of a

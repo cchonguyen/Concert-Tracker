@@ -46,7 +46,8 @@ Old Manage URLs (`scope`, `kind`, `section`, `status`, `q`, `id`) keep working: 
 
 ## Server lists and the free plan
 
-- Shared lists that can grow (catalog artists, series, editions) take `q`, `sort`, `offset` and `limit` (at most 50 rows sent back) and return `{ items, total }`. Search runs over the whole list on the server, so a match on page 30 is never missed.
+- Editions are paged on the server (offset, limit up to 50, sort, total). Search runs over the whole list on the server, so a match on page 30 is never missed.
+- Catalog artists and series arrive in one request each (series no longer cut at 500, up to 5,000) and are paged in the browser by the list kit.
 - Requests made without the new parameters behave as today, so nothing else breaks.
 - Each page costs the same store reads as today's full list or fewer: catalog artists stay at 6 reads; series and editions at 1 to 2 reads. Every route stays under the 45-call budget, checked by a test that counts store calls.
 - Personal lists (the owner's own records) are already loaded in one request for the record editor; they are paged and sorted in the browser with the same kit.

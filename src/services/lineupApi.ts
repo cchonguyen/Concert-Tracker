@@ -1023,11 +1023,22 @@ export const canonicalApi = {
     request<{ ok: boolean; changeId: string | null }>(`/api/manage/canonical/editions/${encodeURIComponent(editionId)}/lineup`, post({ artistKey })),
   // The ingest queue: jobs with no saved event, newest first.
   lookups: () => request<{ jobs: LookupJob[] }>('/api/manage/canonical/lookups').then((r) => r.jobs),
-  editions: (query: string, status: 'all' | 'verified' | 'provisional' | 'draft', signal?: AbortSignal) =>
-    request<{ editions: CanonicalEditionSummary[]; total: number; hasMore: boolean }>(
-      `/api/manage/canonical/editions?${new URLSearchParams({ query, status }).toString()}`,
+  // page is optional: without it the request is the same as before (first 200 rows, recent order).
+  editions: (
+    query: string,
+    status: 'all' | 'verified' | 'provisional' | 'draft',
+    signal?: AbortSignal,
+    page?: { offset?: number; limit?: number; sort?: 'recent' | 'az' | 'za' },
+  ) => {
+    const params = new URLSearchParams({ query, status });
+    if (page?.offset !== undefined) params.set('offset', String(page.offset));
+    if (page?.limit !== undefined) params.set('limit', String(page.limit));
+    if (page?.sort !== undefined) params.set('sort', page.sort);
+    return request<{ editions: CanonicalEditionSummary[]; total: number; hasMore: boolean; offset?: number }>(
+      `/api/manage/canonical/editions?${params.toString()}`,
       signal ? { signal } : undefined,
-    ),
+    );
+  },
   edition: (id: string) => request<{ edition: Edition }>(`/api/manage/canonical/editions/${encodeURIComponent(id)}`),
   // Owner only: turn a provisional (member-entered) edition and its candidate acts into verified. Undo with inboxApi.undo(changeId, id).
   verifyEdition: (id: string) =>

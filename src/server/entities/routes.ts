@@ -15,7 +15,6 @@ import {
   CANONICAL_EDITION_LIMIT,
   EditionStatusFilter,
   isOwner,
-  listCanonicalEditions,
   mergeArtists,
   planArtistChange,
   removeArtistAka,
@@ -65,8 +64,8 @@ import {
   venuePlaceConflicts,
 } from './manage';
 
-// listSeries caps at 500 (supabaseStore and fileStore).
-const SERIES_LIST_MAX = 500;
+// listSeries caps at 5000 (supabaseStore and fileStore).
+const SERIES_LIST_MAX = 5000;
 
 // Canonical artist preview and apply. The body is one operation. Unknown ops, missing
 // name/into and extra fields are refused with 400. The apply body also takes previewFingerprint.
@@ -559,9 +558,10 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       const query = typeof req.query.query === 'string' ? req.query.query : undefined;
       const brand = typeof req.query.brand === 'string' ? req.query.brand : undefined;
       const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : undefined;
-      // No limit asked: the whole list (store maximum 500). The store's default of 100 cut Manage off at "K".
+      // No limit asked: the whole list (store maximum 5000). The store's default of 100 cut Manage off at "K".
       const limit = rawLimit !== undefined && Number.isFinite(rawLimit) ? rawLimit : SERIES_LIST_MAX;
-      res.json({ series: await store.listSeries({ query, brand, limit }) });
+      const series = await store.listSeries({ query, brand, limit });
+      res.json({ series, total: series.length });
     } catch (err) {
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
@@ -1112,12 +1112,21 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     ownerOnly as any,
     manage(async (req) => {
       const status = ['all', 'verified', 'confirmed', 'provisional', 'draft'].includes(req.query.status) ? (req.query.status as EditionStatusFilter) : 'all';
+      // Paging is opt-in: without offset/limit the response is the first CANONICAL_EDITION_LIMIT rows, as before.
+      const rawOffset = typeof req.query.offset === 'string' ? Number(req.query.offset) : NaN;
+      const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0;
+      const sort = req.query.sort === 'az' || req.query.sort === 'za' ? (req.query.sort as 'az' | 'za') : 'recent';
+      const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : NaN;
+      const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : CANONICAL_EDITION_LIMIT;
       const page = await store.listCanonicalEditionsPage({
         query: typeof req.query.query === 'string' ? req.query.query : '',
         status,
-        limit: CANONICAL_EDITION_LIMIT,
+        limit,
+        offset,
+        sort,
       });
-      return { editions: listCanonicalEditions(page.editions), total: page.total, hasMore: page.hasMore };
+      // The store already filtered and sorted the page; keep its order (listCanonicalEditions would re-sort by year).
+      return { editions: page.editions.map(summarizeEdition), total: page.total, hasMore: page.hasMore, offset };
     }),
   );
 
