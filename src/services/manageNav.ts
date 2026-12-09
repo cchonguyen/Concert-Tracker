@@ -186,17 +186,17 @@ export const MANAGE_TABS: ManageTab[] = [
     { id: 'groups', label: 'Group projects', route: { scope: 'mine', kind: 'groups' } },
     { id: 'photos', label: 'Needs a photo', route: { scope: 'archive', section: 'photos' }, ownerOnly: true },
     { id: 'lookalikes', label: 'Look-alikes', route: { scope: 'archive', section: 'lookalikes' }, ownerOnly: true } ] },
-  { id: 'festivals', label: 'Festivals & series', chips: [
+  { id: 'festivals', label: 'Festivals', chips: [
     { id: 'series', label: 'Series', route: { scope: 'archive', section: 'series' }, ownerOnly: true },
     { id: 'brands', label: 'Brands', route: { scope: 'archive', section: 'brands' }, ownerOnly: true },
     { id: 'editions', label: 'Editions', route: { scope: 'archive', section: 'editions' }, ownerOnly: true },
     { id: 'organizers', label: 'Organizers', route: { scope: 'mine', kind: 'organization' } },
     { id: 'mine', label: 'Mine', route: { scope: 'mine', kind: 'series' } } ] },
-  { id: 'venues', label: 'Venues & places', chips: [
+  { id: 'venues', label: 'Venues', chips: [
     { id: 'venues', label: 'Venues', route: { scope: 'mine', kind: 'venue' } },
     { id: 'places', label: 'Places', route: { scope: 'mine', kind: 'place' } } ] },
   { id: 'genres', label: 'Genres', chips: [ { id: 'genres', label: 'Genres', route: { scope: 'archive', section: 'genres' }, ownerOnly: true } ] },
-  { id: 'people', label: 'People & labels', chips: [
+  { id: 'people', label: 'People', chips: [
     { id: 'people', label: 'People', route: { scope: 'mine', kind: 'person' } },
     { id: 'labels', label: 'Labels', route: { scope: 'mine', kind: 'label' } } ] },
   { id: 'needs', label: 'Needs you', chips: [

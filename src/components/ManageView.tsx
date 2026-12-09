@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, Layers, MapPin, Mic2, Plus, Tag, Undo2, Users } from 'lucide-react';
+import { Building2, History, Layers, MapPin, Mic2, Plus, Tag, Undo2, Users } from 'lucide-react';
 import { canonicalApi, entitiesApi, LoggedEvent, type LineupStatus } from '../services/lineupApi';
 import { ReaderPanel } from './ReaderPanel';
 import { FinderReadoutPanel } from './FinderReadoutPanel';
@@ -14,6 +14,7 @@ import { SeriesPanel } from './SeriesPanel';
 import { CollaborationsCard } from './CollaborationsCard';
 import { Equalizer } from './ui/Equalizer';
 import { Button } from './ui/Button';
+import { IconButton } from './ui/IconButton';
 import { PosterHeading } from './ui/PosterHeading';
 import { HintPill } from './ui/HintPill';
 import { Ledger } from './ui/Ledger';
@@ -481,7 +482,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
 
   // The tab row and chip row: the tab and chip the current route shows.
   const { tab, chip } = tabOfRoute({ scope: archive ? 'archive' : 'mine', kind, section: archiveSection });
-  const tabItems = MANAGE_TABS.filter((t) => chipsFor(t.id, isOwner).length > 0).map((t) => ({
+  // Activity sits at the end of the row as a clock button, not as a tab.
+  const tabItems = MANAGE_TABS.filter((t) => t.id !== 'activity' && chipsFor(t.id, isOwner).length > 0).map((t) => ({
     value: t.id,
     label: t.label,
     count: t.id === 'needs' && needs && needs.total > 0 ? needs.total : undefined,
@@ -502,9 +504,19 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
       <Tabs
         label="Manage sections"
         variant="underline"
+        wrap
         items={tabItems}
         value={tab}
         onChange={(t) => go(routeOfChip(t, chipsFor(t, isOwner)[0].id))}
+        end={
+          <IconButton
+            icon={History}
+            label="Activity"
+            aria-current={tab === 'activity' ? 'page' : undefined}
+            className={tab === 'activity' ? '!text-accent bg-accent-tint' : ''}
+            onClick={() => go(routeOfChip('activity', chipsFor('activity', isOwner)[0].id))}
+          />
+        }
       />
       {chips.length > 1 && (
         <Segmented label="Show" compact options={chipOptions} value={chip} onChange={(c) => go(routeOfChip(tab, c))} />
