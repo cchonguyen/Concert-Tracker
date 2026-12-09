@@ -46,7 +46,12 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 // Waits before each retry of a save row the server cut off (Workers Free CPU or subrequest limit, 2026-12-09).
-export const COMMIT_RETRY_WAITS_MS = [3_000, 10_000];
+// The Free plan allows CPU bursts and then cuts every request off for a while, so a row is tried for about ten
+// minutes before the import stops (Charlie's 37-row file was cut off after 16 rows).
+export const COMMIT_RETRY_WAITS_MS = [5_000, 15_000, 30_000, 60_000, 60_000, 90_000, 120_000, 180_000];
+
+// The pause between saved rows, so the Free plan's CPU burst allowance refills as the import goes.
+export const COMMIT_ROW_PAUSE_MS = 2_000;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -65,6 +70,7 @@ export async function commitFestivalsImport(
   body: FestivalsCommitBody,
   waits: number[] = COMMIT_RETRY_WAITS_MS,
   sleep: (ms: number) => Promise<unknown> = wait,
+  onRetry?: (attempt: number, waitMs: number) => void,
 ): Promise<FestivalsCommitSummary> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -72,6 +78,7 @@ export async function commitFestivalsImport(
     } catch (err) {
       const status = (err as { status?: number }).status ?? 0;
       if (!body.batchId || status < 500 || attempt >= waits.length) throw err;
+      onRetry?.(attempt + 1, waits[attempt]);
       await sleep(waits[attempt]);
     }
   }
