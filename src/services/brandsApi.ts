@@ -5,7 +5,8 @@ export interface BrandRecord {
   id: string;
   name: string;
   aliases: string[];
-  organizationId: string | null;
+  // Every organizer, in order. Empty when the brand has none.
+  organizationIds: string[];
   seriesCount: number;
   editionCount: number;
   // The brand's series by name, each with its shared editions newest first.
@@ -41,12 +42,12 @@ const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.strin
 
 export const brandsApi = {
   list: () =>
-    call<{ brands: BrandRecord[] }>('/api/manage/brands').then((r) => r.brands.map((b) => ({ ...b, series: b.series ?? [] }))),
+    call<{ brands: BrandRecord[] }>('/api/manage/brands').then((r) => r.brands.map((b) => ({ ...b, organizationIds: b.organizationIds ?? [], series: b.series ?? [] }))),
   rename: (id: string, name: string) =>
     call<BrandHistoryEntry>(`/api/manage/brands/${encodeURIComponent(id)}`, patch({ name })),
-  // organizationId null detaches the brand from its organization.
-  setOrganization: (id: string, organizationId: string | null) =>
-    call<BrandHistoryEntry>(`/api/manage/brands/${encodeURIComponent(id)}/organization`, patch({ organizationId })),
+  // The brand's whole organizer list, in order. An empty list removes every organizer.
+  setOrganizations: (id: string, organizationIds: string[]) =>
+    call<BrandHistoryEntry>(`/api/manage/brands/${encodeURIComponent(id)}/organization`, patch({ organizationIds })),
   merge: (sourceId: string, targetId: string) => call<BrandHistoryEntry>('/api/manage/brands/merge', post({ sourceId, targetId })),
   undo: (historyId: string) =>
     call<BrandHistoryEntry>(`/api/manage/brands/history/${encodeURIComponent(historyId)}/undo`, post({})),

@@ -94,6 +94,8 @@ function groupBatchId(batchId: string, groupKey: string): string {
 
 const blank = (v: string | null | undefined) => v === null || v === undefined || v.trim() === '';
 
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
 export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<FestivalCommitSummary> {
   const { store, brands, log, actor, now } = input;
   if (input.lines.length === 0) throw new FestivalCommitError('Name the rows to save.');
@@ -195,6 +197,16 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
     return entity.id;
   };
 
+  // Every organizer's id, in order, creating new ones; one record per id.
+  const orgIds = async (refs: readonly ResolvedRef[], changes: NewImportChange[]): Promise<string[]> => {
+    const out: string[] = [];
+    for (const ref of refs) {
+      const id = await orgId(ref, changes);
+      if (id && !out.includes(id)) out.push(id);
+    }
+    return out;
+  };
+
   const brandId = async (ref: ResolvedRef | null, changes: NewImportChange[]): Promise<string | null> => {
     if (!ref) return null;
     if (ref.kind === 'existing') return ref.id;
@@ -202,12 +214,12 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
     const made = madeBrands.get(key);
     if (made) return made;
     const planned = dry.newBrands.find((b) => normalizeName(b.name) === key);
-    const organizationId = await orgId(planned?.organizer ?? null, changes);
+    const organizationIds = await orgIds(planned?.organizers ?? [], changes);
     const id = input.newId();
-    await brands.saveBrand({ id, name: ref.name, aliases: [], organizationId });
+    await brands.saveBrand({ id, name: ref.name, aliases: [], organizationIds });
     madeBrands.set(key, id);
     counts.brandsCreated++;
-    changes.push({ tableName: 'brands', rowKey: { id }, action: 'created', oldValue: null, newValue: { name: ref.name, organizationId }, editionChangeId: null });
+    changes.push({ tableName: 'brands', rowKey: { id }, action: 'created', oldValue: null, newValue: { name: ref.name, organizationIds }, editionChangeId: null });
     return id;
   };
 
@@ -374,12 +386,12 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
         changes.push({ tableName: 'event_series', rowKey: { slug: fill.slug }, action: 'filled', oldValue: { aliases: have }, newValue: { aliases: [...have, ...add] }, editionChangeId: null });
       } else {
         const b = await brands.getBrand(fill.brandId);
-        if (!b || b.organizationId) continue;
-        const id = await orgId(fill.organizer, changes);
-        if (!id) continue;
-        await brands.saveBrand({ ...b, organizationId: id });
+        if (!b || b.organizationIds.length > 0) continue;
+        const ids = await orgIds(fill.organizers, changes);
+        if (ids.length === 0) continue;
+        await brands.saveBrand({ ...b, organizationIds: ids });
         counts.fills++;
-        changes.push({ tableName: 'brands', rowKey: { id: b.id }, action: 'filled', oldValue: { organizationId: null }, newValue: { organizationId: id }, editionChangeId: null });
+        changes.push({ tableName: 'brands', rowKey: { id: b.id }, action: 'filled', oldValue: { organizationIds: [] }, newValue: { organizationIds: ids }, editionChangeId: null });
       }
     }
   }
@@ -423,15 +435,15 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
         changes.push({ tableName: 'event_series', rowKey: { slug: c.slug }, action: 'ticked', oldValue: { brandId: c.archiveBrandId }, newValue: { brandId: id }, editionChangeId: null });
       } else {
         const b = await brands.getBrand(c.brandId);
-        if (!b || b.organizationId !== c.archiveOrganizationId) {
-          kept.push(`${b?.name ?? 'Brand'}: organizer changed since the preview, kept`);
+        if (!b || !sameIds(b.organizationIds, c.archiveOrganizationIds)) {
+          kept.push(`${b?.name ?? 'Brand'}: organizers changed since the preview, kept`);
           continue;
         }
-        const id = await orgId(c.fileOrganizer, changes);
-        if (!id || id === c.archiveOrganizationId) continue;
-        await brands.saveBrand({ ...b, organizationId: id });
+        const ids = await orgIds(c.fileOrganizers, changes);
+        if (ids.length === 0 || sameIds(ids, c.archiveOrganizationIds)) continue;
+        await brands.saveBrand({ ...b, organizationIds: ids });
         counts.ticks++;
-        changes.push({ tableName: 'brands', rowKey: { id: b.id }, action: 'ticked', oldValue: { organizationId: c.archiveOrganizationId }, newValue: { organizationId: id }, editionChangeId: null });
+        changes.push({ tableName: 'brands', rowKey: { id: b.id }, action: 'ticked', oldValue: { organizationIds: c.archiveOrganizationIds }, newValue: { organizationIds: ids }, editionChangeId: null });
       }
     }
   }

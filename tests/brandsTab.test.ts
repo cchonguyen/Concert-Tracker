@@ -21,7 +21,7 @@ afterEach(() => {
 
 test('list reads the owner brand route and returns the brands', async () => {
   stubFetch();
-  reply = { status: 200, body: { brands: [{ id: 'b1', name: 'EDC', aliases: [], organizationId: null }] } };
+  reply = { status: 200, body: { brands: [{ id: 'b1', name: 'EDC', aliases: [], organizationIds: [] }] } };
   const rows = await brandsApi.list();
   assert.equal(calls[0].url, '/api/manage/brands');
   assert.equal(calls[0].method, 'GET');
@@ -32,7 +32,7 @@ test('rename, organization, merge and undo post to the matching routes', async (
   stubFetch();
   reply = { status: 200, body: { id: 'h1', operation: 'rename', brandId: 'b1', mergedFromId: null, undoneAt: null } };
   await brandsApi.rename('b1', 'Electric Daisy Carnival');
-  await brandsApi.setOrganization('b1', null);
+  await brandsApi.setOrganizations('b1', []);
   await brandsApi.merge('b2', 'b1');
   await brandsApi.undo('h1');
   assert.deepEqual(
@@ -45,7 +45,7 @@ test('rename, organization, merge and undo post to the matching routes', async (
     ],
   );
   assert.deepEqual(calls[0].body, { name: 'Electric Daisy Carnival' });
-  assert.deepEqual(calls[1].body, { organizationId: null });
+  assert.deepEqual(calls[1].body, { organizationIds: [] });
   assert.deepEqual(calls[2].body, { sourceId: 'b2', targetId: 'b1' });
 });
 

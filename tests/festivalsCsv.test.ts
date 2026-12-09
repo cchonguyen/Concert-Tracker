@@ -151,3 +151,16 @@ test('grouping: an organizer disagreement warns, and a blank in one row does not
   assert.equal(soloGroup.organizer, 'Org A');
   assert.deepEqual(soloGroup.warnings, []);
 });
+
+test('grouping: cells naming the same organizers in another order agree, and the group lists each', () => {
+  const csv = [
+    FEST_HEADER,
+    'Core,,Tomorrowland & Insomniac,,2026-10-02,,Los Angeles,CA,US,Artist,,',
+    'Core,,Insomniac / Tomorrowland,,2026-10-03,,Los Angeles,CA,US,Artist,,',
+  ].join('\n');
+  const parsed = parseTourCsv(csv, undefined, 'festival');
+  const [group] = groupFestivalRows(parsed.rows);
+  assert.deepEqual(group.warnings, []);
+  assert.equal(group.organizer, 'Tomorrowland & Insomniac');
+  assert.deepEqual(group.organizers, ['Tomorrowland', 'Insomniac']);
+});

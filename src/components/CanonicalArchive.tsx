@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react';
 import {
   backfillMissingPortraits,
   canonicalApi,
@@ -692,7 +692,9 @@ const ArchiveBrands: React.FC<{ query: string; sort?: SortKey }> = ({ query, sor
             <Ledger.Row edge="none" className="flex-col items-stretch gap-2 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-medium text-text">{b.name}</span>
-                <span className="text-xs text-text-muted">{b.organizationId ? orgName.get(b.organizationId) ?? 'Organization' : 'No organization'}</span>
+                <span className="text-xs text-text-muted">
+                  {b.organizationIds.length > 0 ? b.organizationIds.map((id) => orgName.get(id) ?? 'Organization').join(', ') : 'No organization'}
+                </span>
               </div>
               {b.aliases.length > 0 && <p className="text-xs text-text-faint">Also known as {b.aliases.join(', ')}</p>}
               <p className="font-mono text-xs tabular-nums text-text-muted">
@@ -719,22 +721,51 @@ const ArchiveBrands: React.FC<{ query: string; sort?: SortKey }> = ({ query, sor
                 <Button onClick={() => { setEditing({ id: b.id, mode: 'merge' }); setDraft(''); }} disabled={busy || (brands?.length ?? 0) < 2}>
                   Merge into another brand
                 </Button>
+              </div>
+              {/* Organizers: several per brand (docs/specs/multi-organizer-brands.md). Each add or remove is one undoable change. */}
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label={`Organizers of ${b.name}`}>
+                <span className="text-xs text-text-muted">Organizers:</span>
+                {b.organizationIds.map((id) => {
+                  const name = orgName.get(id) ?? 'Organization';
+                  return (
+                    <Pill key={id} tone="accent">
+                      {name}
+                      <button
+                        type="button"
+                        aria-label={`Remove organizer ${name} from ${b.name}`}
+                        disabled={busy}
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center text-text-muted hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                        onClick={() =>
+                          void run(`Removed ${name} from ${b.name}.`, () =>
+                            brandsApi.setOrganizations(b.id, b.organizationIds.filter((x) => x !== id)),
+                          )
+                        }
+                      >
+                        <X className="h-3 w-3" aria-hidden />
+                      </button>
+                    </Pill>
+                  );
+                })}
                 <select
-                  aria-label={`Organization for ${b.name}`}
+                  aria-label={`Add an organizer to ${b.name}`}
                   className={field}
-                  value={b.organizationId ?? ''}
+                  value=""
                   disabled={busy}
                   onChange={(e) => {
-                    const next = e.target.value || null;
-                    void run(`Organization set for ${b.name}.`, () => brandsApi.setOrganization(b.id, next));
+                    const id = e.target.value;
+                    if (!id) return;
+                    const name = orgName.get(id) ?? 'Organization';
+                    void run(`Added ${name} to ${b.name}.`, () => brandsApi.setOrganizations(b.id, [...b.organizationIds, id]));
                   }}
                 >
-                  <option value="">No organization</option>
-                  {organizations.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
+                  <option value="">{b.organizationIds.length > 0 ? 'Add another organizer…' : 'Add an organizer…'}</option>
+                  {organizations
+                    .filter((o) => !b.organizationIds.includes(o.id))
+                    .map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.name}
+                      </option>
+                    ))}
                 </select>
               </div>
               {editing?.id === b.id && editing.mode === 'rename' && (

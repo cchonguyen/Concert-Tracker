@@ -204,7 +204,7 @@ test('a row with no headliner is accepted', async () => {
 test('a dry run writes nothing', async () => {
   const data = baseData();
   const before = JSON.stringify(data);
-  const brands = createMemoryBrandStore([{ id: 'b-1', name: 'Insomniac', aliases: [], organizationId: null }]);
+  const brands = createMemoryBrandStore([{ id: 'b-1', name: 'Insomniac', aliases: [], organizationIds: [] }]);
   const brandsBefore = JSON.stringify([...brands.brands.values()]);
   const text = csv(
     ALPHA_BETA.split('\n').slice(1).join('\n'),

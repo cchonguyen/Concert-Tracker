@@ -5,6 +5,7 @@
 // Organizers the file created stay (shared organizer records are never deleted) and are listed for rename or merge.
 import type { LineupStore } from '../lineup/store/types';
 import type { BrandStore } from '../brands/store';
+import { organizersOf } from '../brands/plan';
 import { undoEditionChange, writeEdition } from '../canon/editions';
 import { normalizeName } from '../lineup/normalizeName';
 import type { FestivalImportStore, ImportChange } from './store';
@@ -206,12 +207,13 @@ export async function undoFestivalsBatch(input: FestivalUndoInput): Promise<Fest
         await done(c);
         continue;
       }
-      const after = obj(c.newValue);
-      if (brand.organizationId !== (after.organizationId ?? null)) {
-        keep(c, 'Organizer changed since the import, kept.');
+      // Change rows written before migration 0080 hold one organizationId; organizersOf reads both shapes.
+      const after = organizersOf({ name: '', aliases: [], ...obj(c.newValue) });
+      if (brand.organizationIds.length !== after.length || brand.organizationIds.some((id, i) => id !== after[i])) {
+        keep(c, 'Organizers changed since the import, kept.');
         continue;
       }
-      await brands.saveBrand({ ...brand, organizationId: (obj(c.oldValue).organizationId as string | null | undefined) ?? null });
+      await brands.saveBrand({ ...brand, organizationIds: organizersOf({ name: '', aliases: [], ...obj(c.oldValue) }) });
       await done(c);
       continue;
     }
