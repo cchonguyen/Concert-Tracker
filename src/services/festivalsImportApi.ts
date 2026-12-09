@@ -4,44 +4,34 @@
 
 import type { FestivalDryRunResult } from '../server/festivals/dryRun';
 
-// The server's commit decisions. Provisional: the commit route defines the exact shape in a later slice.
-export type FestivalsCommitDecisions = {
-  ticks: Record<string, unknown>;
-  picks: Record<string, unknown>;
-  sameEvent: Record<string, unknown>;
-};
+import type { FestivalDecisions, FestivalCommitSummary } from '../server/festivals/commit';
+import type { FestivalUndoResult } from '../server/festivals/undo';
+import type { ImportBatch } from '../server/festivals/store';
+
+// Ticked conflict keys (conflictKey on the server), edition picks and "Same event?" answers by file line.
+export type FestivalsCommitDecisions = FestivalDecisions;
 
 export type FestivalsCommitBody = {
   csv: string;
   filename: string;
-  batchId: string;
+  // Null for the first chunk; then the id the first chunk returned.
+  batchId: string | null;
   // File line numbers in this chunk. The server takes at most 10 a request.
   lines: number[];
   decisions: FestivalsCommitDecisions;
 };
 
-// Provisional response shape for one chunk. Replaced when the commit route lands.
-export type FestivalsCommitSummary = Record<string, unknown>;
+export type FestivalsCommitSummary = FestivalCommitSummary;
 
-// One import batch with its counts. Provisional: camelCase like the other client responses.
-export interface FestivalsImportBatch {
-  id: string;
-  actor: string;
-  filename: string | null;
-  rowCount: number;
-  summary: Record<string, number>;
-  createdAt: string;
-  undoneAt: string | null;
-}
+// One import batch with its counts.
+export type FestivalsImportBatch = ImportBatch;
 
 export interface FestivalsImportBatchList {
   batches: FestivalsImportBatch[];
 }
 
-// Undo reports how many changes are left in the batch after this call (up to 10 are undone per call).
-export interface FestivalsUndoResult {
-  remaining: number;
-}
+// One undo round (up to 10 changes). Send `next` back as `after` until it is null.
+export type FestivalsUndoResult = FestivalUndoResult;
 
 const BASE = '/api/manage/festivals-import';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -69,6 +59,6 @@ export function listFestivalsImportBatches(): Promise<FestivalsImportBatchList> 
   return call<FestivalsImportBatchList>(`${BASE}/batches`);
 }
 
-export function undoFestivalsImportBatch(id: string): Promise<FestivalsUndoResult> {
-  return call<FestivalsUndoResult>(`${BASE}/batches/${encodeURIComponent(id)}/undo`, post({}));
+export function undoFestivalsImportBatch(id: string, after: string | null = null): Promise<FestivalsUndoResult> {
+  return call<FestivalsUndoResult>(`${BASE}/batches/${encodeURIComponent(id)}/undo`, post({ after }));
 }
