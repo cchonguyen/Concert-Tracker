@@ -2695,6 +2695,33 @@ export class FileLineupStore implements LineupStore {
     return true;
   }
 
+  async editionInUse(id: string): Promise<boolean> {
+    const state = await this.load();
+    return Object.values(state.events).some((e) => e.editionId === id) || (state.tourLinks ?? []).some((l) => l.edition_id === id);
+  }
+
+  async deleteEdition(id: string): Promise<void> {
+    const state = await this.load();
+    delete state.editions[id];
+    await this.save();
+  }
+
+  async seriesInUse(slug: string): Promise<boolean> {
+    const state = await this.load();
+    return (
+      Object.values(state.editions).some((e) => e.seriesSlug === slug) ||
+      Object.values(state.events).some((e) => (e as { seriesSlug?: string }).seriesSlug === slug) ||
+      (state.tourLinks ?? []).some((l) => l.series_slug === slug) ||
+      (state.seriesArtists ?? []).some((a) => a.series_slug === slug)
+    );
+  }
+
+  async deleteSeries(slug: string): Promise<void> {
+    const state = await this.load();
+    delete state.series[slug];
+    await this.save();
+  }
+
   // In-memory twin of merge_editions (0042): move, record, delete. All checks run before the first write.
   async mergeEditions(keepId: string, dropId: string, actor: string, reason?: string): Promise<MergeSummary> {
     if (!keepId || !dropId) throw new Error('merge_editions: both ids are required');

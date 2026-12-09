@@ -237,7 +237,7 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
           rowKey: { id: w.editionId },
           action: w.created ? 'created' : 'filled',
           oldValue: null,
-          newValue: null,
+          newValue: w.created ? null : { addedActs: w.addedActs },
           editionChangeId: w.changeId,
         });
       }

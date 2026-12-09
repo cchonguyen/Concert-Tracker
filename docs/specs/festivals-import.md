@@ -64,7 +64,7 @@ Imported editions are Verified (owner import, ADR-010): new editions are saved `
 
 One button on the finished screen, and on the batch in the import list, takes back everything the file did, newest change first:
 - editions the file created are removed, acts it added are removed, fields it filled or Charlie ticked go back to their old value (through `undoEditionChange`, one call per logged edition change);
-- series, brands and organizations the file created are removed, and fields it filled on existing ones go back;
+- series and brands the file created are removed, and fields it filled on existing ones go back. Organizations the file created stay, because shared organizer records are never deleted; undo lists them so Charlie can rename or merge them in Manage;
 - artists the file created are removed only when no performance anywhere still points at them.
 
 Undo never overwrites a later change: a field changed since the import (by anyone) is left as it is and listed as "changed since, kept". A created series, brand or organization that has gained other editions, series or brands since is kept and listed. Undo runs in the same 10-change rounds as the commit and can be re-run safely; a batch is marked undone only when every change is.
