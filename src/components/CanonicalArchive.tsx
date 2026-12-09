@@ -31,6 +31,7 @@ import { EditionNameGaps } from './EditionNameGaps';
 import { VenueFillPanel } from './VenueFillPanel';
 import { SeriesCleanupPanel } from './SeriesCleanupPanel';
 import { TourImport } from './TourImport';
+import { FestivalsImport } from './FestivalsImport';
 import { SameArtistPanel } from './SameArtistPanel';
 import { ArtistCleanupPanel } from './ArtistCleanupPanel';
 import { MergeEditionModal } from './MergeEditionModal';
@@ -741,6 +742,7 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
   detailSlugRef.current = detailSlug;
 
   const [creating, setCreating] = useState(false);
+  const [importingFestivals, setImportingFestivals] = useState(false);
   const [newKind, setNewKind] = useState<SeriesKind>('festival');
   const [newName, setNewName] = useState('');
   const [newBrand, setNewBrand] = useState('');
@@ -912,10 +914,17 @@ const ArchiveSeries: React.FC<{ query: string }> = ({ query }) => {
             <option key={b} value={b} />
           ))}
         </datalist>
-        <Button onClick={() => setCreating((v) => !v)} className="ml-auto">
+        <Button onClick={() => setImportingFestivals(true)} className="ml-auto">
+          Import festivals
+        </Button>
+        <Button onClick={() => setCreating((v) => !v)}>
           {creating ? 'Cancel' : '+ New series'}
         </Button>
       </div>
+
+      {importingFestivals && (
+        <FestivalsImport onClose={() => setImportingFestivals(false)} onDone={() => void loadSeries()} />
+      )}
 
       {creating && (
         <form onSubmit={(e) => void createNewSeries(e)} className="space-y-3 rounded-card border border-line bg-surface-1 p-3">
