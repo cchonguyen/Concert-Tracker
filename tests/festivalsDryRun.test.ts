@@ -274,3 +274,9 @@ test('a large file with lineups is checked quickly against a large catalog', asy
   // Before the fix this took about 3 seconds; it now takes about a tenth of a second.
   assert.ok(ms < 1500, `took ${Math.round(ms)} ms`);
 });
+
+// A save names its rows; festivals with none of them are not compared (free-plan CPU, 2026-12-09).
+test('a dry run for named lines compares only the festivals holding them', async () => {
+  const result = await dryRunFestivals(fakeStore(baseData()), createMemoryBrandStore(), ALPHA_BETA, { onlyLines: new Set([3]) });
+  assert.deepEqual(result.groups.map((g) => g.festivalName), ['Beta Fest']);
+});
