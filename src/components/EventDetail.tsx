@@ -77,6 +77,8 @@ import { IconButton } from './ui/IconButton';
 import { Equalizer } from './ui/Equalizer';
 import { Segmented } from './ui/Segmented';
 import { ReadList, ReadRow } from './ui/ReadRow';
+import { priceLabel, usdHint } from '../services/money';
+import { useFx } from './useFx';
 import { sourceGlyph } from './ui/SourceIcon';
 import { SaveStatus } from './ui/SaveStatus';
 import { ArtistAvatar } from './ui/ArtistAvatar';
@@ -1845,10 +1847,11 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   };
   // The guided card asks the question for the gap the strip's Next went to, until that gap is filled.
   const [guide, setGuide] = useState<Gap | null>(null);
+  const fx = useFx([event]);
   // The Your night summary: who you went with and what the ticket cost, when you've said. Locked names stay hidden.
   const night = [
     !event.peopleLocked && event.companions.length ? `With ${event.companions.join(', ')}` : '',
-    event.ticketPrice != null ? `Ticket ${event.ticketPrice}` : '',
+    event.ticketPrice != null ? `Ticket ${event.ticketCurrency ? priceLabel(event.ticketPrice, event.ticketCurrency) : event.ticketPrice}` : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -2408,7 +2411,13 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               icon={Ticket}
               label="Ticket price"
               mono
-              value={event.ticketPrice != null ? String(event.ticketPrice) : undefined}
+              value={
+                event.ticketPrice == null
+                  ? undefined
+                  : event.ticketCurrency
+                    ? [priceLabel(event.ticketPrice, event.ticketCurrency), usdHint(event.ticketPrice, event.ticketCurrency, fx)].filter(Boolean).join(' ')
+                    : String(event.ticketPrice)
+              }
               emptyText="Not set"
               {...infoFor({ source: event.sources.ticketPrice })}
               flash={flashing.includes("ticketPrice")}
@@ -2416,7 +2425,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               onOpenChange={(o) => setOpenRow(o ? "ticketPrice" : null)}
               editor={() => (
                 <Field
-                  label="Ticket price"
+                  label={event.ticketCurrency ? `Ticket price (${event.ticketCurrency})` : "Ticket price"}
                   field="ticketPrice"
                   type="number"
                   value={event.ticketPrice}

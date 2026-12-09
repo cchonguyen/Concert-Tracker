@@ -2,6 +2,7 @@
 // no I/O, no clock. Callers pass `today` in. Every printed value is stored or
 // worked out here from stored values; a missing one is left out.
 
+import { priceLabel } from './money';
 import type { Billing } from '../server/lineup/billing';
 import { wentTo } from '../server/events/attendance';
 
@@ -182,10 +183,10 @@ const money = (n: number): string => {
 };
 
 // The one plain sentence a screen reader gets for the stub end.
-export function stubSentence(p: { admit: number; price?: number; went?: string }): string {
+export function stubSentence(p: { admit: number; price?: number; currency?: string; went?: string }): string {
   const parts: string[] = [];
   if (Number.isFinite(p.admit)) parts.push(`Admit ${p.admit}`);
-  if (p.price !== undefined && Number.isFinite(p.price)) parts.push(money(p.price));
+  if (p.price !== undefined && Number.isFinite(p.price)) parts.push(p.currency && p.currency !== 'USD' ? priceLabel(p.price, p.currency) : money(p.price));
   if (p.went && p.went.trim() !== '') parts.push(`went ${p.went.trim()}`);
   return parts.length ? `${parts.join(', ')}.` : '';
 }

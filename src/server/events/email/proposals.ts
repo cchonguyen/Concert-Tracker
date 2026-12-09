@@ -93,9 +93,11 @@ export function mergeProposals(
         touched = true;
       }
       if (p.ticketPrice && row.ticketPrice === undefined) {
+        const currency = typeof p.ticketPrice.currency === 'string' && /^[A-Z]{3}$/.test(p.ticketPrice.currency) ? p.ticketPrice.currency : 'USD';
         row.ticketPrice = p.ticketPrice.amount;
+        if (currency !== 'USD') row.ticketCurrency = currency;
         row.tickets ??= p.ticketPrice.count;
-        row.total ??= `$${p.ticketPrice.total.toFixed(2)}`;
+        row.total ??= currency === 'USD' ? `$${p.ticketPrice.total.toFixed(2)}` : `${p.ticketPrice.total.toFixed(2)} ${currency}`;
         row.sources.ticketPrice = { messageId: idOfLink(p.ticketPrice.messageLink), link: p.ticketPrice.messageLink, quote: p.ticketPrice.quote };
         touched = true;
       }

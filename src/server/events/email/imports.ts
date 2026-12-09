@@ -126,20 +126,47 @@ export function fillPrice(row: EmailImport, read: ReadEmail, email: RawEmail): b
   const price = ticketPriceOf(read);
   if (!price || row.ticketPrice !== undefined) return false;
   row.ticketPrice = price.value;
+  if (price.currency !== 'USD') row.ticketCurrency = price.currency;
   row.sources.ticketPrice = source(email, price.quote);
   return true;
 }
 
-// One ticket's cost, when the same email gives a dollar total (fees in) and
-// how many tickets it covers. Other currencies are left out: the price has
-// no currency of its own.
-export function ticketPriceOf(read: ReadEmail): { value: number; quote: string } | undefined {
-  const total = read.total?.match(/^\$([\d,]+(?:\.\d{2})?)$/)?.[1] ?? (/^free$/i.test(read.total ?? '') ? '0' : undefined);
-  if (total === undefined || !read.tickets) return undefined;
-  const value = Math.round((Number(total.replace(/,/g, '')) / read.tickets) * 100) / 100;
-  if (!Number.isFinite(value)) return undefined;
-  return { value, quote: `${read.total} for ${read.tickets} ticket${read.tickets === 1 ? '' : 's'}` };
+// The currency a total is written in: "$" and "US$" are US dollars, a
+// country before the sign ("CA$848.00") or "€" / "£" name another. Anything
+// else gives no price (docs/specs/ticket-currency.md).
+const CURRENCY_SIGNS: Array<[RegExp, string]> = [
+  [/^(?:US)?\$/i, 'USD'],
+  [/^CA?\$/i, 'CAD'],
+  [/^AU?\$/i, 'AUD'],
+  [/^NZ\$/i, 'NZD'],
+  [/^MX\$/i, 'MXN'],
+  [/^€/, 'EUR'],
+  [/^£/, 'GBP'],
+];
+export function totalAmount(total: string | undefined): { amount: number; currency: string } | undefined {
+  if (!total) return undefined;
+  if (/^free$/i.test(total)) return { amount: 0, currency: 'USD' };
+  for (const [sign, currency] of CURRENCY_SIGNS) {
+    const rest = sign.test(total) ? total.replace(sign, '') : undefined;
+    // Commas only as thousands separators: "1,234.50", never "336,14".
+    const m = rest?.match(/^(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/);
+    if (m) return { amount: Number(`${m[1].replace(/,/g, '')}.${m[2] ?? '00'}`), currency };
+  }
+  return undefined;
 }
+
+// One ticket's cost, when the same email gives a total (fees in) and how many
+// tickets it covers, in the total's own currency.
+export function ticketPriceOf(read: ReadEmail): { value: number; currency: string; quote: string } | undefined {
+  const total = totalAmount(read.total);
+  if (!total || !read.tickets) return undefined;
+  const value = Math.round((total.amount / read.tickets) * 100) / 100;
+  if (!Number.isFinite(value)) return undefined;
+  return { value, currency: total.currency, quote: `${read.total} for ${read.tickets} ticket${read.tickets === 1 ? '' : 's'}` };
+}
+
+// An event's currency key from a row's: absent for US dollars.
+const currencyOf = (row: EmailImport) => (row.ticketCurrency && row.ticketCurrency !== 'USD' ? { ticketCurrency: row.ticketCurrency } : {});
 
 // Events in your log that have no price yet take the one an email about
 // them gives (a show you added from email, or one you typed that an email
@@ -155,6 +182,7 @@ export function pricesFromImports(rows: EmailImport[], events: LoggedEvent[], no
     changed.set(event.id, {
       ...event,
       ticketPrice: row.ticketPrice,
+      ...currencyOf(row),
       sources: { ...event.sources, ticketPrice: { sourceType: 'email', sourceUrl: s.link, quote: s.quote } },
       updatedAt: now.toISOString(),
     });
@@ -296,6 +324,7 @@ export function eventFromImport(row: EmailImport, now: Date): LoggedEvent {
     daysAttended: [],
     companions: [],
     ticketPrice: row.ticketPrice !== undefined && price ? row.ticketPrice : undefined,
+    ...(row.ticketPrice !== undefined && price ? currencyOf(row) : {}),
     // A show still ahead is added as upcoming; it counts once you say you went.
     ...(isAhead({ startDate: row.startDate }, iso.slice(0, 10)) ? { attendance: 'planned' as const } : {}),
     createdAt: iso,
@@ -345,7 +374,9 @@ export function mergeIntoEvent(row: EmailImport, event: LoggedEvent, now: Date):
   if (fill('city', row.city, (a) => eq(a, row.city!) || eq(event.city ?? '', row.city!.split(',')[0]), yourCity || undefined)) {
     next = splitEventCity(next);
   }
-  if (!event.sources.ticketPrice && event.ticketPrice === undefined) fill('ticketPrice', row.ticketPrice, () => true, undefined);
+  if (!event.sources.ticketPrice && event.ticketPrice === undefined) {
+    if (fill('ticketPrice', row.ticketPrice, () => true, undefined)) Object.assign(next, currencyOf(row));
+  }
   else if (row.ticketPrice !== undefined && event.ticketPrice !== undefined && event.ticketPrice !== row.ticketPrice) {
     kept.push({ field: 'ticketPrice', yours: String(event.ticketPrice), email: String(row.ticketPrice) });
   }
@@ -364,6 +395,7 @@ export function unmergeFromEvent(row: EmailImport, event: LoggedEvent, now: Date
     if (!s || s.sourceType !== 'email' || !from || s.quote !== from.quote || s.sourceUrl !== from.link) continue;
     (next as any)[field] = undefined;
     delete next.sources[field];
+    if (field === 'ticketPrice' && next.ticketCurrency) next.ticketCurrency = undefined;
     if (field === 'city') {
       for (const part of ['region', 'country'] as const) {
         const p = next.sources[part];

@@ -438,7 +438,7 @@ test('email: a name wrapped by a newline in the HTML source stays one line', () 
   assert.deepEqual(htmlToLines('<table><tr><td><span>Velvet</span>\n  <span>Tide</span></td></tr><tr><td>The Echo</td></tr></table>'), ['Velvet Tide', 'The Echo']);
 });
 
-test('email: a Front Gate pass named only by its type is the store in the subject; CA$ is no US price', () => {
+test('email: a Front Gate pass named only by its type is the store in the subject; CA$ stays in Canadian dollars', () => {
   const { outcomes } = readEmails([
     mail({
       from: '2027 VELD <order-support@frontgatetickets.com>',
@@ -452,5 +452,5 @@ test('email: a Front Gate pass named only by its type is the store in the subjec
     [read.name.value, read.name.quote, read.startDate?.value, read.endDate?.value, read.venue?.value, read.city?.value, read.total, read.tickets],
     ['2027 VELD', 'Your 2027 VELD Receipt - Order #100000009', '2027-07-30', '2027-08-01', 'Downsview Park', 'Toronto, ON', 'CA$848.00', 2],
   );
-  assert.equal(ticketPriceOf(read), undefined);
+  assert.deepEqual(ticketPriceOf(read), { value: 424, currency: 'CAD', quote: 'CA$848.00 for 2 tickets' });
 });

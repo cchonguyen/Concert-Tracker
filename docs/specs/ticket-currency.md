@@ -18,3 +18,6 @@ Historical rates per purchase date; choosing a display currency other than US do
 
 ## Slices
 See `.spec/PROGRESS.md` section "Ticket currency" (64.1 to 64.5).
+
+## Data fix done (64.5)
+2026-12-09, after Charlie applied 0077: both VELD 2027 events (Front Gate receipts paid in CA$) set to `ticket_currency = 'CAD'`, prices unchanged (424 and 411.6). Personal field on `logged_events`, so no edition change row. `email_imports` stores no price, so nothing to change there.

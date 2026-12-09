@@ -39,7 +39,8 @@ export interface EmailImportProposal {
   region?: FieldEvidence;
   country?: FieldEvidence;
   ticketPrice?: {
-    amount: number; // per-ticket USD price (total / count)
+    amount: number; // per-ticket price in `currency` (total / count)
+    currency?: string; // ISO code; absent in older proposals means US dollars
     total: number;
     count: number;
     quote: string;
