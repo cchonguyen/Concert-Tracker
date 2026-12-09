@@ -191,6 +191,8 @@ export async function dryRunFestivals(
 
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i];
+    // A save names its rows: festivals with none of them are not compared at all (CPU on the free plan).
+    if (options.onlyLines && !group.rows.some((r) => options.onlyLines!.has(r.line))) continue;
     const gp = plan.groups[i];
     const series = gp.series;
     const lines = new Set(group.rows.map((r) => r.line));
