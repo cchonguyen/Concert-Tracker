@@ -58,7 +58,7 @@ test('Front Gate: a receipt for shuttles alone is not a ticket', () => {
   assert.deepEqual(ps, []);
 });
 
-test('Front Gate: a pass-only item takes the show from the subject; a CA$ total is no US price (VELD)', () => {
+test('Front Gate: a pass-only item takes the show from the subject; a CA$ total stays in Canadian dollars (VELD)', () => {
   const [p] = readRawEmails([
     mail('2027 VELD <order-support@frontgatetickets.com>', 'Your 2027 VELD Receipt - Order #100000003', [
       ...head('2027 VELD'),
@@ -77,7 +77,7 @@ test('Front Gate: a pass-only item takes the show from the subject; a CA$ total 
   assert.equal(p.endDate?.value, '2027-08-01');
   assert.equal(p.venue?.value, 'Downsview Park');
   assert.equal(p.city?.value, 'Toronto, ON');
-  assert.equal(p.ticketPrice, undefined);
+  assert.deepEqual([p.ticketPrice?.amount, p.ticketPrice?.currency, p.ticketPrice?.quote], [424, 'CAD', 'CA$848.00 for 2 tickets']);
 });
 
 const POSH = 'Posh <no-reply@receipts.posh.vip>';

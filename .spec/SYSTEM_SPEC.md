@@ -8,7 +8,7 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
-## Scope brief: festivals CSV import (approved by Charlie 2026-12-09; spec docs/specs/festivals-import.md, slices 64.1-64.10)
+## Scope brief: festivals CSV import (approved by Charlie 2026-12-09; spec docs/specs/festivals-import.md, slices 65.1-65.10)
 
 ### 1. Scope
 - One CSV holds many festivals (for example every LA-area festival), one row per edition or weekend. Columns add `brand`, `organizer` and an optional `weekend` to the existing festival upload header; `headliner` and `lineup` become optional in this import.

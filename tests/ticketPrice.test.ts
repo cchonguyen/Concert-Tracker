@@ -17,12 +17,26 @@ const read = (email: RawEmail): ReadEmail => (readEmails([email]).outcomes[0] as
 const order = (over: Partial<ReadEmail>): ReadEmail => ({ kind: 'order', name: { value: 'Show', quote: 'Show' }, ...over });
 
 test('ticket price: an email total in dollars over its ticket count, quoted', () => {
-  assert.deepEqual(ticketPriceOf(order({ total: '$29.90', tickets: 2 })), { value: 14.95, quote: '$29.90 for 2 tickets' });
-  assert.deepEqual(ticketPriceOf(order({ total: '$1,759.96', tickets: 3 })), { value: 586.65, quote: '$1,759.96 for 3 tickets' });
-  assert.deepEqual(ticketPriceOf(order({ total: 'FREE', tickets: 1 })), { value: 0, quote: 'FREE for 1 ticket' });
-  // No count, or a currency the price cannot say: nothing.
+  assert.deepEqual(ticketPriceOf(order({ total: '$29.90', tickets: 2 })), { value: 14.95, currency: 'USD', quote: '$29.90 for 2 tickets' });
+  assert.deepEqual(ticketPriceOf(order({ total: '$1,759.96', tickets: 3 })), { value: 586.65, currency: 'USD', quote: '$1,759.96 for 3 tickets' });
+  assert.deepEqual(ticketPriceOf(order({ total: 'FREE', tickets: 1 })), { value: 0, currency: 'USD', quote: 'FREE for 1 ticket' });
+  // No count: nothing.
   assert.equal(ticketPriceOf(order({ total: '$42.50' })), undefined);
-  assert.equal(ticketPriceOf(order({ total: '€336.14', tickets: 2 })), undefined);
+});
+
+test('ticket price: a total in another currency keeps it; an unknown sign or comma decimal gives none', () => {
+  assert.deepEqual(ticketPriceOf(order({ total: 'CA$848.00', tickets: 2 })), { value: 424, currency: 'CAD', quote: 'CA$848.00 for 2 tickets' });
+  assert.deepEqual(ticketPriceOf(order({ total: '€336.14', tickets: 2 })), { value: 168.07, currency: 'EUR', quote: '€336.14 for 2 tickets' });
+  assert.deepEqual(ticketPriceOf(order({ total: '£90', tickets: 2 })), { value: 45, currency: 'GBP', quote: '£90 for 2 tickets' });
+  assert.equal(ticketPriceOf(order({ total: 'HK$500.00', tickets: 2 })), undefined);
+  assert.equal(ticketPriceOf(order({ total: '€336,14', tickets: 2 })), undefined);
+});
+
+test('ticket price: a CA$ row gives its event the price and the currency', () => {
+  const row = { id: 'r', key: 'k', status: 'added', seller: 'Front Gate', name: 'VELD', sources: { ticketPrice: { messageId: 'm', link: 'l', quote: 'CA$848.00 for 2 tickets' } }, messages: [], flags: [], ticketPrice: 424, ticketCurrency: 'CAD', eventId: 'e1', createdAt: '', updatedAt: '' } as any;
+  const event = { id: 'e1', name: 'VELD', sources: {}, seen: [], daysAttended: [], companions: [] } as any;
+  const [priced] = pricesFromImports([row], [event], NOW);
+  assert.deepEqual([priced.ticketPrice, priced.ticketCurrency], [424, 'CAD']);
 });
 
 test('ticket price: totals on the line after their label, and counts from seats and order tables', () => {

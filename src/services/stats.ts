@@ -3,6 +3,7 @@ import { eventYear } from './format';
 import { cityWithRegion } from '../server/events/regions';
 import { attendanceOf, wentTo } from '../server/events/attendance';
 import { summarize, type Summary } from './table';
+import type { FxTable } from './money';
 
 // The Stats view: counts and rankings worked out from your log each time.
 // Only events you went to count (nothing still ahead, nothing you haven't
@@ -215,8 +216,8 @@ export interface AllTime extends Summary {
   cities: number;
 }
 
-export function allTime(events: LoggedEvent[], day = new Date().toISOString().slice(0, 10)): AllTime {
-  const s = summarize(events, day);
+export function allTime(events: LoggedEvent[], day = new Date().toISOString().slice(0, 10), fx?: FxTable | null): AllTime {
+  const s = summarize(events, day, fx);
   const went = events.filter((e) => attendanceOf(e, day) === 'went');
   const cities = new Set(went.flatMap((e) => cityWithRegion(e.city, e.region)?.toLowerCase() ?? []));
   return { ...s, cities: cities.size };

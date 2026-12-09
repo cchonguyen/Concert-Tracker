@@ -1,6 +1,7 @@
 # Session Handoff
 
 - **Last Active Platform:** Claude Code (cloud)
+- **Ticket currency (2026-12-08, `claude/project-thread-u9wpif`):** spec `docs/specs/ticket-currency.md`, slices 64.1 to 64.5. PR #1424 (64.1, migration 0077); Charlie applied 0077 2026-12-09. Slices 64.2 to 64.4 are finished on `claude/ticket-currency-64-2` (stacked on 64.1); open its PR against main once #1424 merges. 64.5 after 0077: set ticket_currency CAD on VELD 2027 events 8f890bb3-7a93-4b29-b4f8-7c7a556c57e7 and 40111b82-d102-4d8a-8f1d-f453727462d5 (Charlie approved). Email readers fixed in PR #1409.
 - **Artist photo showcase (2026-12-08, done):** slices 62.1 to 62.8 built and merged (spec `docs/specs/artist-photo-showcase.md`; PRs #1399, #1411, #1413, #1415, #1417, #1425, #1427, #1429). Migration 0076 applied by Charlie. Large photos, `PhotoBanner`, artist page, event header photo, Ranking "Photos" tiles, Most seen share card and share page collage, opt-in link preview picture, "Play your year" story. Parked by Charlie: ticket stub art, festival lineup collage.
 - **Brand links (2026-12-08, done):** Manage > Global archive > Brands lists each brand's series and all their editions as links, folded until tapped (slices 63.1, 63.2; PRs #1400, #1403; spec `docs/specs/brand-links.md`). No migration.
 - **Spotlight panel (2026-12-07, done):** slices 61.1 to 61.4 built and live (PRs #1376, #1379, #1384, #1385; spec `docs/specs/spotlight-panel.md`). Unused `comingUp()` in `genreInsights.ts` removed.
@@ -9,7 +10,7 @@
 - **Active Slice:** none
 - **Artist data hygiene (2026-12-07, `claude/project-thread-jvq7ha`):** slices 60.1 to 60.8 built (spec `docs/specs/artist-data-hygiene.md`); migrations 0072 and 0074 applied by Charlie. The "Same artist?" panel sits at the top of Manage > Artists. Follow-up not started: 13 junk "lone slot" lineup rows such as self-b2b ("bullet tooth b2b bullet tooth").
 - **Design playbook square corners (2026-12-07, `claude/project-thread-slh8fh`):** slices 60.1373 to 60.1375, PR #1378.
-- **Verification Status:** Verified via finish-slice.mjs (Slice 62.8)
+- **Verification Status:** Verified via finish-slice.mjs (Slice 64.5)
 - **Immediate Next Step:** Merge the 54.1282 PR when green. Charlie's wider rule (only sourceless member additions stay provisional) was sent to the coordinator for its own thread. Charlie can retry the Gryffin import (3 provisional Gryffin nights from the failed runs have no tour link yet; the retry matches and links them). Then the two approved live data changes: Zedd in the Park 2024 to 2024-09-06 to 09-07, and the Max Styler Shrine 2026-10-03 night into a new "Max Styler 2026 World Tour" series, both through the logged, undoable path. Named gap slices 54.12, 54.13 and 54.14 stay unbuilt.
 - **Open gaps:**
   - Venue check list is empty in the tour routes (no venue list method on the store), so venue name matching is by alias only.

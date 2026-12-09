@@ -1,6 +1,6 @@
 # Import festivals: many festivals from one CSV
 
-Approved by Charlie, 2026-12-09. Plan: `.spec/plans/festivals-import.md`. Slices 64.1 to 64.10 in `.spec/PROGRESS.md`.
+Approved by Charlie, 2026-12-09. Plan: `.spec/plans/festivals-import.md`. Slices 65.1 to 65.10 in `.spec/PROGRESS.md`.
 
 One CSV holds many festivals (for example every Los Angeles area festival), one row per edition or per weekend. One button in Manage > Global archive > Series loads it into the shared archive: series (`event_series`), editions (`event_editions`), brands (`brands`) and organizers (`entities`, kind `organization`). One "Undo this import" takes it all back.
 

@@ -6,6 +6,7 @@ import { logServerError } from '../lineup/http';
 import { eventFromImport, findLogged, mergeImports, mergeIntoEvent, pricesFromImports, readEmails, reviewList, unmergeFromEvent } from './email/imports';
 import { GmailApi, GmailAuthError, GmailBusy } from './email/gmail';
 import { ticketFactsFor } from './email/ticketFacts';
+import { fxRates } from './fx';
 import { GMAIL_SETTING, GmailSetting, NotConnected, SCAN_SETTING, ScanSetting, scanStep } from './email/scan';
 import { EmailImport, RawEmail } from './email/types';
 import { BROWSER_SCAN_SETTING, BrowserScanSetting, mergeProposals } from './email/proposals';
@@ -209,6 +210,17 @@ export function importsRouter(deps: PipelineDeps, gmail: GmailApi | null = null)
         .map((r) => ({ ...r, status: restore ? ('new' as const) : ('skipped' as const), updatedAt: now }));
       await deps.store.putImports(changed);
       res.json({ imports: changed });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // Rough exchange rates for ticket prices paid in another currency
+  // (docs/specs/ticket-currency.md): cached a day, null when none could be read.
+  router.get('/fx', async (_req, res) => {
+    try {
+      const fx = await fxRates(deps.store, deps.fetcher, deps.now());
+      res.json(fx ? { date: fx.date, url: fx.url, rates: fx.rates } : null);
     } catch (err) {
       fail(res, err);
     }

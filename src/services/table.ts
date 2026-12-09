@@ -1,4 +1,5 @@
 import type { LineupSummary, LoggedEvent, SeenAct } from '../server/events/types';
+import { toUsd, type FxTable } from './money';
 import { isCiphertext } from './vault';
 import { eventScale, LineupFacts } from '../server/events/scale';
 import { eventYear, formatsOf } from './format';
@@ -314,13 +315,18 @@ export interface Summary {
 
 // Counts only events you went to; upcoming ones and ones you haven't
 // confirmed are counted apart.
-export function summarize(all: LoggedEvent[], day = today()): Summary {
+export function summarize(all: LoggedEvent[], day = today(), fx?: FxTable | null): Summary {
   const events = all.filter((e) => attendanceOf(e, day) === 'went');
   const ahead = all.filter((e) => attendanceOf(e, day) === 'upcoming').length;
   const toConfirm = all.filter((e) => attendanceOf(e, day) === 'confirm').length;
   const years = events.map(eventYear).filter((y): y is number => y !== null);
   const ratings = events.flatMap((e) => (typeof e.rating === 'number' ? [e.rating] : []));
-  const prices = events.flatMap((e) => (typeof e.ticketPrice === 'number' ? [e.ticketPrice] : []));
+  // In US dollars: a price paid in another currency converts at the cached
+  // rate, or is left out of the total when there is none.
+  const prices = events.flatMap((e) => {
+    const usd = typeof e.ticketPrice === 'number' ? toUsd(e.ticketPrice, e.ticketCurrency, fx) : undefined;
+    return usd === undefined ? [] : [usd];
+  });
   return {
     events: events.length,
     acts: new Set(events.flatMap((e) => e.seen.map((s) => s.key))).size,

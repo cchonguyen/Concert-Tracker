@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import type { LineupFacts, LineupSummary, LoggedEvent } from '../services/lineupApi';
 import { DateStack } from './ui/DateStack';
+import { priceLabel } from '../services/money';
+import { useFx } from './useFx';
 import { artistsOf, eventYear, formatsOf, kindLabel, whenLabel } from '../services/format';
 import { exportCsv } from './DataActions';
 import { useToast } from './ui/Toast';
@@ -177,8 +179,8 @@ const DetailsCell: React.FC<{
     <div className="flex flex-wrap items-center gap-1.5">
       {e.rating ? <Stars value={e.rating} size="sm" /> : null}
       {hasPrice && (
-        <span className="font-mono text-xs tabular-nums text-text-muted" title={`Ticket price: $${e.ticketPrice}`}>
-          ${e.ticketPrice}
+        <span className="font-mono text-xs tabular-nums text-text-muted" title={`Ticket price: ${priceLabel(e.ticketPrice!, e.ticketCurrency)}`}>
+          {priceLabel(e.ticketPrice!, e.ticketCurrency)}
         </span>
       )}
       {email && (
@@ -270,7 +272,8 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
 
   const options = useMemo(() => filterOptions(events), [events]);
   const rows = useMemo(() => filterEvents(events, filters, lineups, editions), [events, filters, lineups, editions]);
-  const summary = useMemo(() => summarize(rows), [rows]);
+  const fx = useFx(rows);
+  const summary = useMemo(() => summarize(rows, undefined, fx), [rows, fx]);
   // Events you didn't go to that the other filters would show; hidden until you ask for them.
   const hiddenMissed = useMemo(
     () => (filters.went === 'any' ? filterEvents(events, { ...filters, went: 'missed' }, lineups, editions).length : 0),
