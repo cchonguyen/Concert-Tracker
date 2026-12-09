@@ -48,7 +48,9 @@
     // returns 429). Turn on once billing is enabled for the Gemini project.
     "GEMINI_SEARCH_DISCOVERY": "off",
     "SOURCE_CACHE": "on",
-    "SUBREQUEST_LIMIT": "200",
+    // Workers Free allows 50 subrequests per request; 5 stay free for calls the
+    // budget does not count (Access keys, cold start). Raise only on a paid plan.
+    "SUBREQUEST_LIMIT": "45",
     "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}",
     // Where Google sends you back after "Connect Gmail".
     "APP_URL": "https://stubsets.com",
@@ -92,7 +94,7 @@
       "GEMINI_DAILY_LIMIT": "50",
       "GEMINI_PER_MINUTE": "10",
       "GEMINI_SEARCH_DISCOVERY": "off",
-      "SUBREQUEST_LIMIT": "200",
+      "SUBREQUEST_LIMIT": "45",
       "CLASHFINDER_HASH_FORMAT": "{username}{privateKey}"
     }
   },

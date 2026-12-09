@@ -14,7 +14,7 @@ The `/api` routes live in `src/server/app.ts` and take a `JobRunner` that starts
 | Starting a job | `LookupWorker.kick` runs it in-process | A message on the `concert-tracker-lookups` Queue |
 | Due and parked jobs | `setInterval` every 20 s | Cron Trigger every minute sends `dueJobs` to the Queue; heavy maintenance sweeps run hourly (`runMemberBackfill` + `dedupeProvisionalEditions` at `:10`, `runCanonBackfill` at `:20`, `recheckProvisionalEditions` at `:30`, `runAutoLink` with a dirty watermark + batched event read at `:40`), and `runResearchBackfill` runs every 15 minutes (`% 15 === 2`) after checking `listPendingResearchUserIds()`. |
 | Store | Supabase, or the file store | Supabase only (`createStore({ requireSupabase: true })` constructs `withEntityLinks(new SupabaseLineupStore(client))` directly on cold starts without the 3 startup schema probes) |
-| Config | `.env` | `vars` in `wrangler.jsonc` (`placement: smart`, `SUBREQUEST_LIMIT: 200`) plus `wrangler secret put` |
+| Config | `.env` | `vars` in `wrangler.jsonc` (`placement: smart`, `SUBREQUEST_LIMIT: 45`: Workers Free allows 50 subrequests per request, and 5 are left for calls the counter does not see, such as the Access key fetch and cold-start setup. Raise it only on a paid plan) plus `wrangler secret put` |
 
 Workers Builds (the GitHub-connected build) deploys pull requests with `wrangler preview`, which reads the `previews` block in `wrangler.jsonc`. Previews get the plain settings but no secrets, so their API answers "not configured" and they never touch the Supabase data or start jobs.
 
