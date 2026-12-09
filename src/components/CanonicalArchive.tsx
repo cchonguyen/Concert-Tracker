@@ -33,6 +33,7 @@ import { SeriesCleanupPanel } from './SeriesCleanupPanel';
 import { TourImport } from './TourImport';
 import { FestivalsImport } from './FestivalsImport';
 import { ArtistCleanupPanel } from './ArtistCleanupPanel';
+import { SameArtistPanel } from './SameArtistPanel';
 import { MergeEditionModal } from './MergeEditionModal';
 import { usePlaceAutofill } from './PlaceFields';
 import { SuggestInput } from './SuggestInput';
@@ -72,7 +73,7 @@ import { RecordLink } from './manage/RecordLink';
 // Artists, Series, Brands, Genres, Editions & Lineups, Lookups, Changes. Counts only; no member names. Never writes a personal log.
 // The search box and the edition status filter live in ManageView and arrive as props.
 
-export type ArchiveSection = 'artists' | 'series' | 'brands' | 'genres' | 'editions' | 'lookups' | 'changes';
+export type ArchiveSection = 'artists' | 'photos' | 'lookalikes' | 'series' | 'brands' | 'genres' | 'editions' | 'lookups' | 'changes';
 export type EditionStatus = 'all' | 'verified' | 'provisional' | 'draft';
 export type PortraitFilter = 'all' | 'ready' | 'missing' | 'failed' | 'manual' | 'suppressed' | 'no_mbid';
 
@@ -185,20 +186,39 @@ export const CanonicalArchive: React.FC<{
   if (section === 'brands') return <ArchiveBrands query={query} sort={sort} />;
   if (section === 'genres') return <GenresPanel query={query} events={events} sort={sort} onActions={onActions} />;
   if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} sort={sort} />;
-  return <ArchiveArtists query={query} initialPortraitFilter={initialPortraitFilter} sort={sort} />;
+  if (section === 'photos') return <ArchiveArtists query={query} mode="photos" initialPortraitFilter={initialPortraitFilter} sort={sort} />;
+  if (section === 'lookalikes') return <ArchiveLookalikes />;
+  return <ArchiveArtists query={query} mode="all" initialPortraitFilter={initialPortraitFilter} sort={sort} />;
 };
+
+// Manage > Artists > Look-alikes: the same-artist review and the cleanup CSV.
+const ArchiveLookalikes: React.FC = () => (
+  <section className="space-y-4">
+    <SameArtistPanel onChanged={() => undefined} />
+    <ArtistCleanupPanel onApplied={() => undefined} />
+  </section>
+);
 
 // An artist row on the list kit: the name sorts and pages it, the summary is what it shows.
 type ArtistRow = ListItem & { artist: CanonicalArtistSummary };
 
-const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: PortraitFilter; sort?: SortKey }> = ({
+const ArchiveArtists: React.FC<{
+  query: string;
+  mode: 'all' | 'photos';
+  initialPortraitFilter?: PortraitFilter;
+  sort?: SortKey;
+}> = ({
   query,
+  mode,
   initialPortraitFilter,
   sort = 'az',
 }) => {
   const [artists, setArtists] = useState<CanonicalArtistSummary[] | null>(null);
   const [portraitHealth, setPortraitHealth] = useState<PortraitHealthCounts | null>(null);
-  const [portraitFilter, setPortraitFilter] = useState<PortraitFilter>(initialPortraitFilter ?? 'all');
+  // "All" always shows every artist; "Needs a photo" starts on missing portraits.
+  const [portraitFilter, setPortraitFilter] = useState<PortraitFilter>(
+    mode === 'photos' ? (initialPortraitFilter ?? 'missing') : 'all',
+  );
   const [page, setPage] = useState(1);
   useEffect(() => {
     setPage(1);
@@ -214,8 +234,8 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialPortraitFilter) setPortraitFilter(initialPortraitFilter);
-  }, [initialPortraitFilter]);
+    if (mode === 'photos' && initialPortraitFilter) setPortraitFilter(initialPortraitFilter);
+  }, [mode, initialPortraitFilter]);
 
   const loadList = useCallback(
     () =>
@@ -370,9 +390,7 @@ const ArchiveArtists: React.FC<{ query: string; initialPortraitFilter?: Portrait
 
   return (
     <section className="space-y-3">
-      <ArtistCleanupPanel onApplied={() => void loadList()} />
-
-      {portraitHealth && (
+      {mode === 'photos' && portraitHealth && (
         <div className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-xs tabular-nums text-text-muted">

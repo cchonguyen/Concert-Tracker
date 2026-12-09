@@ -85,7 +85,7 @@ interface ManageViewProps {
 }
 
 // Screens with no record list: History, Data health, Needs you, AI reads and Finders.
-type ScreenKind = 'history' | 'health' | 'review' | 'reader' | 'finders';
+type ScreenKind = 'history' | 'health' | 'review' | 'reader' | 'finders' | 'groups';
 
 export const KINDS: Array<{ kind: ManageKind; label: string; one: string; icon: React.ComponentType<{ className?: string }> }> = [
   { kind: 'artist', label: 'Artists', one: 'artist', icon: Mic2 },
@@ -104,6 +104,7 @@ const VALID_KINDS: readonly string[] = [
   'review',
   'reader',
   'finders',
+  'groups',
 ];
 
 const isManageKind = (k?: string): k is ManageKind | ScreenKind =>
@@ -111,7 +112,7 @@ const isManageKind = (k?: string): k is ManageKind | ScreenKind =>
 
 // A record kind, not one of the screens that have no record list.
 const isRecordKind = (k: ManageKind | ScreenKind): k is ManageKind =>
-  k !== 'history' && k !== 'health' && k !== 'review' && k !== 'reader' && k !== 'finders';
+  k !== 'history' && k !== 'health' && k !== 'review' && k !== 'reader' && k !== 'finders' && k !== 'groups';
 
 const EDITION_STATUS_OPTIONS: MenuOption<EditionStatus>[] = [
   { value: 'all', label: 'All' },
@@ -400,7 +401,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     setQuery('');
     setActions({});
     setAdding(false);
-    if (!(route.scope === 'archive' && route.section === 'artists')) setArtistPortraitFilter(undefined);
+    if (!(route.scope === 'archive' && route.section === 'photos')) setArtistPortraitFilter(undefined);
     const next: ManageRouteState =
       route.scope === 'archive'
         ? {
@@ -437,10 +438,10 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   // The search box belongs to a record list: not on Data health, History or an open record.
   // In the archive it filters the artists or editions; Lookups has no list to search.
   // Only the artists and editions lists in the archive have anything to filter.
-  const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions' || archiveSection === 'brands');
-  const showSearch = archive ? archiveFilters : isRecordKind(kind);
+  const archiveFilters = archive && (archiveSection === 'artists' || archiveSection === 'photos' || archiveSection === 'series' || archiveSection === 'genres' || archiveSection === 'editions' || archiveSection === 'brands');
+  const showSearch = archive ? archiveFilters : isRecordKind(kind) || kind === 'groups';
   const searchPlaceholder = archive
-    ? archiveSection === 'artists'
+    ? archiveSection === 'artists' || archiveSection === 'photos'
       ? 'Find artists in the archive by name or AKA'
       : archiveSection === 'series'
         ? 'Find series by name, brand or alias'
@@ -449,14 +450,16 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
         : archiveSection === 'genres'
           ? 'Find genres by name or alias'
           : 'Search name, series or venue'
-    : `Find ${meta?.label.toLowerCase()} by name or AKA`;
+    : kind === 'groups'
+      ? 'Find group projects by name or artist'
+      : `Find ${meta?.label.toLowerCase()} by name or AKA`;
   // Sort applies to the record lists and to the archive's artists.
   // The sort options each list offers; a sort the list does not offer falls back to its first option.
   const sortOptions: MenuOption<SortKey>[] | undefined = !archive
     ? isRecordKind(kind)
       ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count]
       : undefined
-    : archiveSection === 'artists'
+    : archiveSection === 'artists' || archiveSection === 'photos'
       ? [SORT_OPTIONS.az, SORT_OPTIONS.za, SORT_OPTIONS.count]
       : archiveSection === 'series'
         ? [SORT_OPTIONS.az, SORT_OPTIONS.za, { ...SORT_OPTIONS.count, label: 'Most editions' }]
@@ -615,10 +618,10 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
           onOpenPortraitIssues={(filter) => {
             setArtistPortraitFilter(filter);
             setScope('archive');
-            setArchiveSection('artists');
+            setArchiveSection('photos');
             setOpenId(null);
             setQuery('');
-            const route: ManageRouteState = { scope: 'archive', section: 'artists' };
+            const route: ManageRouteState = { scope: 'archive', section: 'photos' };
             const url = buildManageUrl(route, window.location.pathname);
             window.history.replaceState(null, '', url);
             rememberManageSearch(buildManageSearch(route));
@@ -666,16 +669,15 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             records.
           </p>
         </section>
+      ) : kind === 'groups' ? (
+        <CollaborationsCard
+          allArtists={data.entities.filter((e) => e.kind === 'artist' && !e.mergedIntoId).map((e) => ({ id: e.id, name: e.name }))}
+          searchQuery={query}
+          onOpenArtist={(id) => openEntity(id, 'artist')}
+          onChanged={changed}
+        />
       ) : (
         <section className="space-y-3">
-          {kind === 'artist' && (
-            <CollaborationsCard
-              allArtists={live.map((e) => ({ id: e.id, name: e.name }))}
-              searchQuery={query}
-              onOpenArtist={(id) => openEntity(id, 'artist')}
-              onChanged={changed}
-            />
-          )}
           {kind === 'series' && (
             <details className="rounded-card border border-line bg-surface-1 p-3">
               <summary className="cursor-pointer text-sm font-semibold text-text">Link the years of a festival or tour</summary>
