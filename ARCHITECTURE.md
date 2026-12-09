@@ -28,7 +28,7 @@ Each section lives in its own file under `docs/architecture/`:
 - [Stage 1: capture and details](docs/architecture/02-stage-1-capture-and-details.md)
 - [Artist, Supporting and type](docs/architecture/03-artist-supporting-and-type.md)
 - [Stage 1 from email](docs/architecture/04-stage-1-from-email.md)
-- [Importing a list](docs/architecture/05-importing-a-list.md)
+- [Importing a list](docs/architecture/05-importing-a-list.md) (also: importing many festivals into the shared catalog, owner only)
 - [Google Sheets sync](docs/architecture/06-google-sheets-sync.md)
 - [Artist genres](docs/architecture/07-artist-genres.md)
 - [Sources](docs/architecture/08-sources.md)
