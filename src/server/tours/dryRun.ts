@@ -197,14 +197,25 @@ export async function dryRunTourImport(
   parsed: ParsedTour,
   target: SeriesTarget,
   catalog: TourCatalog,
-  opts?: { onlyLines?: Set<number>; skipVenueCheck?: boolean; kind?: ImportKind },
+  opts?: {
+    onlyLines?: Set<number>;
+    skipVenueCheck?: boolean;
+    kind?: ImportKind;
+    // catalog.store is already a dryRunReads store with its prefetch done (the festivals check reads once per file).
+    prefetched?: boolean;
+    // The caller reads act counts for all candidates at once.
+    skipActCounts?: boolean;
+  },
 ): Promise<DryRunResult> {
   const counts = emptyCounts();
   const rows: DryRunRow[] = [];
   const inScopeRows = parsed.rows.filter((r) => !opts?.onlyLines || opts.onlyLines.has(r.line));
-  const reads = dryRunReads(catalog.store, catalog, inScopeRows);
-  await reads.prefetch();
-  const store = reads.store;
+  let store = catalog.store;
+  if (!opts?.prefetched) {
+    const reads = dryRunReads(catalog.store, catalog, inScopeRows);
+    await reads.prefetch();
+    store = reads.store;
+  }
 
   const targetSlugOrNull = target.slug;
 
@@ -492,7 +503,7 @@ export async function dryRunTourImport(
   const headerById = new Map(catalog.editions.map((e) => [e.id, e] as const));
   const actCount = new Map<string, number | null>();
   const candidateIds = [...new Set(rows.flatMap((r) => r.candidateEditionIds ?? []))];
-  if (!opts?.skipVenueCheck && candidateIds.length > 0) {
+  if (!opts?.skipVenueCheck && !opts?.skipActCounts && candidateIds.length > 0) {
     try {
       for (const id of candidateIds) actCount.set(id, 0);
       for (const ref of await store.listEditionArtistRefs({ editionIds: candidateIds })) {
