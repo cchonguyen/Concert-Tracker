@@ -48,3 +48,23 @@ test('the first row (no batch yet) and refusals (4xx) are not retried', async ()
     assert.equal(refused.seen.length, 1);
   } finally { refused.restore(); }
 });
+
+test('a cut-off row is retried for several minutes and each retry is reported', async () => {
+  const { COMMIT_RETRY_WAITS_MS } = await import('../src/services/festivalsImportApi.ts');
+  const total = COMMIT_RETRY_WAITS_MS.reduce((a, b) => a + b, 0);
+  assert.ok(total >= 5 * 60_000, `retries cover ${total} ms`);
+  const seen: number[] = [];
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    if (calls < 3) return new Response(JSON.stringify({ error: 'Request failed (503)' }), { status: 503 });
+    return new Response(JSON.stringify({ batchId: 'b1', committedLines: [3], pendingLines: [], skipped: [], kept: [], counts: {} }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    await commitFestivalsImport(body('b1') as any, [1, 1, 1], async () => {}, (attempt) => seen.push(attempt));
+    assert.deepEqual(seen, [1, 2]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
