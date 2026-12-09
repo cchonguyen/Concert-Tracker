@@ -29,6 +29,7 @@ import { NeedsYou } from './manage/NeedsYou';
 import { loadNeedsYou, type NeedsYouCounts } from '../services/needsYou';
 import { ManageList } from './manage/ManageList';
 import { ManagePanel } from './manage/ManagePanel';
+import { ToolsMenu, ToolPanelBody } from './manage/ManageTools';
 import { ManageToolbar, SORT_OPTIONS, type ToolbarAction } from './manage/ManageToolbar';
 import { clampPage, letterPages, pageSlice, sortItems, type ListItem, type SortKey } from '../services/manageList';
 import {
@@ -42,7 +43,9 @@ import {
   chipsFor,
   routeOfChip,
   MANAGE_TABS,
+  MANAGE_TOOLS,
   type ManageRouteState,
+  type ManageToolId,
 } from '../services/manageNav';
 
 // A record row on the list kit: the label sorts and pages it, the entity is what it shows.
@@ -173,6 +176,8 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
   const [sort, setSort] = useState<SortKey>('az');
   const [page, setPage] = useState(1);
   const [actions, setActions] = useState<{ primary?: ToolbarAction; more?: ToolbarAction[] }>({});
+  // The open Tools panel, if any.
+  const [tool, setTool] = useState<ManageToolId | null>(null);
   useEffect(() => {
     setPage(1);
   }, [kind, scope, archiveSection, query, sort]);
@@ -401,6 +406,7 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
     setOpenId(null);
     setQuery('');
     setActions({});
+    setTool(null);
     setAdding(false);
     if (!(route.scope === 'archive' && route.section === 'photos')) setArtistPortraitFilter(undefined);
     const next: ManageRouteState =
@@ -509,13 +515,21 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
         value={tab}
         onChange={(t) => go(routeOfChip(t, chipsFor(t, isOwner)[0].id))}
         end={
-          <IconButton
-            icon={History}
-            label="Activity"
-            aria-current={tab === 'activity' ? 'page' : undefined}
-            className={tab === 'activity' ? '!text-accent bg-accent-tint' : ''}
-            onClick={() => go(routeOfChip('activity', chipsFor('activity', isOwner)[0].id))}
-          />
+          <div className="flex items-center gap-2">
+            <ToolsMenu
+              tab={tab}
+              owner={isOwner && !sample}
+              tabActions={actions.more}
+              onPick={(id) => (id === 'genre-files' ? go(routeOfChip('genres', 'genres')) : setTool(id))}
+            />
+            <IconButton
+              icon={History}
+              label="Activity"
+              aria-current={tab === 'activity' ? 'page' : undefined}
+              className={tab === 'activity' ? '!text-accent bg-accent-tint' : ''}
+              onClick={() => go(routeOfChip('activity', chipsFor('activity', isOwner)[0].id))}
+            />
+          </div>
         }
       />
       {chips.length > 1 && (
@@ -555,7 +569,6 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
                 ? { label: adding ? 'Cancel' : 'Add label', onClick: () => setAdding((v) => !v) }
                 : actions.primary
           }
-          more={actions.more}
         >
           {archive && archiveSection === 'editions' && (
             <MenuButton
@@ -577,6 +590,12 @@ export const ManageView: React.FC<ManageViewProps> = ({ events, target, onOpenEv
             />
           )}
         </ManageToolbar>
+      )}
+
+      {tool && (
+        <ManagePanel open title={MANAGE_TOOLS.find((t) => t.id === tool)?.label ?? 'Tools'} onClose={() => setTool(null)}>
+          <ToolPanelBody id={tool} events={events} onClose={() => setTool(null)} onDone={() => void load()} />
+        </ManagePanel>
       )}
 
       {notice && (

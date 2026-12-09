@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react';
 import {
-  backfillMissingPortraits,
   canonicalApi,
   CanonicalChangeRow,
   entitiesApi,
@@ -27,12 +26,8 @@ import { emptyPlaceFields, type VenueLocation } from '../server/canon/venueLocat
 import { CanonicalArtistEntry, ORIGIN_LABEL, type SavedChange } from './CanonicalArtistEntry';
 import { CheckDetails, type Suggestion } from './CheckDetails';
 import { LineupReview } from './LineupReview';
-import { EditionNameGaps } from './EditionNameGaps';
-import { VenueFillPanel } from './VenueFillPanel';
-import { SeriesCleanupPanel } from './SeriesCleanupPanel';
 import { TourImport } from './TourImport';
 import { FestivalsImport } from './FestivalsImport';
-import { ArtistCleanupPanel } from './ArtistCleanupPanel';
 import { SameArtistPanel } from './SameArtistPanel';
 import { MergeEditionModal } from './MergeEditionModal';
 import { usePlaceAutofill } from './PlaceFields';
@@ -195,7 +190,6 @@ export const CanonicalArchive: React.FC<{
 const ArchiveLookalikes: React.FC = () => (
   <section className="space-y-4">
     <SameArtistPanel onChanged={() => undefined} />
-    <ArtistCleanupPanel onApplied={() => undefined} />
   </section>
 );
 
@@ -223,8 +217,6 @@ const ArchiveArtists: React.FC<{
   useEffect(() => {
     setPage(1);
   }, [query, sort, portraitFilter]);
-  const [backfilling, setBackfilling] = useState(false);
-  const [backfillNotice, setBackfillNotice] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[]; portrait: ArtistPortrait | null } | null>(null);
   const detailRef = useRef<{ artist: CanonicalArtistRecord; appearances: ArtistAppearance[]; portrait: ArtistPortrait | null } | null>(null);
   detailRef.current = detail;
@@ -261,26 +253,6 @@ const ArchiveArtists: React.FC<{
       setError(messageOf(err));
     }
   }, []);
-
-  const handleBackfillPortraits = async () => {
-    if (backfilling) return;
-    setBackfilling(true);
-    setError(null);
-    setBackfillNotice(null);
-    try {
-      const res = await backfillMissingPortraits();
-      setPortraitHealth(res.health);
-      setBackfillNotice(
-        res.queued
-          ? `Portrait backfill queued for ${res.eligibleCount} eligible ${res.eligibleCount === 1 ? 'artist' : 'artists'}.`
-          : `Portrait backfill is already active (${res.eligibleCount} eligible).`,
-      );
-    } catch (err) {
-      setError(messageOf(err));
-    } finally {
-      setBackfilling(false);
-    }
-  };
 
   const handlePortraitUpdated = useCallback(
     (artistKey: string, next: ArtistPortrait | null) => {
@@ -398,25 +370,7 @@ const ArchiveArtists: React.FC<{
               {portraitHealth.manual} manual · {portraitHealth.suppressed} suppressed · {noMbidCount} no MBID
               {portraitHealth.unfetched > 0 ? ` · ${portraitHealth.unfetched} unfetched` : ''}
             </p>
-            <Button
-              variant="secondary"
-              onClick={() => void handleBackfillPortraits()}
-              disabled={backfilling || portraitHealth.unfetched === 0}
-              title={
-                portraitHealth.unfetched === 0
-                  ? 'All eligible artists with a MusicBrainz ID have been processed'
-                  : 'Queue background portrait resolution for unfetched artists with a MusicBrainz ID'
-              }
-            >
-              {backfilling ? <Equalizer size="sm" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
-              Backfill missing portraits
-            </Button>
           </div>
-          {backfillNotice && (
-            <p role="status" className="text-xs text-text-muted">
-              {backfillNotice}
-            </p>
-          )}
           <Segmented
             compact
             label="Portrait status filter"
@@ -1856,9 +1810,6 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
   return (
     <section className="space-y-2">
       {error && <p role="alert" className="text-sm text-bad">{error}</p>}
-      <EditionNameGaps />
-      <VenueFillPanel />
-      <SeriesCleanupPanel />
       {page === null ? (
         <Equalizer />
       ) : page.editions.length === 0 ? (

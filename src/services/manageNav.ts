@@ -241,6 +241,70 @@ export function routeOfChip(tab: ManageTabId, chipId: string): ManageChip['route
   return (chips.find((c) => c.id === chipId) ?? chips[0]).route;
 }
 
+export type ManageToolId =
+  | 'artist-cleanup'
+  | 'portrait-backfill'
+  | 'same-artist'
+  | 'import-festivals'
+  | 'import-tour'
+  | 'series-cleanup'
+  | 'edition-name-gaps'
+  | 'venue-fill'
+  | 'artist-genres'
+  | 'genre-files';
+
+export type ToolArea = 'artists' | 'festivals' | 'venues' | 'genres';
+
+export interface ManageTool {
+  id: ManageToolId;
+  area: ToolArea;
+  label: string;
+  ownerOnly: true;
+}
+
+// Every bulk tool in Manage, in menu order. Tools open in the side panel, except genre-files (the Genres tab).
+export const MANAGE_TOOLS: ManageTool[] = [
+  { id: 'artist-cleanup', area: 'artists', label: 'Artist cleanup CSV', ownerOnly: true },
+  { id: 'portrait-backfill', area: 'artists', label: 'Backfill missing photos', ownerOnly: true },
+  { id: 'same-artist', area: 'artists', label: 'Same artist?', ownerOnly: true },
+  { id: 'import-festivals', area: 'festivals', label: 'Import festivals', ownerOnly: true },
+  { id: 'import-tour', area: 'festivals', label: 'Import a tour', ownerOnly: true },
+  { id: 'series-cleanup', area: 'festivals', label: 'Series cleanup', ownerOnly: true },
+  { id: 'edition-name-gaps', area: 'festivals', label: 'Edition name gaps', ownerOnly: true },
+  { id: 'venue-fill', area: 'venues', label: 'Fill locations from venues', ownerOnly: true },
+  { id: 'artist-genres', area: 'genres', label: 'Artist genres CSV', ownerOnly: true },
+  { id: 'genre-files', area: 'genres', label: 'Genre files and links', ownerOnly: true },
+];
+
+export const TOOL_AREA_LABEL: Record<ToolArea, string> = {
+  artists: 'Artists',
+  festivals: 'Festivals',
+  venues: 'Venues',
+  genres: 'Genres',
+};
+
+const TOOL_AREAS: ToolArea[] = ['artists', 'festivals', 'venues', 'genres'];
+
+export interface ToolGroup {
+  area: ToolArea;
+  label: string;
+  here: boolean;
+  tools: ManageTool[];
+}
+
+// The Tools menu groups: the current tab's area first (here), then the rest in catalog order.
+// Members get none. On the Genres tab its own file actions replace genre-files.
+export function toolGroups(tab: ManageTabId, owner: boolean): ToolGroup[] {
+  if (!owner) return [];
+  const groups = TOOL_AREAS.map((area) => ({
+    area,
+    label: TOOL_AREA_LABEL[area],
+    here: area === tab,
+    tools: MANAGE_TOOLS.filter((t) => t.area === area && !(tab === 'genres' && t.id === 'genre-files')),
+  }));
+  return [...groups.filter((g) => g.here), ...groups.filter((g) => !g.here)].filter((g) => g.tools.length > 0);
+}
+
 function defaultStorage(): NavStorage | null {
   try {
     if (typeof window !== 'undefined') {

@@ -17,6 +17,8 @@ import {
   tabOfRoute,
   chipsFor,
   routeOfChip,
+  toolGroups,
+  MANAGE_TOOLS,
 } from '../src/services/manageNav.ts';
 import type { NavStorage } from '../src/services/nav.ts';
 
@@ -272,4 +274,31 @@ test('Needs you starts with To review for the owner and Data health for a member
   assert.equal(chipsFor('needs', true)[0].id, 'review');
   assert.deepEqual(chipsFor('needs', false).map((c) => c.id), ['health']);
   assert.equal(chipsFor('needs', false)[0].id, 'health');
+});
+
+test('Tools menu: a member gets no tool groups', () => {
+  assert.deepEqual(toolGroups('artists', false), []);
+});
+
+test('Tools menu: on Artists the Artists group comes first and all four areas appear', () => {
+  const groups = toolGroups('artists', true);
+  assert.equal(groups[0].area, 'artists');
+  assert.equal(groups[0].here, true);
+  assert.deepEqual(groups.map((g) => g.area), ['artists', 'festivals', 'venues', 'genres']);
+  assert.equal(groups.slice(1).every((g) => !g.here), true);
+});
+
+test('Tools menu: on Needs you no group is here and the order is catalog order', () => {
+  const groups = toolGroups('needs', true);
+  assert.equal(groups.some((g) => g.here), false);
+  assert.deepEqual(groups.map((g) => g.area), ['artists', 'festivals', 'venues', 'genres']);
+  assert.deepEqual(groups.flatMap((g) => g.tools.map((t) => t.id)), MANAGE_TOOLS.map((t) => t.id));
+});
+
+test('Tools menu: on Genres the Genres group is first and has no genre-files tool', () => {
+  const groups = toolGroups('genres', true);
+  assert.equal(groups[0].area, 'genres');
+  assert.equal(groups[0].here, true);
+  assert.equal(groups[0].tools.some((t) => t.id === 'genre-files'), false);
+  assert.equal(groups.flatMap((g) => g.tools).some((t) => t.id === 'genre-files'), false);
 });
