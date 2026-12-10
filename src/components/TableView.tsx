@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BulkFormat } from './BulkFormat';
 import {
   ArrowDown,
   ArrowUp,
@@ -457,6 +458,7 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
               <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export these {rows.length}
             </button>
           )}
+          {active > 0 && rows.length > 0 && <BulkFormat rows={rows} onDone={onRefresh} />}
           {active > 0 && (
             <button
               type="button"

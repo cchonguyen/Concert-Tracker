@@ -11,6 +11,7 @@ import { SeriesCleanupPanel } from '../SeriesCleanupPanel';
 import { EditionNameGaps } from '../EditionNameGaps';
 import { ReaderRefreshPanel } from '../ReaderRefreshPanel';
 import { VenueFillPanel } from '../VenueFillPanel';
+import { FormatFillPanel } from '../FormatFillPanel';
 import { ArtistGenresPanel } from '../ArtistGenresPanel';
 import { backfillMissingPortraits, type LoggedEvent } from '../../services/lineupApi';
 import { toolGroups, type ManageTabId, type ManageToolId } from '../../services/manageNav';
@@ -154,6 +155,8 @@ export function ToolPanelBody({ id, events, onClose, onDone }: ToolPanelBodyProp
       return <EditionNameGaps />;
     case 'venue-fill':
       return <VenueFillPanel />;
+    case 'format-fill':
+      return <FormatFillPanel />;
     case 'artist-genres':
       return <ArtistGenresPanel events={events} onClose={onClose} />;
     case 'muse-refresh':
