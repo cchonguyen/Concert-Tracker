@@ -465,6 +465,18 @@
       "a11y": "Good and warn always carry words, never colour alone."
     },
     {
+      "name": "BadgeRow",
+      "purpose": "One person's badges for one event, as Pills; firsts in accent, the rest neutral. Shown only to that person.",
+      "props": {
+        "badges": "Badge[] from src/services/badges.ts"
+      },
+      "states": [
+        "static",
+        "empty (renders nothing)"
+      ],
+      "a11y": "A list labelled Badges; every badge is words, never colour alone."
+    },
+    {
       "name": "Popover",
       "purpose": "Anchored panel for help text.",
       "props": {

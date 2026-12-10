@@ -39,6 +39,8 @@ import { leaveB2b, pairB2b, seenSlots, SET_LABELS, setSolo, SlotAct, slotId, toS
 import { eventTitle, seriesList, seriesOffers, sharedSeriesName } from '../services/series';
 import { SuggestInput } from './SuggestInput';
 import { FormatPicker } from './FormatPicker';
+import { BadgeRow } from './ui/BadgeRow';
+import { badgesFor } from '../services/badges';
 import { formatLabel, HOUSE_RULES, settingOf, SETTING_LABELS } from '../shared/formats';
 import { usePlaceAutofill } from './PlaceFields';
 import { buildPastPlaces, cityPickPatch } from '../services/placeAutofill';
@@ -1450,6 +1452,11 @@ function pastValues(events: LoggedEvent[], field: 'venue' | 'city'): string[] {
 export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChange, onDeleted, onClose, rows, onOpen, onManage, onOpenHistory }) => {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Your badges for this event, from your own log (docs/specs/format-and-badges.md). Shown only to you.
+  const badges = useMemo(() => {
+    const list = events.some((e) => e.id === event.id) ? events.map((e) => (e.id === event.id ? event : e)) : [...events, event];
+    return badgesFor(list, { today: new Date().toISOString().slice(0, 10) }).get(event.id) ?? [];
+  }, [events, event]);
   const isOwner = useIsOwner();
   const canManageEdition = isOwner || Boolean(onManage);
   const [job, setJob] = useState<LookupJob | null>(null);
@@ -2393,6 +2400,12 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
                 />
               )}
             />
+
+            {badges.length > 0 && (
+              <div className="py-1.5">
+                <BadgeRow badges={badges} />
+              </div>
+            )}
 
             <ReadRow
               icon={Tag}
