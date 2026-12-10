@@ -226,7 +226,7 @@ export function eventRows(
     e.weekend,
     kindLabel(e, editions[e.id]),
     WENT_CELL[attendanceOf(e, today)],
-    e.format,
+    formatOf(e) ?? '',
     e.venue,
     e.city,
     e.region,

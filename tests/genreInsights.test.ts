@@ -434,7 +434,7 @@ test('genreByKind and genreBySeason respect 10-set thresholds and headlines', ()
   ]);
 
   const events = [
-    ...Array.from({ length: 10 }, (_, i) => ev(`fest-${i}`, `2026-07-0${(i % 9) + 1}`, ['House'], { kind: 'festival', format: 'Club night' })),
+    ...Array.from({ length: 10 }, (_, i) => ev(`fest-${i}`, `2026-07-0${(i % 9) + 1}`, ['House'], { kind: 'festival', editionFormat: 'club_night' })),
     ...Array.from({ length: 10 }, (_, i) => ev(`conc-${i}`, `2026-01-0${(i % 9) + 1}`, ['Rock'], { kind: 'concert' })),
     ...Array.from({ length: 5 }, (_, i) => ev(`spring-${i}`, `2026-04-0${i + 1}`, ['House'])), // under 10 for Mar-May
   ];

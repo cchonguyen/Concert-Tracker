@@ -169,7 +169,7 @@ export function applyPatch(event: LoggedEvent, patch: EventPatch, now: Date): Lo
     if (patch.kind !== null && patch.kind !== 'concert' && patch.kind !== 'festival') throw new InputError('Type is concert or festival.');
     next.kind = patch.kind ?? undefined;
   }
-  if (patch.format !== undefined) next.format = text(patch.format);
+  // The old personal Format note is read-only (docs/specs/format-and-badges.md): Format lives on the shared edition.
   if (patch.series !== undefined) next.series = text(patch.series)?.replace(/\s+/g, ' ');
   if (patch.weekend !== undefined) {
     const w = patch.weekend === null ? undefined : Number(patch.weekend);

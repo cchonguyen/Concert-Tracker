@@ -184,6 +184,7 @@ export const ListImport: React.FC<ListImportProps> = ({ events, imports, onDone,
           // With an unlocked vault, notes are encrypted here before they are sent.
           update: async (id, patch) =>
             eventsApi.update(id, typeof patch.notes === 'string' && vault.status === 'unlocked' ? { ...patch, notes: await vault.encryptNote(patch.notes) } : patch),
+          setFormat: (id, choice) => eventsApi.setFormat(id, choice),
           addEmail: importsApi.add,
           restoreEmail: (ids) => importsApi.skip(ids, true),
         },

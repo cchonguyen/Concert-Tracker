@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { EmailImport } from '../src/server/events/email/types.ts';
 import { EventPatch } from '../src/server/events/service.ts';
 import { LoggedEvent } from '../src/server/events/types.ts';
-import { fillPatch, findMatches, ImportApi, newEventPatch, parseCsv, readDates, readList, runImport } from '../src/services/listImport.ts';
+import { fillPatch, findMatches, formatChoiceFor, ImportApi, newEventPatch, parseCsv, readDates, readList, runImport } from '../src/services/listImport.ts';
 
 const ev = (id: string, patch: Partial<LoggedEvent>): LoggedEvent => ({
   id,
@@ -294,4 +294,27 @@ test('runImport reports a failed row and goes on', async () => {
   assert.equal(result.created, 1);
   assert.equal(result.failed.length, 1);
   assert.match(result.failed[0].error, /could not be added/);
+});
+
+test('a Format column goes to the linked edition, never to the event', async () => {
+  const row = { ...readList('Date,Event,Format\n2024-05-01,Warehouse Night,"Warehouse party, Free, Indoor"').rows[0] };
+  assert.equal(fillPatch(row, ev('x', { name: 'Warehouse Night' })).patch.format, undefined);
+  assert.equal(newEventPatch(row).format, undefined);
+  assert.equal(formatChoiceFor(row, ev('x', {})), null);
+  assert.deepEqual(formatChoiceFor(row, ev('x', { editionId: 'ed' })), { format: 'warehouse', houseRules: ['free'] });
+  assert.deepEqual(formatChoiceFor(row, ev('x', { editionId: 'ed', editionFormat: 'concert', editionHouseRules: ['age_21'] })), { houseRules: ['age_21', 'free'] });
+  assert.equal(formatChoiceFor(row, ev('x', { editionId: 'ed', editionFormat: 'concert', editionHouseRules: ['free'] })), null);
+
+  const calls: Array<[string, unknown]> = [];
+  const target = ev('t', { name: 'Warehouse Night', startDate: '2024-05-01', editionId: 'ed' });
+  const api: ImportApi = {
+    create: async () => { throw new Error('no'); },
+    update: async (id, patch) => ({ ...target, ...(patch as object), id }) as LoggedEvent,
+    addEmail: async () => ({ events: [], imports: [] }),
+    restoreEmail: async () => undefined,
+    setFormat: async (id, choice) => { calls.push([id, choice]); },
+  };
+  const res = await runImport([{ row, choice: { kind: 'into', target: { kind: 'event', event: target } } }], api);
+  assert.deepEqual(calls, [['t', { format: 'warehouse', houseRules: ['free'] }]]);
+  assert.equal(res.merged, 1);
 });

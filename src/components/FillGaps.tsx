@@ -15,7 +15,7 @@ import {
   PlaceGuess,
   SOURCE_LABELS,
 } from '../services/lineupApi';
-import { formatsOf, whenLabel } from '../services/format';
+import { whenLabel } from '../services/format';
 import { toSeenInput } from '../server/events/seen';
 import { batchResultsWaiting, canFindLineup, cityOf, Gap, gapCounts, GAPS, hasGap, placePatch } from '../services/table';
 import { candidateRowParts } from '../services/checkDetails';
@@ -158,7 +158,7 @@ const GapEditor: React.FC<{
         return regionCode(first) || event.country ? { region: first } : { country: first };
       }
       case 'format':
-        return { format: v };
+        return null; // Format lives on the shared edition now: set it on the event page or with Set Format on the Table.
       case 'seen':
         return { seen: [...seenPatch(event), ...list(v).map((name) => ({ name, from: 'you' as const }))] };
       case 'companions':
@@ -411,7 +411,7 @@ export const FillGaps: React.FC<FillGapsProps> = ({ events, all, lineups, editio
       case 'city':
         return byCount(all.flatMap((e) => (e.city ? [cityOf(e)!] : [])));
       case 'format':
-        return byCount(all.flatMap((e) => formatsOf(e.format)));
+        return [];
       case 'seen':
         return byCount(all.flatMap((e) => e.seen.map((s) => s.name)));
       case 'companions':

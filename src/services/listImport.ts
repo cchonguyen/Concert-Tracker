@@ -6,6 +6,7 @@ import { splitCity } from '../server/events/regions';
 import { normalizeName } from '../server/lineup/normalizeName';
 import type { NameIndex } from '../server/entities/link';
 import { isoDate, monthIndex } from '../server/lineup/months';
+import { mapOldNote } from '../shared/formatNotes';
 
 // A list of past events you kept elsewhere (a Notion export, a spreadsheet,
 // this app's own CSV export) read into rows you review in the Table view.
@@ -442,10 +443,6 @@ export function fillPatch(
     patch.ticketPrice = row.ticketPrice;
     adds.push('price');
   }
-  if (!base.format && row.format) {
-    patch.format = row.format;
-    adds.push('format');
-  }
   if (!base.series && row.series) {
     patch.series = row.series;
     adds.push('series');
@@ -478,7 +475,6 @@ export function newEventPatch(row: ListRow, leaveOut: Set<string> = new Set()): 
     companions: row.companions.filter((c) => !leaveOut.has(norm(c))),
     rating: row.rating ?? null,
     ticketPrice: row.ticketPrice ?? null,
-    format: row.format ?? null,
     series: row.series ?? null,
     weekend: row.weekend ?? null,
     notes: row.notes ?? null,
@@ -493,6 +489,20 @@ export interface ImportApi {
   update(id: string, patch: EventPatch): Promise<LoggedEvent>;
   addEmail(ids: string[]): Promise<{ events: LoggedEvent[]; imports: EmailImport[] }>;
   restoreEmail(ids: string[]): Promise<unknown>;
+  // Sets the linked edition's shared Format and house rules (the event's Format route).
+  setFormat?(id: string, choice: { format?: string; houseRules?: string[] }): Promise<unknown>;
+}
+
+// A Format column goes to the linked edition, never to the event: a listed Format fills an empty edition Format,
+// Free, No phones and age limits are added to its house rules. Unlinked events and unknown words are left alone.
+export function formatChoiceFor(row: ListRow, event: Partial<LoggedEvent>): { format?: string; houseRules?: string[] } | null {
+  if (!row.format || !event.editionId) return null;
+  const m = mapOldNote(row.format);
+  const current = event.editionHouseRules ?? [];
+  const added = m.houseRules.filter((r) => !current.includes(r));
+  const format = !event.editionFormat && m.format ? m.format : undefined;
+  if (!format && !added.length) return null;
+  return { ...(format ? { format } : {}), ...(added.length ? { houseRules: [...new Set([...current, ...added])].sort() } : {}) };
 }
 
 export interface ImportResult {
@@ -519,7 +529,9 @@ export async function runImport(
       if (choice.kind === 'skip') continue;
       if (choice.kind === 'new') {
         const event = await api.create(row.name);
-        await api.update(event.id, { ...newEventPatch(row, leaveOut), import: true } as EventPatch);
+        const saved = await api.update(event.id, { ...newEventPatch(row, leaveOut), import: true } as EventPatch);
+        const choice = saved ? formatChoiceFor(row, saved) : null;
+        if (choice && api.setFormat) await api.setFormat(saved.id, choice);
         result.created++;
         continue;
       }
@@ -540,8 +552,10 @@ export async function runImport(
       }
       if (!event) throw new Error('The event to merge into is gone.');
       const { patch, adds } = fillPatch(row, event, leaveOut, names);
+      const formatChoice = formatChoiceFor(row, event);
+      if (formatChoice && api.setFormat) await api.setFormat(event.id, formatChoice);
       if (!adds.length) {
-        if (t.kind === 'email') result.merged++;
+        if (t.kind === 'email' || formatChoice) result.merged++;
         else result.unchanged++;
         continue;
       }
