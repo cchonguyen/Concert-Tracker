@@ -28,6 +28,8 @@ const flat = (s: string) => s.toLowerCase().replace(/[‘’“”]/g, "'").repl
 export function quoteBacksValue(label: string, quote: string): boolean {
   const q = flat(quote);
   if (q.includes(flat(label))) return true;
+  const age = /^(\d{2})\+$/.exec(label.trim());
+  if (age) return new RegExp(`\\b${age[1]}\\b(\\s*(years?|yrs?)( of age)?)?\\s*(and|or|&)\\s*(older|over|up)`).test(q);
   return flat(label).split(/[^a-z0-9+]+/).filter((w) => w.length > 2 && !STOP.has(w)).some((w) => q.includes(w));
 }
 

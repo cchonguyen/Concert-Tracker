@@ -52,6 +52,9 @@ test('a quote must say the value it backs', () => {
   assert.ok(quoteBacksValue('18+', 'This event is 18+ with valid ID'));
   assert.ok(quoteBacksValue('Arena or stadium show', 'live at the stadium on Friday'));
   assert.ok(!quoteBacksValue('Festival', 'a night of house music'));
+  assert.ok(quoteBacksValue('21+', 'Must be 21 years of age or older with a valid ID'));
+  assert.ok(quoteBacksValue('18+', 'Guests 18 and over welcome'));
+  assert.ok(!quoteBacksValue('21+', 'Doors at 9, 18 and over'));
 });
 
 test('quote rows become one review item per edition and value, with reasons for the rest', () => {
