@@ -315,6 +315,20 @@ export interface Edition {
   // One weather record shared by the edition's members (migration 0049). undefined keeps the stored value,
   // null clears it. See docs/archive/canonical-weather.md.
   weather?: EventWeather | null;
+  // Shared Format (migration 0081, docs/specs/format-and-badges.md): a key from src/shared/formats.ts, how it was
+  // filled, and house-rule keys. Same rule as weather: undefined keeps the stored value, null clears it.
+  format?: string | null;
+  formatReason?: FormatReason | null;
+  houseRules?: string[] | null;
+}
+
+// How an edition's Format was filled: who or what, why, from which inputs, and the page quote when one stated it.
+export interface FormatReason {
+  by: 'owner' | 'member' | 'name' | 'scale' | 'venue-label' | 'quote';
+  reason: string;
+  inputs?: string[];
+  quote?: string;
+  url?: string;
 }
 
 export type EditionHeader = Omit<Edition, 'performances'>;
@@ -484,7 +498,7 @@ export interface InferenceVote {
   createdAt: string;
 }
 
-export type ReviewQueueKind = 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'lineup_proposal' | 'tour_stop' | 'group_project';
+export type ReviewQueueKind = 'override' | 'merge_suggestion' | 'provisional' | 'formatting' | 'failed_lookup' | 'lineup_proposal' | 'tour_stop' | 'group_project' | 'format_suggestion';
 
 // Payloads hold edition facts and field names only, never personal fields.
 export interface ReviewQueueItem {

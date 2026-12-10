@@ -59,6 +59,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   return false;
 }
 
+// Fields where an edition without the key keeps the stored value and null clears it (0049, 0081).
+const KEEP_FIELDS = ['weather', 'format', 'formatReason', 'houseRules'] as const;
+type KeepField = (typeof KEEP_FIELDS)[number];
+const isKeepField = (k: string): k is KeepField => (KEEP_FIELDS as readonly string[]).includes(k);
+const normalizeRules = (r: string[] | null | undefined): string[] | null => (r && r.length ? [...new Set(r)].sort() : null);
+
 function snapshot(e: Edition | null): Snapshot {
   const s: Snapshot = {};
   for (const f of FIELDS) {
@@ -67,7 +73,7 @@ function snapshot(e: Edition | null): Snapshot {
     else s[f] = (e?.[f] as string | boolean | undefined) ?? null;
   }
   s[SUMMARY] = e ? e.performances.length : null;
-  s.weather = e?.weather ?? null;
+  for (const k of KEEP_FIELDS) s[k] = k === 'houseRules' ? normalizeRules(e?.houseRules) : ((e?.[k] as unknown) ?? null);
   return s;
 }
 
@@ -93,11 +99,13 @@ export async function writeEdition(store: LineupStore, rawInput: WriteEditionInp
       ? { ...rawInput, edition: { ...rawInput.edition, subtitle: existing.subtitle } }
       : rawInput;
   const before = snapshot(existing);
-  // An edition without a weather key keeps the stored record, so it is not recorded as a removal.
-  const after = snapshot(input.edition.weather === undefined ? { ...input.edition, weather: existing?.weather } : input.edition);
+  // An edition without a weather or Format key keeps the stored value, so it is not recorded as a removal.
+  const kept: Partial<Edition> = {};
+  for (const k of KEEP_FIELDS) if (input.edition[k] === undefined) (kept as Record<string, unknown>)[k] = existing?.[k];
+  const after = snapshot({ ...input.edition, ...kept });
   const b: Snapshot = {};
   const a: Snapshot = {};
-  for (const k of [...FIELDS, SUMMARY, 'weather']) {
+  for (const k of [...FIELDS, SUMMARY, ...KEEP_FIELDS]) {
     if (!sameValue(before[k], after[k])) {
       b[k] = before[k];
       a[k] = after[k];
@@ -228,8 +236,8 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
   const verifiedActs = Array.isArray(rawVerifiedActs)
     ? rawVerifiedActs.filter((k): k is string => typeof k === 'string')
     : [];
-  // weather is recorded with the field edits. It is restored to null when the change had none.
-  const fields = Object.keys(change.after ?? {}).filter((k): k is Field | 'weather' => (FIELDS as readonly string[]).includes(k) || k === 'weather');
+  // weather and Format are recorded with the field edits. They are restored to null when the change had none.
+  const fields = Object.keys(change.after ?? {}).filter((k): k is Field | KeepField => (FIELDS as readonly string[]).includes(k) || isKeepField(k));
   const before = change.before ?? {};
   // The edition's first write (name was empty before) and summary-only changes cannot be rolled back as a field edit.
   if ((fields.length === 0 && verifiedActs.length === 0) || ('name' in before && before.name == null)) return { ok: false, reason: 'not_undoable' };
@@ -255,8 +263,8 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
   for (const f of fields) {
     if (f === 'weekends') {
       restored.weekends = Array.isArray(before[f]) ? normalizeWeekends(before[f] as EditionWeekend[]) ?? undefined : undefined;
-    } else if (f === 'weather') {
-      restored.weather = (before.weather as Edition['weather']) ?? null;
+    } else if (isKeepField(f)) {
+      (restored as unknown as Record<string, unknown>)[f] = before[f] ?? null;
     } else if (f === 'subtitle') {
       // '' clears it: an absent subtitle would keep the stored one.
       restored.subtitle = (before.subtitle as string | null) ?? '';
