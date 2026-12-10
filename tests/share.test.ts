@@ -74,10 +74,12 @@ test('the share view carries only allow-listed fields', () => {
 });
 
 test('switches add dates, venues and format, and nothing private', () => {
-  const view = buildShareView([marked], settings({ showFormat: true }), NOW);
+  const view = buildShareView([{ ...marked, editionFormat: 'boat' }], settings({ showFormat: true }), NOW);
   const row = view.years[0].events[0];
   assert.equal(row.venue, 'MARK_VENUE');
-  assert.deepEqual(row.formats, ['MARK_FORMAT']);
+  // Only the shared edition Format and its Setting; the person's own format note stays private.
+  assert.deepEqual(row.formats, ['Boat party', 'On water']);
+  assert.ok(!JSON.stringify(view).includes('MARK_FORMAT'));
   assert.match(row.when!, /May 17/);
   const out = JSON.stringify(view);
   for (const m of PRIVATE) assert.ok(!out.includes(m), `${m} leaked`);

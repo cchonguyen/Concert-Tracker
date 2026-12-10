@@ -320,6 +320,9 @@ export const MapView: React.FC<MapViewProps> = ({ events, lineups, editions, onO
             {options.formats.length > 0 && (
               <FilterSelect name="Format" value={filters.format} onChange={(v) => set({ format: v })} options={options.formats.map((v) => ({ value: v, label: v }))} />
             )}
+            {options.settings.length > 0 && (
+              <FilterSelect name="Setting" value={filters.setting} onChange={(v) => set({ setting: v })} options={options.settings.map((v) => ({ value: v, label: v }))} />
+            )}
             {options.series.length > 0 && (
               <FilterSelect name="Series" value={filters.series} onChange={(v) => set({ series: v })} options={options.series.map((v) => ({ value: v, label: v }))} />
             )}

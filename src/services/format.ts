@@ -1,3 +1,4 @@
+import { formatLabel, settingOf, SETTING_LABELS } from '../shared/formats';
 import type { LoggedEvent, SeenAct, WeatherDay } from '../server/events/types';
 import type { EditionWeekend } from '../server/lineup/types';
 import type { EditionSuggestion } from '../server/lineup/store/types';
@@ -29,6 +30,15 @@ export function whenLabel(e: Pick<LoggedEvent, 'startDate' | 'endDate' | 'year' 
 // Format holds one or more values in your words, stored as one text field
 // separated by commas ("Club night, Rave"), so the CSV and the sheet keep it
 // in one column.
+// The shared Format of an event's edition, as words, and the Setting it implies (docs/specs/format-and-badges.md).
+export function formatOf(e: { editionFormat?: string }): string | undefined {
+  return formatLabel(e.editionFormat);
+}
+export function settingLabelOf(e: { editionFormat?: string }): string | undefined {
+  const s = settingOf(e.editionFormat);
+  return s ? SETTING_LABELS[s] : undefined;
+}
+
 export function formatsOf(format?: string | null): string[] {
   const seen = new Set<string>();
   return (format ?? '')

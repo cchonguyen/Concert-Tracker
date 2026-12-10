@@ -54,12 +54,16 @@ test('suggestions: parts of the title MusicBrainz knows as artists', async () =>
   assert.equal(calls.length, 2);
 });
 
-test('format is yours, free text, and filters the Table', () => {
+test('the old personal format is still stored; the Table filters on the shared edition Format', () => {
   const e = applyPatch(ev('Dirtybird Campout 2024'), { format: '  Warehouse party ' }, NOW);
   assert.equal(e.format, 'Warehouse party');
   assert.equal(applyPatch(e, { format: null }, NOW).format, undefined);
   const other = ev('Other 2024');
-  assert.deepEqual(filterEvents([e, other], { ...EMPTY_FILTERS, format: 'Warehouse party' }).map((x) => x.name), ['Dirtybird Campout']);
+  assert.deepEqual(filterEvents([e, other], { ...EMPTY_FILTERS, format: 'Warehouse party' }).map((x) => x.name), []);
+  const shared = { ...e, editionFormat: 'warehouse' };
+  assert.deepEqual(filterEvents([shared, other], { ...EMPTY_FILTERS, format: 'Warehouse party' }).map((x) => x.name), ['Dirtybird Campout']);
+  assert.deepEqual(filterEvents([shared, other], { ...EMPTY_FILTERS, setting: 'Indoor' }).map((x) => x.name), ['Dirtybird Campout']);
+  assert.equal(filtersFromQuery(filtersToQuery({ ...EMPTY_FILTERS, setting: 'Outdoor' })).setting, 'Outdoor');
   assert.equal(filtersFromQuery(filtersToQuery({ ...EMPTY_FILTERS, format: 'Block party' })).format, 'Block party');
   const [header, row] = eventsToCsv([e]).split('\n');
   assert.equal(row.split(',')[header.split(',').indexOf('Format')], 'Warehouse party');

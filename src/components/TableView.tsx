@@ -17,7 +17,7 @@ import type { LineupFacts, LineupSummary, LoggedEvent } from '../services/lineup
 import { DateStack } from './ui/DateStack';
 import { priceLabel } from '../services/money';
 import { useFx } from './useFx';
-import { artistsOf, eventYear, formatsOf, kindLabel, whenLabel } from '../services/format';
+import { artistsOf, eventYear, formatOf, kindLabel, whenLabel } from '../services/format';
 import { exportCsv } from './DataActions';
 import { useToast } from './ui/Toast';
 import { BackToTop } from './ui/BackToTop';
@@ -171,7 +171,7 @@ const DetailsCell: React.FC<{
   needs: keyof typeof NEEDS_LABELS | null;
   confirmed: boolean;
 }> = ({ e, state, needs, confirmed }) => {
-  const formats = formatsOf(e.format);
+  const formats = formatOf(e) ? [formatOf(e)!] : [];
   const hasPrice = e.ticketPrice !== undefined && e.ticketPrice !== null;
   const email = fromEmail(e);
   if (!e.rating && !hasPrice && !email && !needs && !confirmed && state === 'went' && formats.length === 0) return dash;
@@ -306,6 +306,7 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
     activeChips.push({ key: 'kind', label: kindText, onRemove: () => set({ kind: 'any' }) });
   }
   if (filters.format) activeChips.push({ key: 'format', label: `Format: ${filters.format}`, onRemove: () => set({ format: '' }) });
+  if (filters.setting) activeChips.push({ key: 'setting', label: `Setting: ${filters.setting}`, onRemove: () => set({ setting: '' }) });
   if (filters.series) {
     activeChips.push({
       key: 'series',
@@ -494,6 +495,7 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
               ]}
             />
             {options.formats.length > 0 && <FilterSelect name="Format" value={filters.format} onChange={(v) => set({ format: v })} options={list(options.formats)} />}
+            {options.settings.length > 0 && <FilterSelect name="Setting" value={filters.setting} onChange={(v) => set({ setting: v })} options={list(options.settings)} />}
             {options.series.length > 0 && <FilterSelect name="Series" value={filters.series} onChange={(v) => set({ series: v })} options={list(options.series)} />}
             {options.artists.length > 0 && (
               <FilterSelect name="Saw" value={filters.artist} onChange={(v) => set({ artist: v })} options={options.artists.map((a) => ({ value: a.key, label: a.name }))} />

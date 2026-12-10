@@ -2,7 +2,7 @@ import type { LoggedEvent } from '../events/types';
 import { attendanceOf, lastDay } from '../events/attendance';
 import { eventScale, type LineupFacts } from '../events/scale';
 import { cityWithRegion } from '../events/regions';
-import { eventYear, formatsOf, whenLabel } from '../../services/format';
+import { eventYear, formatOf, settingLabelOf, whenLabel } from '../../services/format';
 import { eventTitle } from '../../services/series';
 import { seriesStats, top } from '../../services/stats';
 import type { ShareEvent, ShareSettings, ShareView } from './types';
@@ -57,7 +57,8 @@ export function buildShareView(
     }
     if (settings.showVenues && e.venue) out.venue = e.venue;
     if (settings.showFormat) {
-      const formats = formatsOf(e.format);
+      // Only the shared edition Format and its Setting; never the person's own notes (docs/specs/format-and-badges.md).
+      const formats = [formatOf(e), settingLabelOf(e)].filter((v): v is string => Boolean(v));
       if (formats.length) out.formats = formats;
     }
     return out;
