@@ -152,6 +152,22 @@ export function canonReviewRouter(store: LineupStore): Router {
     res.json({ ok: true, keep, drop, summary });
   }));
 
+  // A Format suggestion (quoted page wording or a member's pick): write it to the edition and close the item.
+  router.post('/canon/review/:id/accept-format', guard(async (req, res) => {
+    const item = await openItem(req.params.id, 'format_suggestion');
+    const { acceptFormatSuggestion } = await import('../events/formatImport');
+    let result;
+    try {
+      result = await acceptFormatSuggestion(store, item);
+    } catch (err) {
+      const status = (err as { status?: number }).status;
+      if (status) throw new HttpError(status, err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+    await close(item.id, 'resolved');
+    res.json({ ok: true, changeId: result.changeId, edition: publicEdition(result.edition) });
+  }));
+
   router.post('/canon/review/:id/dismiss', guard(async (req, res) => {
     if (!ID.test(req.params.id)) throw new HttpError(400, 'That is not a valid item id.');
     const item = (await store.listReviewItems()).find((r) => r.id === req.params.id);

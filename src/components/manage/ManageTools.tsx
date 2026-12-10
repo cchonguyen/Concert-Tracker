@@ -156,7 +156,7 @@ export function ToolPanelBody({ id, events, onClose, onDone }: ToolPanelBodyProp
     case 'venue-fill':
       return <VenueFillPanel />;
     case 'format-fill':
-      return <FormatFillPanel />;
+      return <FormatFillPanel events={events} onDone={onDone} />;
     case 'artist-genres':
       return <ArtistGenresPanel events={events} onClose={onClose} />;
     case 'muse-refresh':

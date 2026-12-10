@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { change, editionLine, groupByKind, mergeChoices, traceSummary } from '../src/services/adminInbox.ts';
+import { change, editionLine, formatSuggestionLine, groupByKind, mergeChoices, traceSummary } from '../src/services/adminInbox.ts';
 import type { InboxItem, InboxTrace } from '../src/services/lineupApi.ts';
 
 const item = (id: string, kind: InboxItem['kind'], createdAt: string, payload: Record<string, unknown> = {}, status = 'open'): InboxItem =>
@@ -32,4 +32,14 @@ test('traceSummary counts steps and requests', () => {
   const t: InboxTrace = { id: 't', trigger: 'save', eventId: 'ev', editionId: null, steps: [{ name: 'a', at: 1 }, { name: 'b', at: 2 }], subrequests: 1, createdAt: 'x' };
   assert.deepEqual(traceSummary(t), { title: 'Event saved', target: 'an event', steps: '2 steps: a, b', requests: '1 request' });
   assert.equal(traceSummary({ ...t, steps: [], subrequests: null }).requests, 'Requests not counted');
+});
+
+test('formatSuggestionLine names the offer and keeps only a web link', () => {
+  const item = (payload: Record<string, unknown>) => ({ id: 'f', kind: 'format_suggestion', status: 'open', payload, createdAt: '', edition: null }) as InboxItem;
+  const labels: Record<string, string> = { festival: 'Festival', free: 'Free', age_18: '18+' };
+  const a = formatSuggestionLine(item({ format: 'festival', by: 'quote', quote: 'the festival', url: 'https://x.test/p' }), (k) => labels[k]);
+  assert.deepEqual(a, { offer: 'Format: Festival', quote: 'the festival', url: 'https://x.test/p', byMember: false });
+  const b = formatSuggestionLine(item({ houseRules: ['free', 'age_18'], by: 'member', url: 'javascript:alert(1)' }), (k) => labels[k]);
+  assert.deepEqual(b, { offer: 'House rules: Free, 18+', quote: undefined, url: undefined, byMember: true });
+  assert.equal(groupByKind([{ ...item({}), createdAt: '2025' }])[0].label, 'Format suggestions');
 });

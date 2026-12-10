@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { canonicalApi } from '../services/lineupApi';
-import { formatLabel } from '../shared/formats';
+import { canonicalApi, eventsApi } from '../services/lineupApi';
+import { formatLabel, HOUSE_RULES } from '../shared/formats';
+import { planOldNotes, type NotePlanRow } from '../shared/formatNotes';
+import type { LoggedEvent } from '../server/events/types';
 import type { FormatFillPlan } from '../server/events/formatFill';
 import { Ledger } from './ui/Ledger';
 
@@ -8,7 +10,7 @@ const BATCH = 4; // FORMAT_FILL_BATCH on the server
 
 // Fill Formats (docs/specs/format-and-badges.md): editions with an empty Format that a code rule can fill, with the
 // reason for each. Nothing changes until Fill; each fill is logged and can be undone in Changes.
-export const FormatFillPanel: React.FC = () => {
+export const FormatFillPanel: React.FC<{ events?: LoggedEvent[]; onDone?: () => void }> = ({ events = [], onDone }) => {
   const [plan, setPlan] = useState<FormatFillPlan | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +51,8 @@ export const FormatFillPanel: React.FC = () => {
   };
 
   return (
+    <>
+    <OldNotes events={events} onDone={onDone} />
     <section aria-label="Fill Formats" className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display text-base font-normal text-text">Fill Formats</h3>
@@ -91,6 +95,72 @@ export const FormatFillPanel: React.FC = () => {
                 </span>
                 <span className="block text-xs text-text-muted">
                   <span className="text-text">{formatLabel(f.guess.format)}</span>: {f.guess.reason}
+                </span>
+              </Ledger.Row>
+            ))}
+          </Ledger>
+        </>
+      )}
+    </section>
+    </>
+  );
+};
+
+const ruleLabel = (k: string) => HOUSE_RULES.find((r) => r.key === k)?.label ?? k;
+
+// Your old Format notes, mapped once: type words become the edition Format, Free and No phones become house rules,
+// setting words are dropped. The plan shows first; Apply writes each edition through the event's Format route.
+const OldNotes: React.FC<{ events: LoggedEvent[]; onDone?: () => void }> = ({ events, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const rows: NotePlanRow[] = planOldNotes(events.map((e) => ({ id: e.id, name: e.name, format: e.format, editionId: e.editionId, editionFormat: e.editionFormat, editionHouseRules: e.editionHouseRules })));
+  if (!rows.length && !notice) return null;
+
+  const apply = async () => {
+    setBusy(true);
+    setError(null);
+    let done = 0;
+    try {
+      for (const r of rows) {
+        await eventsApi.setFormat(r.eventId, { ...(r.format ? { format: r.format } : {}), ...(r.houseRules.length ? { houseRules: r.houseRules } : {}) });
+        done += 1;
+      }
+      setNotice(`Saved ${done} from your old notes. Each can be undone in the edition's Changes.`);
+      onDone?.();
+    } catch (err) {
+      setError(`Saved ${done}, then stopped. ${err instanceof Error ? err.message : ''}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section aria-label="Your old Format notes" className="space-y-2 rounded-card border border-line bg-surface-1 p-3">
+      <h3 className="font-display text-base font-normal text-text">Your old Format notes</h3>
+      <p className="text-xs text-text-muted">
+        Your old notes, sorted onto the shared Format list. Indoor, Outdoor and Rooftop are left out because Setting covers them. Nothing changes until you press Apply.
+      </p>
+      {error && <p role="alert" className="text-sm text-bad">{error}</p>}
+      {notice && <p role="status" className="text-sm text-text-muted">{notice}</p>}
+      {rows.length > 0 && (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void apply()}
+            className="min-h-11 rounded-control border border-transparent bg-accent-tint px-2.5 py-1 font-mono text-xs tabular-nums text-text hover:bg-row-hover disabled:opacity-50 sm:min-h-9"
+          >
+            {busy ? 'Saving…' : `Apply (${rows.length})`}
+          </button>
+          <Ledger>
+            {rows.map((r) => (
+              <Ledger.Row key={r.editionId} edge="none" className="flex-col items-stretch gap-0.5 px-3 py-2 text-sm">
+                <span className="block text-text">
+                  <span className="font-medium">{r.name}</span> <span className="text-text-muted">· “{r.note}”</span>
+                </span>
+                <span className="block text-xs text-text-muted">
+                  {[r.format && `Format: ${formatLabel(r.format)}`, r.houseRules.length && `House rules: ${r.houseRules.map(ruleLabel).join(', ')}`, r.dropped.length && `Left out: ${r.dropped.join(', ')}`].filter(Boolean).join(' · ')}
                 </span>
               </Ledger.Row>
             ))}

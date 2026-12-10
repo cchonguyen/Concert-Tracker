@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Undo2 } from 'lucide-react';
 import { canonicalApi, collaborationsApi, inboxApi, type InboxItem, type InboxTrace } from '../services/lineupApi';
-import { change, editionLine, failedReason, groupByKind, mergeChoices, missingNightLine, traceSummary } from '../services/adminInbox';
+import { change, editionLine, failedReason, formatSuggestionLine, groupByKind, mergeChoices, missingNightLine, traceSummary } from '../services/adminInbox';
+import { formatLabel, HOUSE_RULES } from '../shared/formats';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
 import { useIsOwner, useMe } from './MeContext';
 import { Button } from './ui/Button';
@@ -9,6 +10,7 @@ import { Ledger } from './ui/Ledger';
 import { Pill } from './ui/Pill';
 
 interface Result { text: string; undo?: { changeId: string; editionId: string } }
+const ruleOrFormat = (k: string) => formatLabel(k) ?? HOUSE_RULES.find((r) => r.key === k)?.label;
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 
 // Owner inbox for the Global archive: open review items by kind, then recent activity. Hidden for members and in sample mode.
@@ -68,6 +70,24 @@ export const AdminInbox: React.FC<{ embedded?: boolean }> = ({ embedded = false 
     }
   };
 
+  // Accept every open Format suggestion, one request each, stopping at the first refusal.
+  const acceptAllFormats = async (list: InboxItem[]) => {
+    setBusy('format-all');
+    let accepted = 0;
+    try {
+      for (const it of list) {
+        await inboxApi.acceptFormat(it.id);
+        accepted += 1;
+        setItems((p) => (p ?? []).filter((i) => i.id !== it.id));
+      }
+      setResults((p) => ({ ...p, 'format-all': { text: `Accepted ${accepted} Format ${accepted === 1 ? 'suggestion' : 'suggestions'}. Each can be undone in the edition's Changes.` } }));
+    } catch (e) {
+      setResults((p) => ({ ...p, 'format-all': { text: `Accepted ${accepted}, then stopped. ${msg(e)}` } }));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const groups = groupByKind(items ?? []);
   const done = Object.entries(results).filter(([id]) => !(items ?? []).some((i) => i.id === id));
 
@@ -93,7 +113,12 @@ export const AdminInbox: React.FC<{ embedded?: boolean }> = ({ embedded = false 
           {items && !error && groups.length === 0 && <p className="text-sm text-text-muted">Nothing waiting for you.</p>}
           {groups.map((g) => (
             <div key={g.kind} className="space-y-2">
-              <h3 className="flex items-center gap-2 text-sm font-medium text-text">{g.label} <Pill tone="accent"><span className="font-mono tabular-nums">{g.items.length}</span></Pill></h3>
+              <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-text">
+                {g.label} <Pill tone="accent"><span className="font-mono tabular-nums">{g.items.length}</span></Pill>
+                {g.kind === 'format_suggestion' && g.items.length > 1 && (
+                  <Button variant="ghost" disabled={busy !== null} onClick={() => void acceptAllFormats(g.items)}>Accept all</Button>
+                )}
+              </h3>
               <Ledger>
                 {g.items.map((it) => (
                   <InboxRow key={it.id} item={it} busy={busy === it.id} onRun={run} note={results[it.id]?.text} />
@@ -191,6 +216,7 @@ const InboxRow: React.FC<{
       {c && <p className="break-words text-sm text-text-muted">{c.field}: {c.oldValue} became {c.newValue}.</p>}
       {item.kind === 'failed_lookup' && <p className="text-sm text-text-muted">{failedReason(item)}</p>}
       {item.kind === 'tour_stop' && <p className="break-words text-sm text-text-muted">{missingNightLine(item)}</p>}
+      {item.kind === 'format_suggestion' && <FormatSuggestion item={item} />}
       <div className="flex flex-wrap gap-2">
         {item.kind === 'override' && (
           <>
@@ -212,9 +238,27 @@ const InboxRow: React.FC<{
         {item.kind === 'tour_stop' && dismiss('Dismiss', 'Dismissed.')}
         {item.kind === 'group_project' && <Button variant="primary" disabled={busy} onClick={() => onRun(item, 'Approved.', () => collaborationsApi.approve(item.id))}>Approve</Button>}
         {item.kind === 'group_project' && dismiss('Dismiss', 'Dismissed.')}
+        {item.kind === 'format_suggestion' && <Button variant="primary" disabled={busy} onClick={() => onRun(item, 'Accepted for everyone.', () => inboxApi.acceptFormat(item.id))}>Accept</Button>}
+        {item.kind === 'format_suggestion' && dismiss('Dismiss', 'Dismissed.')}
       </div>
       {note && <p role="alert" className="break-words text-sm text-warn">{note}</p>}
     </Ledger.Row>
+  );
+};
+
+// The offered Format or house rule, with the page's own words when it came from a page.
+const FormatSuggestion: React.FC<{ item: InboxItem }> = ({ item }) => {
+  const s = formatSuggestionLine(item, ruleOrFormat);
+  return (
+    <div className="space-y-1 text-sm">
+      <p className="text-text">{s.offer}{s.byMember ? ' (a member\'s pick)' : ''}</p>
+      {s.quote && (
+        <blockquote className="break-words border-l-2 border-line pl-2 text-text-muted">
+          “{s.quote}”{' '}
+          {s.url && <a href={s.url} target="_blank" rel="noreferrer" className="text-accent hover:underline">Source</a>}
+        </blockquote>
+      )}
+    </div>
   );
 };
 
