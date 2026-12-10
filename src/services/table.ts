@@ -2,7 +2,7 @@ import type { LineupSummary, LoggedEvent, SeenAct } from '../server/events/types
 import { toUsd, type FxTable } from './money';
 import { isCiphertext } from './vault';
 import { eventScale, LineupFacts } from '../server/events/scale';
-import { eventYear, formatsOf } from './format';
+import { eventYear, formatOf, settingLabelOf } from './format';
 import { eventTitle } from './series';
 import { cityWithRegion, NORTH_AMERICA } from '../server/events/regions';
 import { attendanceOf, AttendanceState } from '../server/events/attendance';
@@ -41,6 +41,7 @@ export interface TableFilters {
   origin: Origin;
   kind: KindFilter;
   format: string;
+  setting: string;
   series: string;
   went: WentFilter; // unset hides didn't go; everything, went, upcoming, waiting for you to confirm, or didn't go
   sort: SortChoice;
@@ -60,6 +61,7 @@ export const EMPTY_FILTERS: TableFilters = {
   origin: 'any',
   kind: 'any',
   format: '',
+  setting: '',
   series: '',
   went: 'any',
   sort: 'date',
@@ -169,7 +171,8 @@ export function matches(e: LoggedEvent, f: TableFilters, lineup?: LineupSummary,
   if (f.needs !== 'any' && needsOf(e, lineup) !== f.needs) return false;
   if (f.origin !== 'any' && fromEmail(e) !== (f.origin === 'email')) return false;
   if (f.kind !== 'any' && (eventScale(e, facts).kind ?? 'unknown') !== f.kind) return false;
-  if (f.format && !formatsOf(e.format).some((v) => v.toLowerCase() === f.format.toLowerCase())) return false;
+  if (f.format && formatOf(e)?.toLowerCase() !== f.format.toLowerCase()) return false;
+  if (f.setting && settingLabelOf(e)?.toLowerCase() !== f.setting.toLowerCase()) return false;
   if (f.series && e.series !== f.series) return false;
   if (f.went === 'any' ? attendanceOf(e, day) === 'missed' : f.went !== 'all' && attendanceOf(e, day) !== f.went) return false;
   return true;
@@ -271,6 +274,7 @@ export interface Options {
   artists: Array<{ key: string; name: string }>;
   companions: string[];
   formats: string[];
+  settings: string[];
   series: string[];
   years: number[];
 }
@@ -292,7 +296,8 @@ export function filterOptions(events: LoggedEvent[]): Options {
     countries: byCount(events.flatMap((e) => (e.country ? [e.country] : []))),
     artists: byCount(events.flatMap((e) => e.seen.map((s) => s.key))).map((key) => ({ key, name: names.get(key)! })),
     companions: byCount(events.flatMap((e) => e.companions)),
-    formats: byCount(events.flatMap((e) => formatsOf(e.format))),
+    formats: byCount(events.flatMap((e) => (formatOf(e) ? [formatOf(e)!] : []))),
+    settings: byCount(events.flatMap((e) => (settingLabelOf(e) ? [settingLabelOf(e)!] : []))),
     series: byCount(events.flatMap((e) => (e.series ? [e.series] : []))),
     years,
   };
@@ -363,6 +368,7 @@ export function filtersToQuery(f: TableFilters): string {
   if (f.origin !== 'any') p.set('from_source', f.origin);
   if (f.kind !== 'any') p.set('type', f.kind);
   if (f.format) p.set('format', f.format);
+  if (f.setting) p.set('setting', f.setting);
   if (f.series) p.set('series', f.series);
   if (f.went !== 'any') p.set('went', f.went);
   if (f.sort !== 'date' || !f.desc) p.set('sort', f.sort === 'none' ? 'none' : `${f.sort}${f.desc ? '' : ':asc'}`);
@@ -400,6 +406,7 @@ export function filtersFromQuery(query: string): TableFilters {
     origin: oneOf(p.get('from_source'), ['any', 'typed', 'email'] as const, 'any'),
     kind: oneOf(p.get('type'), ['any', 'concert', 'festival', 'unknown'] as const, 'any'),
     format: p.get('format') ?? '',
+    setting: p.get('setting') ?? '',
     series: p.get('series') ?? '',
     went: oneOf(p.get('went'), ['any', 'all', 'went', 'upcoming', 'confirm', 'missed'] as const, 'any'),
     sort: oneOf(sort, ['date', 'name', 'venue', 'city', 'seen', 'rating', 'price', 'none'] as const, 'date'),
@@ -409,7 +416,7 @@ export function filtersFromQuery(query: string): TableFilters {
 
 export function activeFilterCount(f: TableFilters): number {
   return (
-    [f.q, f.venue, f.city, f.region, f.country, f.artist, f.companion, f.format, f.series].filter(Boolean).length +
+    [f.q, f.venue, f.city, f.region, f.country, f.artist, f.companion, f.format, f.setting, f.series].filter(Boolean).length +
     [f.yearFrom, f.yearTo, f.minRating].filter((v) => v !== undefined).length +
     Object.values(f.has).filter((v) => v && v !== 'any').length +
     (f.needs !== 'any' ? 1 : 0) +
@@ -435,7 +442,8 @@ export type Gap =
   | 'weather'
   | 'review'
   | 'lineup';
-export const GAPS: Gap[] = ['date', 'venue', 'city', 'place', 'type', 'seen', 'review', 'lineup', 'favourite', 'format', 'companions', 'rating', 'price', 'weather'];
+// Format is not a typed gap: it is shared on the edition and filled by Fill Formats (docs/specs/format-and-badges.md).
+export const GAPS: Gap[] = ['date', 'venue', 'city', 'place', 'type', 'seen', 'review', 'lineup', 'favourite', 'companions', 'rating', 'price', 'weather'];
 
 // Who you saw, your favourite set and a rating wait until you have been.
 const AFTER_YOU_WENT: Gap[] = ['seen', 'favourite', 'rating'];
@@ -455,7 +463,7 @@ export function hasGap(e: LoggedEvent, gap: Gap, lineup?: LineupSummary, facts?:
     case 'type':
       return !eventScale(e, facts).kind;
     case 'format':
-      return !e.format;
+      return !e.editionFormat;
     case 'seen':
       return e.seen.length === 0;
     case 'favourite':

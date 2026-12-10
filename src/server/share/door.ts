@@ -16,7 +16,10 @@ export async function sharePageHtml(store: LineupStore, settings: ShareSettings,
   const events = await store.listShareEvents();
   const editionIds = [...new Set(events.flatMap((e) => (e.editionId ? [e.editionId] : [])))];
   const lineups = editionIds.length ? await store.editionLineupFacts(editionIds) : {};
-  const view = buildShareView(events, settings, now, lineups);
+  // The shared Format lives on the edition; the page shows it only when the owner turned Format on.
+  const formats = settings.showFormat && editionIds.length ? new Map((await store.getEditionHeaders(editionIds)).map((h) => [h.id, h.format ?? undefined])) : null;
+  const shown = formats ? events.map((e) => (e.editionId && formats.get(e.editionId) ? { ...e, editionFormat: formats.get(e.editionId) } : e)) : events;
+  const view = buildShareView(shown, settings, now, lineups);
   // The preview image's address carries the link's code, so it opens only for people who have the link.
   const cardUrl = code && settings.previewPhotos && settings.previewImage ? `${SITE_ORIGIN}/s/${code}/card.png` : undefined;
   return renderSharePage(await withCollagePhotos(store, view), { cardUrl });

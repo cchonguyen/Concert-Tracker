@@ -196,9 +196,12 @@ test('format holds several values, and the format filter matches any of them', a
   assert.deepEqual(formatsOf(undefined), []);
   assert.equal(joinFormats(['Club night', 'Rave', 'rave']), 'Club night, Rave');
   assert.equal(joinFormats([]), null);
-  const list = [ev('x', { format: 'Club night, Rave' }), ev('y', { format: 'Rave' }), ev('z', {})];
-  assert.deepEqual(ids(filterEvents(list, f({ format: 'rave', sort: 'name', desc: false }))), ['x', 'y']);
-  assert.deepEqual(filterOptions(list).formats, ['Rave', 'Club night']);
+  // Filters and options read the shared edition Format (one per event), not the old personal note.
+  const list = [ev('x', { format: 'Rave', editionFormat: 'club_night' }), ev('y', { editionFormat: 'club_night' }), ev('z', { editionFormat: 'rooftop' }), ev('w', { format: 'Rave' })];
+  assert.deepEqual(ids(filterEvents(list, f({ format: 'club night', sort: 'name', desc: false }))), ['x', 'y']);
+  assert.deepEqual(filterOptions(list).formats, ['Club night', 'Rooftop party']);
+  assert.deepEqual(filterOptions(list).settings, ['Indoor', 'Rooftop']);
+  assert.deepEqual(ids(filterEvents(list, f({ setting: 'rooftop' }))), ['z']);
 });
 
 test('order added: ties on createdAt are broken by id, newest first', () => {
