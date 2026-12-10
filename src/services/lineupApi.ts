@@ -1020,6 +1020,9 @@ export const canonicalApi = {
   seriesHealth: () => request<{ issues: SeriesHealthIssue[] }>('/api/manage/canonical/series-health'),
   fixSeriesIssue: (id: string) => request<{ results: CleanupResult[] }>('/api/manage/canonical/series-health/fix', post({ id })),
   venueFillPlan: () => request<VenueFillPlan>('/api/manage/canonical/venue-fill'),
+  formatFillPlan: () => request<import('../server/events/formatFill').FormatFillPlan>('/api/manage/canonical/format-fill'),
+  formatFillApply: (editionIds: string[]) =>
+    request<import('../server/events/formatFill').FormatFillResult>('/api/manage/canonical/format-fill', post({ editionIds })),
   venueFillApply: (body: { editionIds?: string[]; picks?: Array<{ editionId: string; location: VenueLocation }> }) =>
     request<VenueFillResult>('/api/manage/canonical/venue-fill', post(body)),
   venueLocation: (name: string, signal?: AbortSignal) =>

@@ -868,6 +868,31 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
+  // Fill Formats (docs/specs/format-and-badges.md): preview the code-rule guesses for editions with an empty
+  // Format, then apply a few per request (FORMAT_FILL_BATCH) so each stays inside the Workers Free budget.
+  router.get('/manage/canonical/format-fill', ownerOnly as any, async (_req, res) => {
+    try {
+      const { planFormatFill } = await import('../events/formatFill');
+      res.json(await planFormatFill(store));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/manage/canonical/format-fill', ownerOnly as any, async (req, res) => {
+    try {
+      const { applyFormatFill, FORMAT_FILL_BATCH } = await import('../events/formatFill');
+      const raw = (req.body ?? {}).editionIds;
+      const editionIds = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, FORMAT_FILL_BATCH) : [];
+      if (!editionIds.length) return res.status(400).json({ error: 'editionIds is required.' });
+      res.json(await applyFormatFill(store, { editionIds }));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   // Bulk fill of editions' empty city, state and country from their own "City, ST" text and their venue's one known
   // location (docs/specs/venue-location-fill.md). Preview, then apply; each write is logged and can be undone.
   router.get('/manage/canonical/venue-fill', ownerOnly as any, async (_req, res) => {
