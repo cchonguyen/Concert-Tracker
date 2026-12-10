@@ -1,6 +1,6 @@
 # Format and badges (spec)
 
-Status: scope approved by Charlie 2026-12-10 in the project thread "Make Format and Labels automatic". Slices 69.1 to 69.10.
+Status: scope approved by Charlie 2026-12-10 in the project thread "Make Format and Labels automatic". Slices 70.1 to 70.10.
 
 ## Why
 

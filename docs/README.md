@@ -14,7 +14,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
 | [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Built (slices 54.1 to 54.17, 54.1276 to 54.1288; migration 0065). Named gap slices 54.12 to 54.14 unbuilt. |
 | [specs/festival-import-v1.md](specs/festival-import-v1.md) | Built (slices 56.1 to 56.3): festival series upload through the tour import. |
-| [specs/format-and-badges.md](specs/format-and-badges.md) | Approved by Charlie 2026-12-10: Format becomes one shared edition value from a fixed list, filled by choice, quoted pages or code rules; badges worked out per person at read time. Slices 69.1 to 69.10. |
+| [specs/format-and-badges.md](specs/format-and-badges.md) | Approved by Charlie 2026-12-10: Format becomes one shared edition value from a fixed list, filled by choice, quoted pages or code rules; badges worked out per person at read time. Slices 70.1 to 70.10. |
 | [specs/manage-consolidation.md](specs/manage-consolidation.md) | Approved by Charlie 2026-12-09: one Manage tab row, one toolbar, paged sortable lists, Needs you and Activity tabs, real links, shared group projects (migration 0079). Slices 67.1 to 67.11. |
 | [specs/festivals-import.md](specs/festivals-import.md) | Approved by Charlie 2026-12-09: one AI-filled CSV of many festivals (brand, organizer, editions, weekends) into the shared archive, with whole-import undo. Built 2026-12-09 (slices 65.1 to 65.10); migration 0078 applied 2026-12-09. |
 | [specs/multi-organizer-brands.md](specs/multi-organizer-brands.md) | Approved by Charlie 2026-12-09: a brand can have several organizers (migration 0080); the festivals import splits organizer cells on &, /, x and +; Tomorrowland & Insomniac split in two. Slices 68.1 and 68.2. |
@@ -40,6 +40,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [specs/verify-by-default.md](specs/verify-by-default.md) | Built. `AGENTS.md` links its rules here. |
 | [specs/stubsets-rename.md](specs/stubsets-rename.md) | Stages 1 to 3 built 2026-11-28 (logo; names, wording, emails, file names; landing lockup and social card). |
 | [specs/event-fetch-upgrade-prd.md](specs/event-fetch-upgrade-prd.md) | Stages 0 to 4 built. Stage 4b and Stage 5 not started. |
+| [specs/muse-free-week.md](specs/muse-free-week.md) | Muse Ember free week (Dec 2026): reader switch built (69.1); one-time re-read in progress (69.2). |
 | [specs/global-editions-admin-spec.md](specs/global-editions-admin-spec.md) | Slices 1 to 4 built. Slice 5 (component reuse) not planned yet. |
 | [specs/series-type-fix.md](specs/series-type-fix.md) | Slices 1, 2, 3 and 5 merged. Slice 4 (the nine tours) not recorded as done. |
 | [tier3-specs.md](tier3-specs.md) | TECH-04 and FETCH-01 built. The other Tier 3 tickets not started. |

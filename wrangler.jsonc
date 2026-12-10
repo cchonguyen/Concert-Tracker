@@ -47,6 +47,9 @@
     // Google Search grounding has no free-tier quota on this key (every call
     // returns 429). Turn on once billing is enabled for the Gemini project.
     "GEMINI_SEARCH_DISCOVERY": "off",
+    // Muse Ember 1.1 reads pages during its free week (secret MUSE_API_KEY). The code goes back to
+    // Gemini at 8 PM Pacific on 2026-12-15 whatever this says (docs/specs/muse-free-week.md).
+    "READER_PROVIDER": "muse",
     "SOURCE_CACHE": "on",
     // Workers Free allows 50 subrequests per request; 5 stay free for calls the
     // budget does not count (Access keys, cold start). Raise only on a paid plan.
