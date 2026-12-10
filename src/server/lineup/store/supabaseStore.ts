@@ -1,3 +1,4 @@
+import type { ReaderRefreshSources } from '../readerRefresh';
 import { SupabaseClient } from '@supabase/supabase-js';
 import type { AiCallRow, GenreChangeQuery, GenreVocabChangeQuery, GenreVocabWriteMeta, GenreVocabWriteRow, GenreWriteMeta, GenreWriteRow, IngestTraceRow, MergeSummary } from './types';
 import type { CanonicalVenue, EditionChange, EditionInference, InferenceStatus, InferenceVote, NewEditionInference, ReviewQueueItem, ReviewQueueKind } from '../types';
@@ -230,6 +231,62 @@ export class SupabaseLineupStore implements LineupStore {
       .select('id');
     if (error) throw new Error(`Supabase closeStaleReviewJobs failed: ${error.message}`);
     return (data ?? []).length;
+  }
+
+  // Owner tool, service client. About 8 reads: claims (pages of 1000), their jobs (chunks of 80), empty editions,
+  // queued refresh jobs, past Deep searches and their names.
+  async readerRefreshSources(): Promise<ReaderRefreshSources> {
+    const claims: Array<{ job_id: string; document_id: string }> = [];
+    for (let from = 0; from < 20000; from += 1000) {
+      const page = this.check(
+        await this.db.from('performer_claims').select('job_id, document_id').like('extractor', 'gemini:%').order('id').range(from, from + 999),
+        'readerRefreshSources claims',
+      ) as Array<{ job_id: string; document_id: string }>;
+      claims.push(...(page ?? []));
+      if (!page || page.length < 1000) break;
+    }
+    const jobIds = [...new Set(claims.map((c) => c.job_id))];
+    const jobs: ReaderRefreshSources['jobs'] = [];
+    for (let i = 0; i < jobIds.length; i += 80) {
+      const rows = this.check(
+        await this.db.from('lookup_jobs').select('id, edition_key, input, created_at').in('id', jobIds.slice(i, i + 80)),
+        'readerRefreshSources jobs',
+      ) as any[];
+      for (const r of rows ?? []) jobs.push({ id: r.id, editionKey: r.edition_key, input: r.input, createdAt: r.created_at });
+    }
+    const empty = this.check(
+      await this.db.from('event_editions').select('id, key, name, year, start_date, end_date, venue, city, country').or('has_lineup.is.null,has_lineup.eq.false'),
+      'readerRefreshSources editions',
+    ) as any[];
+    const refresh = this.check(
+      await this.db.from('lookup_jobs').select('id, edition_key, status, mode:input->>readerRefresh').not('input->>readerRefresh', 'is', null),
+      'readerRefreshSources refresh jobs',
+    ) as any[];
+    const deep = this.check(
+      await this.db.from('ai_calls').select('event_id').eq('feature', 'details_extract').not('event_id', 'is', null),
+      'readerRefreshSources deep searches',
+    ) as Array<{ event_id: string }>;
+    const deepIds = [...new Set((deep ?? []).map((d) => d.event_id))].slice(0, 200);
+    const deepEditions = deepIds.length
+      ? ((this.check(await this.db.from('event_editions').select('id, name').in('id', deepIds), 'readerRefreshSources deep editions') as any[]) ?? [])
+      : [];
+    const deepEvents = deepIds.length
+      ? ((this.check(await this.db.from('logged_events').select('id, name').in('id', deepIds).is('deleted_at', null), 'readerRefreshSources deep events') as any[]) ?? [])
+      : [];
+    const opt = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+    return {
+      readerClaims: claims.map((c) => ({ jobId: c.job_id, documentId: c.document_id })),
+      jobs,
+      emptyEditions: (empty ?? []).map((e) => ({
+        id: e.id, key: e.key, name: e.name ?? '', year: Number(e.year),
+        startDate: opt(e.start_date), endDate: opt(e.end_date), venue: opt(e.venue), city: opt(e.city), country: opt(e.country),
+      })),
+      refreshJobs: (refresh ?? []).filter((r) => r.mode === 'reread' || r.mode === 'empty').map((r) => ({ id: r.id, editionKey: r.edition_key, status: r.status, mode: r.mode })),
+      deepSearches: [
+        ...deepEditions.map((e) => ({ kind: 'edition' as const, id: e.id, name: e.name ?? '' })),
+        ...deepEvents.map((e) => ({ kind: 'event' as const, id: e.id, name: e.name ?? '' })),
+      ],
+    };
   }
 
   async listJobs(limit: number) {

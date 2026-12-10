@@ -27,6 +27,7 @@ import { MusicBrainzUnavailableError, resolveArtist } from './musicbrainz';
 import { redactSecrets } from './http';
 import { currentBudget, runReserved } from './budget';
 import { isReaderExtractor } from './learning';
+import { keepFormatQuotes } from '../reader/formatQuotes';
 import { isEventDomain, LineupSearch, pageMentionsEvent } from './search';
 import { enqueuePortraitResolution, runResolvePortraits } from '../portraits/job';
 import type { PortraitImagesBinding } from '../portraits/resize';
@@ -334,6 +335,11 @@ async function stageExtract(deps: PipelineDeps, job: LookupJob, now: Date, force
     log(job, `Reader not configured, so ${job.pendingExtraction.length} page(s) could not be read.`, now);
     job.pendingExtraction = [];
   }
+  // A Muse refresh job reads only with Muse during its free week; it never spends on another model.
+  if (job.input.readerRefresh && job.pendingExtraction.length > 0 && deps.reader && deps.reader.provider !== 'muse') {
+    log(job, `Muse refresh: the Muse free week is over, so ${job.pendingExtraction.length} page(s) were not read again.`, now);
+    job.pendingExtraction = [];
+  }
   const reader = deps.reader;
   // One page per call: runJob saves the job between pages, and a Worker runs
   // each page in its own invocation to stay under the subrequest limit.
@@ -434,6 +440,7 @@ async function stageExtract(deps: PipelineDeps, job: LookupJob, now: Date, force
       }
       await deps.store.addPerformerClaims(kept);
       log(job, `Read ${doc.url}: kept ${kept.length} name(s), rejected ${rejected} not found verbatim on the page.`, now);
+      if (job.input.readerRefresh) await readFormatQuotes(reader!, job, doc, now);
     }
     job.pendingExtraction = job.pendingExtraction.slice(1);
     return;
@@ -448,6 +455,27 @@ async function stageExtract(deps: PipelineDeps, job: LookupJob, now: Date, force
     ) && claims.length < 5;
   const needsDiscovery = (claims.length === 0 || isSparseFestival) && canDiscover;
   job.stage = needsDiscovery ? 'discover' : 'merge';
+}
+
+// Muse refresh only: the Format words this page states, kept only when the quote is on the page. Suggestions,
+// stored on the job for the Format work; never written to an edition. A failed read loses only these quotes.
+async function readFormatQuotes(reader: NonNullable<PipelineDeps['reader']>, job: LookupJob, doc: { id: string; url: string; body: string }, now: Date): Promise<void> {
+  if (!reader.extractFormats) return;
+  try {
+    const res = await reader.extractFormats(
+      { text: doc.body, eventName: job.input.eventName, year: job.input.year },
+      // Its own job key, so format reads never use up the lineup reads' per-job cap.
+      { feature: 'lineup_extract', jobKey: `${job.id}:format`, jobId: job.id, documentId: doc.id },
+    );
+    if (!res.ok) return;
+    const found = keepFormatQuotes(res.value, doc.body, doc.url);
+    if (found.length) {
+      job.input = { ...job.input, formatQuotes: [...(job.input.formatQuotes ?? []), ...found] };
+      log(job, `Format words on ${doc.url}: ${found.map((f) => f.value).join(', ')}.`, now);
+    }
+  } catch (err) {
+    log(job, `Format words not read on ${doc.url}: ${err instanceof Error ? err.message : String(err)}.`, now);
+  }
 }
 
 const SEARCH_RESULTS_TO_TRY = 6;
@@ -543,6 +571,23 @@ async function stageMerge(deps: PipelineDeps, job: LookupJob, now: Date): Promis
   if (job.input.pasted) {
     const existing = await findConfirmedEdition(deps, job.input);
     if (existing && existing.performances.length > 0) job.candidate = withEditionActs(job.candidate, candidateFromEdition(existing));
+  }
+  // A Muse refresh never asks for a review unless it found a new act, and its candidate keeps every act the
+  // edition already has, so confirming it never drops one (docs/specs/muse-free-week.md).
+  if (job.input.readerRefresh) {
+    const existing = await findConfirmedEdition(deps, job.input);
+    if (existing && existing.performances.length > 0) {
+      const known = new Set(existing.performances.map((p) => normalizeName(p.name)));
+      const fresh = job.candidate.performers.filter((p) => !known.has(normalizeName(p.name)));
+      if (fresh.length === 0) {
+        job.stage = 'done';
+        job.status = 'no_data';
+        log(job, 'Muse refresh: no new acts; the lineup is unchanged.', now);
+        return;
+      }
+      log(job, `Muse refresh: ${fresh.length} new act(s) found.`, now);
+      job.candidate = withEditionActs(job.candidate, candidateFromEdition(existing));
+    }
   }
   job.stage = 'done';
   if (job.candidate.performers.length > 0) {

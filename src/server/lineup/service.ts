@@ -104,6 +104,8 @@ export function createReader(
       extractPerformers: (args, ctx) => current().extractPerformers(args, ctx),
       extractEventDetails: (args, ctx) => current().extractEventDetails(args, ctx),
       discoverLineupUrls: (input, ctx) => (museAllowed(now()) ? Promise.resolve([]) : current().discoverLineupUrls(input, ctx)),
+      // Format quotes come only from Muse; after the hard stop there are none.
+      extractFormats: (args, ctx) => (museAllowed(now()) && muse.extractFormats ? muse.extractFormats(args, ctx) : Promise.reject(new ReaderBusyError('Format quotes are read only during the Muse free week.'))),
     };
   }
   if (config.provider !== 'gemini') return null;

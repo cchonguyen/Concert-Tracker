@@ -1,3 +1,4 @@
+import type { ReaderRefreshSources } from '../readerRefresh';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourCommitBatch, TourCommitCounts, TourLinkRow } from '../../tours/types';
 import { tourStopCandidates, type TourEditionInput, type TourStopCandidate, type TourStopQuery } from '../../tours/match';
 import { promises as fs } from 'node:fs';
@@ -259,6 +260,26 @@ export class FileLineupStore implements LineupStore {
     }
     if (closed) await this.save();
     return closed;
+  }
+
+  async readerRefreshSources(): Promise<ReaderRefreshSources> {
+    const state = await this.load();
+    const readerClaims = state.claims.filter((c) => c.extractor.startsWith('gemini:')).map((c) => ({ jobId: c.jobId, documentId: c.documentId }));
+    const ids = new Set(readerClaims.map((c) => c.jobId));
+    const all = Object.values(state.jobs);
+    const deepIds = new Set((state.aiCalls ?? []).filter((a) => a.feature === 'details_extract' && a.eventId).map((a) => a.eventId!));
+    return clone({
+      readerClaims,
+      jobs: all.filter((j) => ids.has(j.id)).map((j) => ({ id: j.id, editionKey: j.editionKey, input: j.input, createdAt: j.createdAt })),
+      emptyEditions: Object.values(state.editions)
+        .filter((e) => e.performances.length === 0)
+        .map((e) => ({ id: e.id, key: e.key, name: e.name, year: e.year, startDate: e.startDate, endDate: e.endDate, venue: e.venue, city: e.city, country: e.country })),
+      refreshJobs: all.filter((j) => j.input.readerRefresh).map((j) => ({ id: j.id, editionKey: j.editionKey, status: j.status, mode: j.input.readerRefresh! })),
+      deepSearches: [
+        ...Object.values(state.editions).filter((e) => deepIds.has(e.id)).map((e) => ({ kind: 'edition' as const, id: e.id, name: e.name })),
+        ...Object.values(state.events).filter((e) => deepIds.has(e.id)).map((e) => ({ kind: 'event' as const, id: e.id, name: e.name })),
+      ],
+    });
   }
 
   async listJobs(limit: number) {
