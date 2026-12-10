@@ -36,9 +36,9 @@ Indoor, Outdoor, Rooftop or On water, worked out at read time, never stored: fro
 
 1. **Owner or member choice** on the event page or a bulk set. Owner: always wins. Member: fills an empty Format; on a filled one it becomes a proposal under Needs you.
 2. **Quoted page wording** (Muse free-week export, later any guarded reader read): a fetched page states it, with a verbatim quote and URL. Offered as one-tap suggestions in Needs you; a bulk "Accept all" accepts them. Accepted = verified.
-3. **Rules in code** (`src/server/events/formatGuess.ts`), each with a stated reason and named inputs:
+3. **Rules in code** (`src/server/events/formatGuess.ts`, built in 70.1), each with a stated reason and named inputs:
+   - Event name words (whole-word, case-insensitive): afterparty, after party, pre-party, pool party, block party, boat party, cruise, rooftop, warehouse, silent disco, listening party, showcase, Boiler Room (broadcast), circuit party, day party, expo, convention. Checked first, so an afterparty with 6 acts is not a Festival.
    - Festival: the edition's scale is festival (`scale.ts`); Camping festival only from rule 2.
-   - Event name words (whole-word, case-insensitive): afterparty, after party, pre-party, pool party, block party, boat party, cruise, rooftop, warehouse, silent disco, listening party, showcase, Boiler Room (broadcast), expo, convention, con.
    - Venue label (owner's labels): Nightclub: Club night; Warehouse Party: Warehouse party; Underground Rave: Underground rave; Arena/Stadium: Arena or stadium show; Amphitheatre: Amphitheatre show; Concert Hall: Concert; Cruise: Boat party; Rooftop: Rooftop party; Pool Party: Pool party; Block Party: Block party; Circuit Party: Circuit party; Afterparty: Afterparty.
    - No rule fires: Format stays empty. No capacity rule (0 of 56 venues have a capacity).
    Rule guesses fill an empty edition Format under actor `system:format-guess`, logged and undoable, with the reason shown on hover. Per verify-by-default they count as verified; the person corrects instead of confirming.
