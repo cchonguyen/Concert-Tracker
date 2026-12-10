@@ -23,7 +23,7 @@ import {
   sharedVenueNamesOnce,
 } from '../services/lineupApi';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
-import { artistsOf, dateConfirmations, datesBetween, formatsOf, joinFormats, matchNames, pastArtistNames, pastCompanionNames, pastSets, supportOf, weekendLabel, weatherLine, whenLabel } from '../services/format';
+import { artistsOf, dateConfirmations, datesBetween, formatsOf, matchNames, pastArtistNames, pastCompanionNames, pastSets, supportOf, weekendLabel, weatherLine, whenLabel } from '../services/format';
 import { actSets, setLabel } from '../server/events/sets';
 import { eventScale, KIND_LABELS, lineupFacts } from '../server/events/scale';
 import { LineupReview } from './LineupReview';
@@ -38,6 +38,8 @@ import { isSampleMode } from '../services/sampleMode';
 import { leaveB2b, pairB2b, seenSlots, SET_LABELS, setSolo, SlotAct, slotId, toSeenInput } from '../server/events/seen';
 import { eventTitle, seriesList, seriesOffers, sharedSeriesName } from '../services/series';
 import { SuggestInput } from './SuggestInput';
+import { FormatPicker } from './FormatPicker';
+import { formatLabel, HOUSE_RULES, settingOf, SETTING_LABELS } from '../shared/formats';
 import { usePlaceAutofill } from './PlaceFields';
 import { buildPastPlaces, cityPickPatch } from '../services/placeAutofill';
 import { SeenGenres } from './SeenGenres';
@@ -1433,20 +1435,6 @@ function candidateLine(c: DetailCandidate): string {
   return [whenLabel(c), c.venue, c.city, c.country].filter(Boolean).join(' · ');
 }
 
-// A starting vocabulary for Format; your own past values come first.
-const FORMAT_IDEAS = [
-  'Club night',
-  'Warehouse party',
-  'Block party',
-  'Day party',
-  'Boat party',
-  'Rave',
-  'Residency',
-  'Live set',
-  'DJ set',
-  'Listening party',
-  'Livestream',
-];
 
 // Venues and cities you've entered before, most used first.
 function pastValues(events: LoggedEvent[], field: 'venue' | 'city'): string[] {
@@ -1545,12 +1533,6 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
     guessDelayMs: 0,
   });
   const saveCity = (v: string) => save(cityPickPatch(text(v), pastPlaces, event.country));
-  const formatSuggestions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const e of others) for (const v of formatsOf(e.format)) counts.set(v, (counts.get(v) ?? 0) + 1);
-    const past = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
-    return [...new Set([...past, ...FORMAT_IDEAS])];
-  }, [events, event.id]);
   const pastArtists = useMemo(() => pastArtistNames(others), [events, event.id]);
   const pastCompanions = useMemo(() => pastCompanionNames(others), [events, event.id]);
   const pastSetsList = useMemo(() => pastSets(events), [events]);
@@ -1691,6 +1673,30 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
     return sent;
   };
   const save = (patch: EventPatch) => sendPatch(patch);
+  // Shared Format and house rules live on the linked edition, not the event (docs/specs/format-and-badges.md).
+  const [formatBusy, setFormatBusy] = useState(false);
+  const [formatNote, setFormatNote] = useState<string | null>(null);
+  const saveFormat = async (body: { format?: string | null; houseRules?: string[] }) => {
+    setFormatBusy(true);
+    setFormatNote(null);
+    try {
+      const r = await eventsApi.setFormat(event.id, body);
+      if (r.proposed) setFormatNote('Sent to the owner to check, because this event already has one.');
+      else if (r.event) {
+        onChange(r.event);
+        flash(['format']);
+      }
+    } catch (err) {
+      setFormatNote(err instanceof Error ? err.message : 'Could not save the Format.');
+    } finally {
+      setFormatBusy(false);
+    }
+  };
+  const formatShown = [
+    formatLabel(event.editionFormat),
+    ...(event.editionHouseRules ?? []).map((k) => HOUSE_RULES.find((r) => r.key === k)?.label).filter(Boolean),
+  ].filter(Boolean).join(' · ');
+  const setting = settingOf(event.editionFormat);
   const retrySaves = () => {
     const { track: rest, patches } = takeFailed(trackRef.current);
     update(() => rest);
@@ -2391,20 +2397,33 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
             <ReadRow
               icon={Tag}
               label="Format"
-              value={formatsOf(event.format).length ? formatsOf(event.format).join(", ") : undefined}
-              emptyText="Not set"
+              value={formatShown ? (setting ? `${formatShown} · ${SETTING_LABELS[setting]}` : formatShown) : undefined}
+              emptyText={event.editionId ? "Not set" : "Link this event to set a Format"}
               flash={flashing.includes("format")}
               open={openRow === "format"}
               onOpenChange={(o) => setOpenRow(o ? "format" : null)}
-              editor={() => (
-                <ChipInput
-                  items={formatsOf(event.format)}
-                  placeholder="Club night, warehouse party, block party…"
-                  past={formatSuggestions}
-                  label="Add a format"
-                  onChange={(formats) => save({ format: joinFormats(formats) })}
-                />
-              )}
+              editor={() =>
+                event.editionId ? (
+                  <div className="space-y-1.5">
+                    <FormatPicker
+                      format={event.editionFormat}
+                      houseRules={event.editionHouseRules ?? []}
+                      busy={formatBusy}
+                      onFormat={(format) => void saveFormat({ format })}
+                      onHouseRules={(houseRules) => void saveFormat({ houseRules })}
+                    />
+                    {event.editionFormatReason && (
+                      <p className="text-xs text-text-muted">Why: {event.editionFormatReason.reason}{event.editionFormatReason.quote ? ` ("${event.editionFormatReason.quote}")` : ""}</p>
+                    )}
+                    {formatsOf(event.format).length > 0 && (
+                      <p className="text-xs text-text-muted">Your old note: {formatsOf(event.format).join(", ")}</p>
+                    )}
+                    {formatNote && <p className="text-xs text-text-muted" role="status">{formatNote}</p>}
+                  </div>
+                ) : (
+                  <p className="text-sm text-text-muted">Format is shared on the event's edition. Link this event to an edition first.</p>
+                )
+              }
             />
 
             <ReadRow
