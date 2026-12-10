@@ -15,6 +15,7 @@ import {
 import { eventScale, type LineupFacts } from '../server/events/scale';
 import { normalizeName } from '../server/lineup/normalizeName';
 import { countedSets, formatSets, genreMix, setShares, umbrellaNames } from './genres';
+import { formatOf } from './format';
 
 // Pure browser-side genre maths (docs/archive/genre-explore.md sections 5 and 6).
 // Never reads the system clock: `today` (YYYY-MM-DD) is always passed in.
@@ -919,7 +920,8 @@ export function genreByKind(
     if (scale.kind === 'concert') pushBucket('kind:concert', 'Concert', e);
     else if (scale.kind === 'festival') pushBucket('kind:festival', 'Festival', e);
 
-    const fmt = e.format?.trim();
+    // The edition's shared Format (docs/specs/format-and-badges.md); the old personal note is no longer read.
+    const fmt = formatOf(e);
     if (fmt) pushBucket(`fmt:${fmt.toLowerCase()}`, fmt, e);
   }
 
