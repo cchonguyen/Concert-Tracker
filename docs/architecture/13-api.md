@@ -11,6 +11,7 @@ Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 | `GET /api/events/:id` | The event with its lineup job, confirmed edition and acts suggested from its name |
 | `PATCH /api/events/:id`, `DELETE /api/events/:id` | Edit or delete an event |
 | `GET /api/manage/canonical/format-fill`, `POST /api/manage/canonical/format-fill` | Owner. Fill Formats: preview the code-rule guesses for editions with an empty Format, then apply up to 4 per request (`{ editionIds }`), logged under `system:format-guess` and undoable |
+| `POST /api/canon/review/:id/accept-format` | Owner. Accepts one `format_suggestion` (quoted page wording or a member's pick): the Format replaces the edition's, house rules are added, written through `writeEdition` and undoable; the item closes as resolved |
 | `POST /api/events/:id/format` | Set the linked edition's shared Format and house rules (`{ format?, houseRules? }`, keys from `src/shared/formats.ts`). The owner writes; a member fills an empty Format or gets `{ proposed: true }` (a `format_suggestion` review item) |
 | `POST /api/events/:id/details` | Run stage 1 research; `{ useGemini: true }` also has Gemini read the pages found (Check details, then "Deep search with AI"). Canonical editions also research multi-weekend dates (`researchEditionFacts`) |
 | `POST /api/events/:id/details/pick` | Pick a suggestion (`{ candidateId }`) or dismiss them (`{}`) |

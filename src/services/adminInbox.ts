@@ -2,7 +2,7 @@
 import type { InboxEdition, InboxItem, InboxTrace } from './lineupApi';
 
 export type InboxKind = InboxItem['kind'];
-export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'tour_stop', 'group_project'];
+export const KIND_ORDER: InboxKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'tour_stop', 'group_project', 'format_suggestion'];
 export const KIND_LABELS: Record<InboxKind, string> = {
   override: 'Changes people made',
   merge_suggestion: 'Possible duplicates',
@@ -11,6 +11,7 @@ export const KIND_LABELS: Record<InboxKind, string> = {
   failed_lookup: 'Lookups that did not work',
   tour_stop: 'Nights not on a tour',
   group_project: 'Group projects to check',
+  format_suggestion: 'Format suggestions',
 };
 
 export interface InboxGroup { kind: InboxKind; label: string; items: InboxItem[] }
@@ -79,4 +80,19 @@ export function missingNightLine(item: InboxItem): string {
   const p = (item.payload ?? {}) as { seriesSlug?: unknown; date?: unknown; venueText?: unknown };
   const parts = [typeof p.seriesSlug === 'string' ? p.seriesSlug.replace(/-/g, ' ') : null, typeof p.date === 'string' ? p.date : null, typeof p.venueText === 'string' && p.venueText ? p.venueText : null];
   return parts.filter((x): x is string => Boolean(x)).join(' · ') || 'Night not on the tour';
+}
+
+// What a format_suggestion offers and why: the Format or house rule, and the quote and page when it came from one.
+export function formatSuggestionLine(item: InboxItem, labelOf: (key: string) => string | undefined): { offer: string; quote?: string; url?: string; byMember: boolean } {
+  const p = item.payload as { format?: unknown; houseRules?: unknown; by?: unknown; quote?: unknown; url?: unknown };
+  const parts: string[] = [];
+  if (typeof p.format === 'string') parts.push(`Format: ${labelOf(p.format) ?? p.format}`);
+  const rules = Array.isArray(p.houseRules) ? p.houseRules.filter((r): r is string => typeof r === 'string') : [];
+  if (rules.length) parts.push(`${rules.length === 1 ? 'House rule' : 'House rules'}: ${rules.map((r) => labelOf(r) ?? r).join(', ')}`);
+  return {
+    offer: parts.join(' · ') || 'Nothing to set',
+    quote: typeof p.quote === 'string' ? p.quote : undefined,
+    url: typeof p.url === 'string' && /^https?:\/\//.test(p.url) ? p.url : undefined,
+    byMember: p.by === 'member',
+  };
 }
