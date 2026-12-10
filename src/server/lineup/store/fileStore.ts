@@ -550,8 +550,17 @@ export class FileLineupStore implements LineupStore {
     }
     // Same rule as the Supabase store: undefined keeps the stored weather, null clears it.
     const weather = edition.weather === undefined ? state.editions[edition.id]?.weather : edition.weather ?? undefined;
+    const prev = state.editions[edition.id];
+    const keep = <K extends 'format' | 'formatReason' | 'houseRules'>(k: K) => (edition[k] === undefined ? prev?.[k] : edition[k] ?? undefined);
     const hasLineup = edition.performances.length > 0 ? true : edition.hasLineup;
-    state.editions[edition.id] = clone({ ...edition, ...(hasLineup !== undefined ? { hasLineup } : {}), weather });
+    state.editions[edition.id] = clone({
+      ...edition,
+      ...(hasLineup !== undefined ? { hasLineup } : {}),
+      weather,
+      format: keep('format'),
+      formatReason: keep('formatReason'),
+      houseRules: keep('houseRules'),
+    });
     await this.save();
   }
 

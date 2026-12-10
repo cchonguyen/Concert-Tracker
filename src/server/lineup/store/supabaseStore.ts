@@ -448,7 +448,7 @@ export class SupabaseLineupStore implements LineupStore {
   // Canonical -------------------------------------------------------------
 
   private static readonly EDITION_HEADER_COLUMNS =
-    'id, key, series_slug, year, name, start_date, end_date, venue, city, region, country, weekends, status, venue_id, subject_key, has_lineup, confirmed_at, updated_at, fact_source_note, subtitle, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
+    'id, key, series_slug, year, name, start_date, end_date, venue, city, region, country, weekends, status, venue_id, subject_key, has_lineup, confirmed_at, updated_at, fact_source_note, subtitle, format, format_reason, house_rules, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
 
   private static readonly EDITION_SELECT_WITH_SERIES = '*, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
 
@@ -627,6 +627,9 @@ export class SupabaseLineupStore implements LineupStore {
       updatedAt: row.updated_at,
       factSourceNote: row.fact_source_note ?? undefined,
       ...(row.weather != null ? { weather: row.weather } : {}),
+      ...(row.format != null ? { format: row.format } : {}),
+      ...(row.format_reason != null ? { formatReason: row.format_reason } : {}),
+      ...(Array.isArray(row.house_rules) && row.house_rules.length ? { houseRules: row.house_rules } : {}),
     };
   }
 
@@ -733,6 +736,10 @@ export class SupabaseLineupStore implements LineupStore {
       ...(e.subtitle !== undefined ? { subtitle: e.subtitle.trim() || null } : {}),
       // Left out when unset, so an edition save that does not carry weather keeps the stored record.
       ...(e.weather !== undefined ? { weather: e.weather } : {}),
+      // Same rule for the shared Format (0081): left out when unset, null clears it.
+      ...(e.format !== undefined ? { format: e.format } : {}),
+      ...(e.formatReason !== undefined ? { format_reason: e.formatReason } : {}),
+      ...(e.houseRules !== undefined ? { house_rules: e.houseRules && e.houseRules.length ? e.houseRules : null } : {}),
       updated_at: e.updatedAt,
     });
     // event_editions_occurrence_uidx: another edition already holds this date, venue and subject.
