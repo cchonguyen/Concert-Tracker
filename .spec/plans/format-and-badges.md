@@ -3,6 +3,8 @@
 Source spec: docs/specs/format-and-badges.md. Scope approved by Charlie on 2026-12-10 (project thread "Make Format and Labels automatic": agreed direction, answers on home base, solo, chips, list breadth, members; picked "Shared on the edition"; said yes to the Muse pass and the visibility rules).
 Merging this plan records Charlie's approval of slices 69.1 to 69.10.
 
+AGENTS.md change: the line "Format is the person's own words" is replaced by a pointer to the spec. Charlie approved it on the card "Approve the AGENTS.md rule change in PR 1524?" (2026-12-10 18:19Z, "Approve AGENTS.md change").
+
 Rules for the build:
 - One slice at a time, each verified and merged before the next starts.
 - Each slice gets its own GitHub issue.
