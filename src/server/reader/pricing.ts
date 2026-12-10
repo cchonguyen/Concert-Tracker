@@ -20,10 +20,18 @@ export const FALLBACK_PRICES: Record<ReaderProvider, Price> = {
   gemini: { inPerMillion: 1.5, outPerMillion: 7.5 },
   'workers-ai': { inPerMillion: 0.1, outPerMillion: 0.4 },
   muse: { inPerMillion: 0.5, outPerMillion: 2.5 },
+  'openai-compat': { inPerMillion: 1.5, outPerMillion: 7.5 },
 };
 
+// Prices a trial sets in settings (READER_COMPAT_PRICE_IN / _OUT), keyed like PRICES. Set when the reader is built.
+const CONFIGURED_PRICES: Record<string, Price> = {};
+
+export function setConfiguredPrice(provider: ReaderProvider, model: string, price: Price): void {
+  CONFIGURED_PRICES[`${provider}:${model}`] = price;
+}
+
 export function priceFor(provider: ReaderProvider, model: string): { price: Price; isFallback: boolean } {
-  const known = PRICES[`${provider}:${model}`];
+  const known = PRICES[`${provider}:${model}`] ?? CONFIGURED_PRICES[`${provider}:${model}`];
   return known ? { price: known, isFallback: false } : { price: FALLBACK_PRICES[provider], isFallback: true };
 }
 

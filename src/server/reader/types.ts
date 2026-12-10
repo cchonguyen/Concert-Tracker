@@ -1,7 +1,7 @@
 import type { ExtractedName, ExtractedDetails } from '../lineup/gemini';
 import type { ExtractionExample, LookupInput } from '../lineup/types';
 
-export type ReaderProvider = 'gemini' | 'workers-ai' | 'muse';
+export type ReaderProvider = 'gemini' | 'workers-ai' | 'muse' | 'openai-compat';
 
 export interface ReaderUsage {
   provider: ReaderProvider;
@@ -20,7 +20,7 @@ export interface ReaderClient {
   readonly model: string;
   extractPerformers(args: { text: string; input: LookupInput; examples: ExtractionExample[]; maxOutputTokens: number }): Promise<ReaderResult<ExtractedName[]>>;
   extractEventDetails(args: { text: string; eventName: string; year?: number; maxOutputTokens: number }): Promise<ReaderResult<ExtractedDetails>>;
-  // Muse refresh only (docs/specs/muse-free-week.md): Format words a page states, each with its quote.
+  // Muse refresh (docs/specs/muse-free-week.md) and OpenAI-style trials: Format words a page states, each with its quote.
   extractFormats?(args: { text: string; eventName: string; year?: number; maxOutputTokens: number }): Promise<ReaderResult<ExtractedFormat[]>>;
 }
 

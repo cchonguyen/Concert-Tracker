@@ -169,9 +169,9 @@ function findCandidate(
 
 const EXAMPLE_CHARS = 6000;
 
-// A model reader's extractor id is 'gemini:<model>', 'workers-ai:<model>' or 'muse:<model>'.
+// A model reader's extractor id is 'gemini:<model>', 'workers-ai:<model>', 'muse:<model>' or 'openai-compat:<model>'.
 export function isReaderExtractor(extractor: string): boolean {
-  return extractor.startsWith('gemini:') || extractor.startsWith('workers-ai:') || extractor.startsWith('muse:');
+  return extractor.startsWith('gemini:') || extractor.startsWith('workers-ai:') || extractor.startsWith('muse:') || extractor.startsWith('openai-compat:');
 }
 
 // One review outcome per source type, for this series and overall.
