@@ -1325,3 +1325,17 @@ export const tourImportApi = {
   commit: (body: TourImportBody & { batchId: string; lines: number[]; decisions: import('../server/tours/commit').CommitDecisions }) =>
     request<import('../server/tours/commit').CommitSummary>('/api/manage/canonical/tours/import/commit', post(body)),
 };
+
+// One-time Muse refresh (docs/specs/muse-free-week.md). Owner only.
+export interface ReaderRefreshStatus {
+  museLive: boolean;
+  museUntil: string;
+  remaining: number;
+  counts: { reread: number; empty: number; pages: number };
+  progress: Record<'reread' | 'empty', Partial<Record<LookupJob['status'], number>>>;
+  deepSearches: Array<{ kind: 'edition' | 'event'; id: string; name: string }>;
+}
+export const readerRefreshApi = {
+  status: () => request<ReaderRefreshStatus>('/api/lookups/reader-refresh'),
+  queueNext: () => request<{ queued: number; remaining: number }>('/api/lookups/reader-refresh', post({})),
+};

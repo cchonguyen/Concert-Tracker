@@ -3,7 +3,8 @@ import type { ExtractedDetails, ExtractedName } from '../lineup/gemini';
 import { QuotaExhaustedError } from '../lineup/quota';
 import { museAllowed } from './config';
 import { checkDetails, checkPerformers } from './geminiAdapter';
-import { ReaderBusyError, type ReaderClient, type ReaderResult, type ReaderUsage } from './types';
+import { FORMAT_SCHEMA, FORMAT_SYSTEM, checkFormats } from './formatQuotes';
+import { ReaderBusyError, type ExtractedFormat, type ReaderClient, type ReaderResult, type ReaderUsage } from './types';
 
 // Meta's Muse Ember on the Model API (OpenAI-style Chat Completions), used only during its
 // free week (docs/specs/muse-free-week.md). Same prompts and checks as the Gemini reader.
@@ -122,6 +123,12 @@ export function createMuseReader(
       return read<ExtractedDetails>(
         { contents: buildDetailsContents(eventName, year, text, opts.windowChars), systemInstruction: DETAILS_SYSTEM, schema: DETAILS_SCHEMA, name: 'details', maxOutputTokens },
         checkDetails,
+      );
+    },
+    extractFormats({ text, eventName, year, maxOutputTokens }) {
+      return read<ExtractedFormat[]>(
+        { contents: buildDetailsContents(eventName, year, text, opts.windowChars), systemInstruction: FORMAT_SYSTEM, schema: FORMAT_SCHEMA, name: 'formats', maxOutputTokens },
+        checkFormats,
       );
     },
   };

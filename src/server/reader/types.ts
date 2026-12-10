@@ -20,6 +20,13 @@ export interface ReaderClient {
   readonly model: string;
   extractPerformers(args: { text: string; input: LookupInput; examples: ExtractionExample[]; maxOutputTokens: number }): Promise<ReaderResult<ExtractedName[]>>;
   extractEventDetails(args: { text: string; eventName: string; year?: number; maxOutputTokens: number }): Promise<ReaderResult<ExtractedDetails>>;
+  // Muse refresh only (docs/specs/muse-free-week.md): Format words a page states, each with its quote.
+  extractFormats?(args: { text: string; eventName: string; year?: number; maxOutputTokens: number }): Promise<ReaderResult<ExtractedFormat[]>>;
+}
+
+export interface ExtractedFormat {
+  value: string;
+  quote: string;
 }
 
 // Thrown (not returned) when the provider is busy; the job's normal attempts path handles it.

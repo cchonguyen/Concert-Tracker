@@ -33,6 +33,10 @@ export interface LookupInput {
   notes?: string;
   // A set-times page the owner pasted (docs/specs/pasted-set-times.md). The lookup then runs only the pasted source.
   pasted?: { url: string; text: string };
+  // Set only on the one-time Muse refresh jobs (readerRefresh.ts): read with Muse only, quiet when nothing is new.
+  readerRefresh?: 'reread' | 'empty';
+  // Format words Muse found on this job's pages, each with its quote (suggestions only; exported for the Format work).
+  formatQuotes?: Array<{ value: string; quote: string; sourceUrl: string }>;
 }
 
 export interface SourceDocument {
