@@ -6,7 +6,8 @@ import { isOwner } from '../entities/canonicalManage';
 import { configuredSources, JobRunner } from './service';
 import { logServerError, redactSecrets } from './http';
 import { LookupJob } from './types';
-import { readReaderConfig } from '../reader/config';
+import { MUSE_FREE_UNTIL, readReaderConfig } from '../reader/config';
+import { REFRESH_BATCH, planReaderRefresh, refreshJob } from './readerRefresh';
 import { BREAKER_KEY, callsMonthKey, dayKey, monthKey } from '../reader/guard';
 import { EditionOccurrenceConflictError, isEditionSuggestQuery } from './store/types';
 import { canonReviewRouter } from '../canon/reviewRoutes';
@@ -192,6 +193,47 @@ export function lineupRouter(deps: PipelineDeps, runner: JobRunner): Router {
     try {
       const jobs = await deps.store.listJobs(30);
       res.json({ jobs: jobs.filter((j) => j.kind === 'lineup').map(safeJob) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  // One-time Muse refresh (docs/specs/muse-free-week.md). GET: what is left and how the queued jobs are doing.
+  // POST: queues the next REFRESH_BATCH jobs; the client calls again while `remaining` is above 0.
+  router.get('/lookups/reader-refresh', async (_req, res) => {
+    if (!isOwner(currentMember())) return res.status(403).json({ error: 'Only the owner can do this.' });
+    try {
+      if (!deps.store.readerRefreshSources) return res.status(501).json({ error: 'The refresh is not available on this store.' });
+      const plan = planReaderRefresh(await deps.store.readerRefreshSources());
+      res.json({
+        museLive: deps.reader?.provider === 'muse',
+        museUntil: MUSE_FREE_UNTIL.toISOString(),
+        remaining: plan.targets.length,
+        counts: plan.counts,
+        progress: plan.progress,
+        deepSearches: plan.deepSearches,
+      });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
+  router.post('/lookups/reader-refresh', async (_req, res) => {
+    if (!isOwner(currentMember())) return res.status(403).json({ error: 'Only the owner can do this.' });
+    try {
+      if (!deps.store.readerRefreshSources) return res.status(501).json({ error: 'The refresh is not available on this store.' });
+      if (deps.reader?.provider !== 'muse') {
+        return res.status(409).json({ error: 'Muse is not live, so the refresh does not run (it never spends on another model).' });
+      }
+      const plan = planReaderRefresh(await deps.store.readerRefreshSources());
+      const batch = plan.targets.slice(0, REFRESH_BATCH);
+      const now = deps.now();
+      for (const t of batch) {
+        const job = refreshJob(t, now);
+        await deps.store.createJob(job);
+        await runner.kick(job.id);
+      }
+      res.status(201).json({ queued: batch.length, remaining: plan.targets.length - batch.length });
     } catch (err) {
       fail(res, err);
     }

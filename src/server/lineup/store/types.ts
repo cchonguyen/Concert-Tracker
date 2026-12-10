@@ -1,3 +1,4 @@
+import type { ReaderRefreshSources } from '../readerRefresh';
 import {
   ArtistIdentity,
   ArtistPortrait,
@@ -375,6 +376,8 @@ export interface LineupStore {
   getJob(id: string): Promise<LookupJob | null>;
   updateJob(job: LookupJob): Promise<void>;
   listJobs(limit: number): Promise<LookupJob[]>;
+  // One-time Muse refresh (readerRefresh.ts): what to re-read, empty editions, queued refresh jobs, past Deep searches.
+  readerRefreshSources?(): Promise<ReaderRefreshSources>;
   // Jobs with no saved event (the owner's canonical ingest), newest first.
   listCanonicalJobs(limit: number): Promise<LookupJob[]>;
   getJobs(ids: string[]): Promise<LookupJob[]>;

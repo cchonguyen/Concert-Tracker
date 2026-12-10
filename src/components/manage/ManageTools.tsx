@@ -9,6 +9,7 @@ import { FestivalsImport } from '../FestivalsImport';
 import { TourImport } from '../TourImport';
 import { SeriesCleanupPanel } from '../SeriesCleanupPanel';
 import { EditionNameGaps } from '../EditionNameGaps';
+import { ReaderRefreshPanel } from '../ReaderRefreshPanel';
 import { VenueFillPanel } from '../VenueFillPanel';
 import { ArtistGenresPanel } from '../ArtistGenresPanel';
 import { backfillMissingPortraits, type LoggedEvent } from '../../services/lineupApi';
@@ -155,6 +156,8 @@ export function ToolPanelBody({ id, events, onClose, onDone }: ToolPanelBodyProp
       return <VenueFillPanel />;
     case 'artist-genres':
       return <ArtistGenresPanel events={events} onClose={onClose} />;
+    case 'muse-refresh':
+      return <ReaderRefreshPanel />;
     case 'genre-files':
       return null;
   }

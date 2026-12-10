@@ -7,7 +7,7 @@ import { readReaderConfig, type ReaderConfig } from './config';
 import { createGeminiReader } from './geminiAdapter';
 import { checkGuards, recordOutcome } from './guard';
 import { estimateCostUsd } from './pricing';
-import { ReaderBusyError, type ReaderClient, type ReaderOutcome, type ReaderResult, type ReaderUsage } from './types';
+import { ReaderBusyError, type ExtractedFormat, type ReaderClient, type ReaderOutcome, type ReaderResult, type ReaderUsage } from './types';
 
 export interface CallContext<T = unknown> {
   feature: AiCallFeature;
@@ -33,6 +33,11 @@ export interface GuardedReader {
     ctx: CallContext<ExtractedDetails>,
   ): Promise<ReaderResult<ExtractedDetails>>;
   discoverLineupUrls(input: LookupInput, ctx: CallContext<string[]>): Promise<string[]>;
+  // Present only when the provider offers it (Muse, during the refresh).
+  extractFormats?(
+    args: { text: string; eventName: string; year?: number; maxOutputTokens?: number },
+    ctx: CallContext<ExtractedFormat[]>,
+  ): Promise<ReaderResult<ExtractedFormat[]>>;
 }
 
 export interface GuardedReaderOptions {
@@ -192,6 +197,18 @@ export function createGuardedReader(opts: GuardedReaderOptions): GuardedReader {
       );
       return res as ReaderResult<ExtractedDetails>;
     },
+
+    ...(client.extractFormats
+      ? {
+          async extractFormats(args: { text: string; eventName: string; year?: number; maxOutputTokens?: number }, ctx: CallContext<ExtractedFormat[]>) {
+            const maxOutputTokens = args.maxOutputTokens ?? config.maxOutputTokensDetails;
+            const res = await run<ExtractedFormat[]>(ctx, args.text.length, maxOutputTokens, () =>
+              client.extractFormats!({ ...args, maxOutputTokens }),
+            );
+            return res as ReaderResult<ExtractedFormat[]>;
+          },
+        }
+      : {}),
 
     async discoverLineupUrls(input, ctx) {
       if (!opts.discover) return [];
