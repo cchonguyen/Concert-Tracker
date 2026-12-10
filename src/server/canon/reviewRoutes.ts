@@ -8,7 +8,7 @@ import { logServerError } from '../lineup/http';
 import type { Edition, ReviewQueueItem, ReviewQueueKind } from '../lineup/types';
 import { ownerVerifyEdition, undoEditionChange, writeEdition } from './editions';
 
-const KINDS: ReviewQueueKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'lineup_proposal', 'tour_stop', 'group_project'];
+const KINDS: ReviewQueueKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'lineup_proposal', 'tour_stop', 'group_project', 'format_suggestion'];
 const STATUSES = ['open', 'resolved', 'dismissed', 'promoted', 'verified', 'merged'];
 const ID = /^[A-Za-z0-9_-]{1,100}$/;
 const OVERRIDE_FIELDS = ['name', 'startDate', 'endDate', 'venue', 'city', 'country'] as const;

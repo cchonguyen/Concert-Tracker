@@ -113,6 +113,13 @@ export function resolveEvent(e: LoggedEvent, edition: EditionHeader | Edition | 
   }
   // The edition's weather record is shared, so a linked event shows it. The event's own copy stays as the fallback.
   if (edition.weather) out.weather = edition.weather;
+  // The edition's shared Format and house rules (0081): shown on every linked event, never copied onto it.
+  if (edition.format) out.editionFormat = edition.format;
+  else delete out.editionFormat;
+  if (edition.formatReason) out.editionFormatReason = edition.formatReason;
+  else delete out.editionFormatReason;
+  if (edition.houseRules?.length) out.editionHouseRules = edition.houseRules;
+  else delete out.editionHouseRules;
   if (out.startDate) {
     if (out.startDate !== e.startDate) {
       out.year = Number(out.startDate.slice(0, 4));

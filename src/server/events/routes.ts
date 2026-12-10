@@ -405,6 +405,29 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
     }
   });
 
+  // Format and house rules on the event's linked edition (docs/specs/format-and-badges.md). The owner writes;
+  // a member fills an empty Format or, when one is set, proposes a change for the owner.
+  router.post('/events/:id/format', async (req, res) => {
+    try {
+      const event = await load(req.params.id, res);
+      if (!event) return;
+      if (!event.editionId) return res.status(409).json({ error: 'Link this event to an edition first.' });
+      const { cleanChoice, setEditionFormat } = await import('./formatWrite');
+      const choice = cleanChoice(req.body);
+      if (typeof choice === 'string') return res.status(400).json({ error: choice });
+      const member = currentMember();
+      const r = await setEditionFormat(deps.store, event.editionId, choice, {
+        role: !member || member.role === 'owner' ? 'owner' : 'member',
+        userId: member?.userId,
+      });
+      if (!r.ok) return res.status(r.status).json({ error: r.error });
+      if (!r.applied) return res.json({ proposed: true });
+      res.json({ proposed: false, event: resolveEvent(event, r.edition) });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
   // A member's Verify tap on an inferred value of the event's linked edition. Two different members verify it.
   router.post('/events/:id/inferences/:inferenceId/verify', async (req, res) => {
     try {

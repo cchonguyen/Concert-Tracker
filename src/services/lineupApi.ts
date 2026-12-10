@@ -272,6 +272,9 @@ export const eventsApi = {
     ),
   pollOne: (id: string) =>
     request<{ job: LookupJob | null; detailsStatus?: EventDetails['status'] }>(`/api/events/${encodeURIComponent(id)}/poll`),
+  // The linked edition's shared Format and house rules. A member's change to a set Format comes back as proposed.
+  setFormat: (eventId: string, body: { format?: string | null; houseRules?: string[] }) =>
+    request<{ proposed: boolean; event?: LoggedEvent }>(`/api/events/${encodeURIComponent(eventId)}/format`, post(body)),
   verifyInference: (eventId: string, inferenceId: string) =>
     request<{ votes: number; verified: boolean }>(`/api/events/${encodeURIComponent(eventId)}/inferences/${encodeURIComponent(inferenceId)}/verify`, post({})),
   get: (id: string) =>
