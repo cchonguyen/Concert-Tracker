@@ -13,6 +13,34 @@ function isInferredItem(item: unknown): item is { field: string; value: string; 
   return INFERRED_KEYS.every((k) => typeof r[k] === 'string' && (r[k] as string).trim().length > 0);
 }
 
+export function checkPerformers(p: unknown): ExtractedName[] | null {
+  const list = (p as { performers?: unknown } | null)?.performers;
+  return Array.isArray(list) ? (list as ExtractedName[]) : null;
+}
+
+export function checkDetails(p: unknown): ExtractedDetails | null {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const record = p as Record<string, unknown>;
+  const out: ExtractedDetails = {};
+  for (const k of DETAIL_FIELDS) {
+    const v = record[k];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string') return null;
+    out[k] = v;
+  }
+  const wq = record.weekendQuotes;
+  if (wq !== undefined && wq !== null) {
+    if (!Array.isArray(wq) || wq.some((item) => typeof item !== 'string')) return null;
+    out.weekendQuotes = wq;
+  }
+  // Inferences: a bad item is dropped, the rest of the answer is kept.
+  const inf = record.inferred;
+  if (Array.isArray(inf)) {
+    out.inferred = inf.filter(isInferredItem);
+  }
+  return out;
+}
+
 export function thinkingConfigFor(model: string, level: ThinkingLevel): { thinkingBudget: number } | { thinkingLevel: string } {
   if (model.startsWith('gemini-2.5')) return { thinkingBudget: 0 };
   return { thinkingLevel: level === 'OFF' ? 'LOW' : level };
@@ -64,38 +92,14 @@ export function createGeminiReader(client: GeminiGenerator, thinkingLevel: Think
     extractPerformers({ text, input, examples, maxOutputTokens }) {
       return read<ExtractedName[]>(
         { contents: buildExtractionContents(input, text, examples, windowChars), systemInstruction: SYSTEM, schema: SCHEMA, maxOutputTokens },
-        (p) => {
-          const list = (p as { performers?: unknown } | null)?.performers;
-          return Array.isArray(list) ? (list as ExtractedName[]) : null;
-        },
+        checkPerformers,
       );
     },
 
     extractEventDetails({ text, eventName, year, maxOutputTokens }) {
       return read<ExtractedDetails>(
         { contents: buildDetailsContents(eventName, year, text, windowChars), systemInstruction: DETAILS_SYSTEM, schema: DETAILS_SCHEMA, maxOutputTokens },
-        (p) => {
-          if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
-          const record = p as Record<string, unknown>;
-          const out: ExtractedDetails = {};
-          for (const k of DETAIL_FIELDS) {
-            const v = record[k];
-            if (v === undefined || v === null) continue;
-            if (typeof v !== 'string') return null;
-            out[k] = v;
-          }
-          const wq = record.weekendQuotes;
-          if (wq !== undefined && wq !== null) {
-            if (!Array.isArray(wq) || wq.some((item) => typeof item !== 'string')) return null;
-            out.weekendQuotes = wq;
-          }
-          // Inferences: a bad item is dropped, the rest of the answer is kept.
-          const inf = record.inferred;
-          if (Array.isArray(inf)) {
-            out.inferred = inf.filter(isInferredItem);
-          }
-          return out;
-        },
+        checkDetails,
       );
     },
   };
