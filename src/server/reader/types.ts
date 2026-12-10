@@ -1,7 +1,7 @@
 import type { ExtractedName, ExtractedDetails } from '../lineup/gemini';
 import type { ExtractionExample, LookupInput } from '../lineup/types';
 
-export type ReaderProvider = 'gemini' | 'workers-ai';
+export type ReaderProvider = 'gemini' | 'workers-ai' | 'muse';
 
 export interface ReaderUsage {
   provider: ReaderProvider;

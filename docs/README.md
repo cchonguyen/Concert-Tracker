@@ -39,6 +39,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [specs/verify-by-default.md](specs/verify-by-default.md) | Built. `AGENTS.md` links its rules here. |
 | [specs/stubsets-rename.md](specs/stubsets-rename.md) | Stages 1 to 3 built 2026-11-28 (logo; names, wording, emails, file names; landing lockup and social card). |
 | [specs/event-fetch-upgrade-prd.md](specs/event-fetch-upgrade-prd.md) | Stages 0 to 4 built. Stage 4b and Stage 5 not started. |
+| [specs/muse-free-week.md](specs/muse-free-week.md) | Muse Ember free week (Dec 2026): reader switch built (69.1); one-time re-read in progress (69.2). |
 | [specs/global-editions-admin-spec.md](specs/global-editions-admin-spec.md) | Slices 1 to 4 built. Slice 5 (component reuse) not planned yet. |
 | [specs/series-type-fix.md](specs/series-type-fix.md) | Slices 1, 2, 3 and 5 merged. Slice 4 (the nine tours) not recorded as done. |
 | [tier3-specs.md](tier3-specs.md) | TECH-04 and FETCH-01 built. The other Tier 3 tickets not started. |

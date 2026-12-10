@@ -11,12 +11,15 @@ export const PRICES: Record<string, Price> = {
   'gemini:gemini-3.5-flash-lite': { inPerMillion: 0.3, outPerMillion: 2.5, checkedOn: '2026-11-13' },
   'workers-ai:@cf/zai-org/glm-4.7-flash': { inPerMillion: 0.06, outPerMillion: 0.4, checkedOn: '2026-11-13' },
   'workers-ai:@cf/google/gemma-4-26b-a4b-it': { inPerMillion: 0.1, outPerMillion: 0.3, checkedOn: '2026-11-13' },
+  // Meta's paid rate after the free week (free Dec 8 to 15, 2026); used so spend caps stay conservative.
+  'muse:muse-ember-1.1': { inPerMillion: 0.07, outPerMillion: 0.35, checkedOn: '2026-12-10' },
 };
 
 // Sized so an unlisted model never underestimates.
 export const FALLBACK_PRICES: Record<ReaderProvider, Price> = {
   gemini: { inPerMillion: 1.5, outPerMillion: 7.5 },
   'workers-ai': { inPerMillion: 0.1, outPerMillion: 0.4 },
+  muse: { inPerMillion: 0.5, outPerMillion: 2.5 },
 };
 
 export function priceFor(provider: ReaderProvider, model: string): { price: Price; isFallback: boolean } {

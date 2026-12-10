@@ -15,8 +15,10 @@ import { ticketmasterAdapter } from './adapters/ticketmaster';
 import { setlistfmAdapter } from './adapters/setlistfm';
 import { PipelineDeps, runJob } from './pipeline';
 import { braveSearch, geminiSearch, LineupSearch } from './search';
-import { readReaderConfig } from '../reader/config';
-import { guardedFromGemini, type GuardedReader } from '../reader/guardedReader';
+import { museAllowed, readReaderConfig, type ReaderConfig } from '../reader/config';
+import { ReaderBusyError } from '../reader/types';
+import { createMuseReader } from '../reader/museAdapter';
+import { createGuardedReader, guardedFromGemini, type GuardedReader } from '../reader/guardedReader';
 
 // Wires the pipeline from environment variables. See .env.example.
 
@@ -61,12 +63,49 @@ export async function createStore(opts: { requireSupabase?: boolean } = {}): Pro
 // Builds the guarded reader from env read at call time, so a model or provider
 // swap in the dashboard applies without a redeploy. Null means no reader:
 // an unknown provider, workers-ai (its adapter does not exist yet), or no key.
+// READER_PROVIDER=muse uses Muse Ember until MUSE_FREE_UNTIL, then Gemini.
 export function createReader(
   store: LineupStore,
   env: Record<string, unknown> = process.env,
   quota?: QuotaLedger | null,
+  now: () => Date = () => new Date(),
 ): GuardedReader | null {
   const config = readReaderConfig(env);
+  if (config.provider === 'muse') {
+    // Muse only during its free week and with a key; otherwise the Gemini default, as if the setting were unset
+    // (so the unpinned-model guard treats Gemini exactly as before). docs/specs/muse-free-week.md
+    const museKey = typeof env.MUSE_API_KEY === 'string' && env.MUSE_API_KEY.trim() ? env.MUSE_API_KEY.trim() : undefined;
+    const geminiConfig: ReaderConfig = { ...config, provider: 'gemini', providerExplicit: false };
+    if (!museKey || !museAllowed(now())) return createReader(store, { ...env, READER_PROVIDER: 'gemini' }, quota, now);
+    // The Gemini daily ledger counts Gemini calls only, so it is not passed; every other guard applies.
+    const muse = createGuardedReader({ client: createMuseReader(museKey, config.museModel, { now, windowChars: config.windowChars }), store, config, now });
+    // Workers keep deps for the life of an isolate, so the hard stop is checked on every call, not only here.
+    let gemini: GuardedReader | null | undefined;
+    const pick = (): GuardedReader | null => {
+      if (museAllowed(now())) return muse;
+      if (gemini === undefined) {
+        const apiKey = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY : undefined;
+        gemini = !apiKey || apiKey === 'MY_GEMINI_API_KEY' ? null : guardedFromGemini(createGeminiClient(apiKey, geminiConfig.geminiModel), store, quota ?? undefined, undefined, geminiConfig);
+      }
+      return gemini;
+    };
+    const current = (): GuardedReader => {
+      const r = pick();
+      if (!r) throw new ReaderBusyError('The Muse free week is over and Gemini is not set up.');
+      return r;
+    };
+    return {
+      get provider() {
+        return pick()?.provider ?? 'gemini';
+      },
+      get model() {
+        return pick()?.model ?? geminiConfig.geminiModel;
+      },
+      extractPerformers: (args, ctx) => current().extractPerformers(args, ctx),
+      extractEventDetails: (args, ctx) => current().extractEventDetails(args, ctx),
+      discoverLineupUrls: (input, ctx) => (museAllowed(now()) ? Promise.resolve([]) : current().discoverLineupUrls(input, ctx)),
+    };
+  }
   if (config.provider !== 'gemini') return null;
   const apiKey = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY : undefined;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
