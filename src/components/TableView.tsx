@@ -308,6 +308,7 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
   }
   if (filters.format) activeChips.push({ key: 'format', label: `Format: ${filters.format}`, onRemove: () => set({ format: '' }) });
   if (filters.setting) activeChips.push({ key: 'setting', label: `Setting: ${filters.setting}`, onRemove: () => set({ setting: '' }) });
+  if (filters.badge) activeChips.push({ key: 'badge', label: `Badge: ${options.badges.find((b) => b.value === filters.badge)?.label ?? filters.badge}`, onRemove: () => set({ badge: '' }) });
   if (filters.series) {
     activeChips.push({
       key: 'series',
@@ -498,6 +499,7 @@ export const TableView: React.FC<TableViewProps> = ({ events, lineups, editions,
             />
             {options.formats.length > 0 && <FilterSelect name="Format" value={filters.format} onChange={(v) => set({ format: v })} options={list(options.formats)} />}
             {options.settings.length > 0 && <FilterSelect name="Setting" value={filters.setting} onChange={(v) => set({ setting: v })} options={list(options.settings)} />}
+            {options.badges.length > 0 && <FilterSelect name="Badge" value={filters.badge} onChange={(v) => set({ badge: v })} options={options.badges} />}
             {options.series.length > 0 && <FilterSelect name="Series" value={filters.series} onChange={(v) => set({ series: v })} options={list(options.series)} />}
             {options.artists.length > 0 && (
               <FilterSelect name="Saw" value={filters.artist} onChange={(v) => set({ artist: v })} options={options.artists.map((a) => ({ value: a.key, label: a.name }))} />

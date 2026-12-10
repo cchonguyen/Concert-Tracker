@@ -3,6 +3,7 @@ import { toUsd, type FxTable } from './money';
 import { isCiphertext } from './vault';
 import { eventScale, LineupFacts } from '../server/events/scale';
 import { eventYear, formatOf, settingLabelOf } from './format';
+import { BADGE_LABELS, BADGE_ORDER, badgesFor, type BadgeId } from './badges';
 import { eventTitle } from './series';
 import { cityWithRegion, NORTH_AMERICA } from '../server/events/regions';
 import { attendanceOf, AttendanceState } from '../server/events/attendance';
@@ -42,6 +43,7 @@ export interface TableFilters {
   kind: KindFilter;
   format: string;
   setting: string;
+  badge: string; // a BadgeId: events that earned it
   series: string;
   went: WentFilter; // unset hides didn't go; everything, went, upcoming, waiting for you to confirm, or didn't go
   sort: SortChoice;
@@ -62,6 +64,7 @@ export const EMPTY_FILTERS: TableFilters = {
   kind: 'any',
   format: '',
   setting: '',
+  badge: '',
   series: '',
   went: 'any',
   sort: 'date',
@@ -259,10 +262,19 @@ export function filterEvents(
   lineups: Record<string, LineupSummary> = {},
   editions: Record<string, LineupFacts> = {},
 ): LoggedEvent[] {
-  const kept = events.filter((e) => matches(e, f, lineups[e.id], editions[e.id]));
+  // Badges need the whole log (a first time is first among all your events), so they are worked out once here.
+  const badged = f.badge ? badgesFor(events, { today: today() }) : null;
+  const kept = events.filter((e) => matches(e, f, lineups[e.id], editions[e.id]) && (!badged || (badged.get(e.id) ?? []).some((b) => b.id === f.badge)));
   // 'Order added' (the untoggled state): newest added first, ties broken by id so the order is stable.
   if (f.sort === 'none') return [...kept].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   return sortRows(kept, f.sort, f.desc);
+}
+
+// The badges someone has earned at least once, in badge order.
+function badgeOptions(events: LoggedEvent[]): Array<{ value: BadgeId; label: string }> {
+  const earned = new Set<BadgeId>();
+  for (const list of badgesFor(events, { today: today() }).values()) for (const b of list) earned.add(b.id);
+  return BADGE_ORDER.filter((id) => earned.has(id)).map((id) => ({ value: id, label: BADGE_LABELS[id] }));
 }
 
 // The pick lists, built only from values in your own log, most used first.
@@ -275,6 +287,7 @@ export interface Options {
   companions: string[];
   formats: string[];
   settings: string[];
+  badges: Array<{ value: BadgeId; label: string }>;
   series: string[];
   years: number[];
 }
@@ -298,6 +311,7 @@ export function filterOptions(events: LoggedEvent[]): Options {
     companions: byCount(events.flatMap((e) => e.companions)),
     formats: byCount(events.flatMap((e) => (formatOf(e) ? [formatOf(e)!] : []))),
     settings: byCount(events.flatMap((e) => (settingLabelOf(e) ? [settingLabelOf(e)!] : []))),
+    badges: badgeOptions(events),
     series: byCount(events.flatMap((e) => (e.series ? [e.series] : []))),
     years,
   };
@@ -369,6 +383,7 @@ export function filtersToQuery(f: TableFilters): string {
   if (f.kind !== 'any') p.set('type', f.kind);
   if (f.format) p.set('format', f.format);
   if (f.setting) p.set('setting', f.setting);
+  if (f.badge) p.set('badge', f.badge);
   if (f.series) p.set('series', f.series);
   if (f.went !== 'any') p.set('went', f.went);
   if (f.sort !== 'date' || !f.desc) p.set('sort', f.sort === 'none' ? 'none' : `${f.sort}${f.desc ? '' : ':asc'}`);
@@ -407,6 +422,7 @@ export function filtersFromQuery(query: string): TableFilters {
     kind: oneOf(p.get('type'), ['any', 'concert', 'festival', 'unknown'] as const, 'any'),
     format: p.get('format') ?? '',
     setting: p.get('setting') ?? '',
+    badge: BADGE_ORDER.includes(p.get('badge') as BadgeId) ? (p.get('badge') as BadgeId) : '',
     series: p.get('series') ?? '',
     went: oneOf(p.get('went'), ['any', 'all', 'went', 'upcoming', 'confirm', 'missed'] as const, 'any'),
     sort: oneOf(sort, ['date', 'name', 'venue', 'city', 'seen', 'rating', 'price', 'none'] as const, 'date'),
@@ -416,7 +432,7 @@ export function filtersFromQuery(query: string): TableFilters {
 
 export function activeFilterCount(f: TableFilters): number {
   return (
-    [f.q, f.venue, f.city, f.region, f.country, f.artist, f.companion, f.format, f.setting, f.series].filter(Boolean).length +
+    [f.q, f.venue, f.city, f.region, f.country, f.artist, f.companion, f.format, f.setting, f.badge, f.series].filter(Boolean).length +
     [f.yearFrom, f.yearTo, f.minRating].filter((v) => v !== undefined).length +
     Object.values(f.has).filter((v) => v && v !== 'any').length +
     (f.needs !== 'any' ? 1 : 0) +
