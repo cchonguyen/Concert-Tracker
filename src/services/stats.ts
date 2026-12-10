@@ -222,3 +222,107 @@ export function allTime(events: LoggedEvent[], day = new Date().toISOString().sl
   const cities = new Set(went.flatMap((e) => cityWithRegion(e.city, e.region)?.toLowerCase() ?? []));
   return { ...s, cities: cities.size };
 }
+
+// Format and badges (docs/specs/format-and-badges.md). Pass only events you went to.
+
+export interface Discovery {
+  year: number;
+  acts: number; // distinct acts seen that year
+  newActs: number; // of those, seen for the first time ever
+  rate: number; // newActs / acts, 0 to 1
+}
+
+// The share of each year's acts that were new to you. Years with no acts marked are left out.
+export function discoveryByYear(events: LoggedEvent[]): Discovery[] {
+  const first = firstSeen(events);
+  const byYear = new Map<number, Set<string>>();
+  for (const e of events) {
+    const y = eventYear(e);
+    if (y === null) continue;
+    const set = byYear.get(y) ?? new Set<string>();
+    for (const s of e.seen) set.add(s.key);
+    byYear.set(y, set);
+  }
+  return [...byYear.entries()]
+    .filter(([, acts]) => acts.size > 0)
+    .sort((a, b) => a[0] - b[0])
+    .map(([year, acts]) => {
+      const newActs = [...acts].filter((k) => first.get(k)?.year === year).length;
+      return { year, acts: acts.size, newActs, rate: newActs / acts.size };
+    });
+}
+
+export interface FormatYear {
+  year: number;
+  formats: Array<{ label: string; count: number }>; // most first
+  unset: number; // events with no Format yet
+}
+
+// Each year's events by the edition's Format. Undated events are left out.
+export function formatMix(events: LoggedEvent[], labelOf: (e: LoggedEvent) => string | undefined): FormatYear[] {
+  const byYear = new Map<number, { counts: Map<string, number>; unset: number }>();
+  for (const e of events) {
+    const y = eventYear(e);
+    if (y === null) continue;
+    const row = byYear.get(y) ?? { counts: new Map<string, number>(), unset: 0 };
+    const label = labelOf(e);
+    if (label) row.counts.set(label, (row.counts.get(label) ?? 0) + 1);
+    else row.unset += 1;
+    byYear.set(y, row);
+  }
+  return [...byYear.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([year, r]) => ({
+      year,
+      formats: [...r.counts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)),
+      unset: r.unset,
+    }));
+}
+
+export interface Loyalty {
+  acts: number; // distinct acts seen
+  returned: number; // seen at 2 or more events
+  longest?: { key: string; name: string; years: number; from: number; to: number }; // the widest span between first and last time
+}
+
+// How many acts you went back to, and the one you have followed the longest.
+export function loyalty(events: LoggedEvent[]): Loyalty {
+  const seen = new Map<string, { name: string; events: number; from?: number; to?: number }>();
+  for (const e of events) {
+    const y = eventYear(e);
+    for (const key of new Set(e.seen.map((s) => s.key))) {
+      const name = e.seen.find((s) => s.key === key)!.name;
+      const cur = seen.get(key) ?? { name, events: 0 };
+      cur.events += 1;
+      if (y !== null) {
+        cur.from = cur.from === undefined ? y : Math.min(cur.from, y);
+        cur.to = cur.to === undefined ? y : Math.max(cur.to, y);
+      }
+      seen.set(key, cur);
+    }
+  }
+  let longest: Loyalty['longest'];
+  for (const [key, s] of seen) {
+    if (s.events < 2 || s.from === undefined || s.to === undefined || s.to === s.from) continue;
+    const years = s.to - s.from;
+    if (!longest || years > longest.years || (years === longest.years && s.name.localeCompare(longest.name) < 0)) longest = { key, name: s.name, years, from: s.from, to: s.to };
+  }
+  return { acts: seen.size, returned: [...seen.values()].filter((s) => s.events >= 2).length, longest };
+}
+
+export interface WeatherTally {
+  withWeather: number; // events with stored weather
+  rain: number;
+  hot: number;
+  cold: number;
+}
+
+// Counts the weather badges; badges come from badgesFor over the same log.
+export function weatherTally(events: LoggedEvent[], badges: Map<string, Array<{ id: string }>>): WeatherTally {
+  const out: WeatherTally = { withWeather: 0, rain: 0, hot: 0, cold: 0 };
+  for (const e of events) {
+    if (e.weather?.days?.length) out.withWeather += 1;
+    for (const b of badges.get(e.id) ?? []) if (b.id === 'rain' || b.id === 'hot' || b.id === 'cold') out[b.id] += 1;
+  }
+  return out;
+}
