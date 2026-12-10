@@ -29,4 +29,4 @@ Charlie's ask (2026-12-10): use Meta's Muse Ember 1.1 for the app's AI reads whi
 ## Slices
 - 69.1 Muse reader behind one setting with the hard stop.
 - 69.2 One-time refresh: re-read, empty editions, Format quotes, past Deep search list (route, pipeline rule, Tools panel).
-- 69.3 (after the refresh starts) Any OpenAI-compatible provider by settings, and a trial end time as a setting, so future model trials need no code (Charlie, 2026-12-10).
+- 69.3 Any OpenAI-compatible provider by settings, and a trial end time as a setting, so future model trials need no code (Charlie, 2026-12-10). Built: see [model-trials.md](model-trials.md); Muse is now a preset of that reader.
