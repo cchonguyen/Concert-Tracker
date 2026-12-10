@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LoggedEvent } from '../src/server/events/types.ts';
-import { allTime, facts, pastEvents, perYear, top, yearInReview } from '../src/services/stats.ts';
+import { allTime, discoveryByYear, facts, formatMix, loyalty, pastEvents, perYear, top, weatherTally, yearInReview } from '../src/services/stats.ts';
 
 const ev = (id: string, patch: Partial<LoggedEvent>): LoggedEvent => ({
   id,
@@ -100,4 +100,29 @@ test('All time over nothing is all zeros with no rating, spend or years', () => 
   assert.equal(t.averageRating, undefined);
   assert.equal(t.totalPrice, undefined);
   assert.equal(t.firstYear, undefined);
+});
+
+test('discovery rate: the share of each year acts that were new', () => {
+  assert.deepEqual(discoveryByYear(past), [
+    { year: 2021, acts: 2, newActs: 2, rate: 1 },
+    { year: 2023, acts: 2, newActs: 1, rate: 0.5 },
+  ]);
+});
+
+test('format mix counts each year by Format and keeps unset apart', () => {
+  const labels: Record<string, string> = { a: 'Concert', b: 'Concert', c: 'Festival' };
+  assert.deepEqual(formatMix(past, (e) => labels[e.id]), [
+    { year: 2021, formats: [{ label: 'Concert', count: 2 }], unset: 0 },
+    { year: 2023, formats: [{ label: 'Festival', count: 1 }], unset: 1 },
+  ]);
+});
+
+test('loyalty counts acts seen again and the longest-followed act', () => {
+  assert.deepEqual(loyalty(past), { acts: 3, returned: 2, longest: { key: 'bonobo', name: 'Bonobo', years: 2, from: 2021, to: 2023 } });
+});
+
+test('weather tally counts weather badges and events with weather', () => {
+  const withW = ev('w', { startDate: '2024-01-01', weather: { place: 'X', latitude: 0, longitude: 0, days: [{ date: '2024-01-01' }], sourceUrl: '', checkedAt: '' } });
+  const badges = new Map([['w', [{ id: 'rain' }, { id: 'cold' }]], ['a', [{ id: 'first_time' }]]]);
+  assert.deepEqual(weatherTally([withW, ...past], badges), { withWeather: 1, rain: 1, hot: 0, cold: 1 });
 });
