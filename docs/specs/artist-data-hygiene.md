@@ -32,6 +32,7 @@ The 2026-12-07 cleanup fixed 25 duplicate artists, 7 back-to-back sets stored as
 
 - All shared writes stay logged and undoable (`writeEdition`, `canonical_artist_cleanup`).
 - Nothing is merged without the owner's tap, except the key re-keying in item 2, which only changes the stored key form.
+- **Different IDs never merge (Charlie, 2026-12-10).** Two artists that each hold a different, non-empty MusicBrainz ID (`canonical_artists.mbid`, or the picture record's when the catalog has none) or a different Spotify ID (`canonical_artist_portraits.spotify_id`) are different artists. The finder never lists them, and every merge path refuses them on the server: Manage artist merge (`draftMerge`), the "Same artist?" Merge, the artist cleanup upload (`merge_duplicate`, `remap_set`, and a `rename` onto a key another artist holds, held back as failed rows while the rest run) and a tour import "same as" answer that would save one stored artist's name as another's alias. Same ID, or one side empty, still merges. Code: `differentIdsReason`, `assertMayMerge`, `runGuardedArtistCleanup` in `src/server/entities/sameArtist.ts`.
 - No hardcoded artist lists in code. The 8 re-keyed artists and 3 rows live only in the one-off migration.
 
 ## Out of scope

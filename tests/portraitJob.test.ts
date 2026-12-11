@@ -780,9 +780,9 @@ test('Cascade protection (FileLineupStore + canonicalManage): alias, rename+undo
     assert.equal((await store.getArtistPortrait('illenium'))?.portraitKey, 'artists/aaaa1111aaaa1111.jpg');
 
     // 3. Merge precedence: ready/locked target wins over source
-    await store.upsertArtist({ key: 'src-1', name: 'Src One', mbid: 'mb-src1' });
+    await store.upsertArtist({ key: 'src-1', name: 'Src One' });
     await store.upsertArtist({ key: 'tgt-1', name: 'Tgt One', mbid: 'mb-tgt1' });
-    await store.upsertArtistPortrait(makePortrait('src-1', { portraitKey: 'artists/1111111111111111.jpg', portraitStatus: 'ready' }));
+    await store.upsertArtistPortrait(makePortrait('src-1', { mbid: undefined, portraitKey: 'artists/1111111111111111.jpg', portraitStatus: 'ready' }));
     await store.upsertArtistPortrait(makePortrait('tgt-1', { portraitKey: 'artists/2222222222222222.jpg', portraitStatus: 'ready', portraitLocked: true }));
 
     const mergePlan1 = await planArtistChange(store, 'src-1', { op: 'merge', into: 'tgt-1' }, '2026-12-07T10:10:00.000Z', { communityCounts: false });
@@ -796,9 +796,9 @@ test('Cascade protection (FileLineupStore + canonicalManage): alias, rename+undo
     assert.equal((await store.getArtistPortrait('tgt-1'))?.portraitKey, 'artists/2222222222222222.jpg');
 
     // 4. Merge precedence: source carries over when target has missing / no portrait
-    await store.upsertArtist({ key: 'src-2', name: 'Src Two', mbid: 'mb-src2' });
+    await store.upsertArtist({ key: 'src-2', name: 'Src Two' });
     await store.upsertArtist({ key: 'tgt-2', name: 'Tgt Two', mbid: 'mb-tgt2' });
-    await store.upsertArtistPortrait(makePortrait('src-2', { portraitKey: 'artists/3333333333333333.jpg', portraitStatus: 'ready' }));
+    await store.upsertArtistPortrait(makePortrait('src-2', { mbid: undefined, portraitKey: 'artists/3333333333333333.jpg', portraitStatus: 'ready' }));
     await store.upsertArtistPortrait(makePortrait('tgt-2', { portraitKey: undefined, portraitStatus: 'missing', portraitSource: 'none', portraitLocked: false }));
 
     const histMerge2 = await mergeArtists(store, 'src-2', 'tgt-2');

@@ -11,6 +11,7 @@ import { BudgetExhausted, currentBudget } from '../lineup/budget';
 import type { ImportKind, ParsedTour, TourRow } from './csv';
 import { artistMatchesOf, type DryRunResult, type DryRunRow, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
+import { differentIdsReason, loadArtistIds } from '../entities/sameArtist';
 
 export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
 
@@ -190,7 +191,14 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
       aliasesToSave[k.slice('artist|'.length)] = answer.key;
     }
   }
-  if (Object.keys(aliasesToSave).length > 0) await store.putAliases(aliasesToSave);
+  if (Object.keys(aliasesToSave).length > 0) {
+    // A name that is itself a stored artist with a different ID never becomes another artist's alias.
+    const ids = await loadArtistIds(store, [...Object.keys(aliasesToSave), ...Object.values(aliasesToSave)]);
+    for (const [alias, key] of Object.entries(aliasesToSave)) {
+      if (differentIdsReason(ids.get(alias), ids.get(key))) delete aliasesToSave[alias];
+    }
+    if (Object.keys(aliasesToSave).length > 0) await store.putAliases(aliasesToSave);
+  }
 
   const wanted = input.lines ? new Set(input.lines) : null;
   const rowsByLine = new Map<number, TourRow>(parsed.rows.map((r) => [r.line, r] as const));

@@ -10,6 +10,7 @@ import { writeEdition } from '../canon/editions';
 import { seriesDisplayName } from '../../services/series';
 import { ArtistAliasRow, ArtistEditionRow, CANONICAL_OPERATIONS, CanonicalChange, Entity, EntityAlias, EntityLink, HistoryEntry } from './types';
 import { applyEntityChangePlan, cleanName, EntityChangePlan, ManageError, planEntityMerge, planEntityRename, undoEntry, UndoResult } from './manage';
+import { assertMayMerge } from './sameArtist';
 
 // Canonical editions for the owner's Global Archive (spec Phase 1).
 // Only shared facts: no personal attendance, prices, notes or companions.
@@ -678,6 +679,7 @@ async function draftMerge(
   at: string,
 ): Promise<Draft> {
   const target = await loadArtist(store, targetKey);
+  await assertMayMerge(store, sourceKey, targetKey);
   const sourceHeld = aliases[sourceKey];
   if (sourceHeld !== undefined && normalizeName(sourceHeld) !== sourceKey && normalizeName(sourceHeld) !== targetKey) {
     throw new ManageError(`"${sourceHeld}" is already an AKA of another artist. Merge them instead.`, 409, { id: normalizeName(sourceHeld), name: sourceHeld });
