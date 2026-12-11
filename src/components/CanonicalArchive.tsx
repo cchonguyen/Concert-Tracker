@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, RefreshCw, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import {
   canonicalApi,
   CanonicalChangeRow,
@@ -2837,6 +2837,7 @@ const EditionFactsForm: React.FC<{ edition: Edition; onCancel: () => void; onSav
     >
       <div className="flex items-center justify-between gap-2">
         <h4 className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">Edit facts</h4>
+        <div className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => void runResearch(false)}
@@ -2846,6 +2847,19 @@ const EditionFactsForm: React.FC<{ edition: Edition; onCancel: () => void; onSav
           {checking ? <Equalizer size="sm" /> : <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
           Check details
         </button>
+        {/* Deep search sits beside Check details once a check has run (CheckDetails inline leaves it to this header). */}
+        {lineupStatus?.gemini && details?.checkedAt && (
+          <button
+            type="button"
+            onClick={() => void runResearch(true)}
+            disabled={checking || geminiChecking || (lineupStatus.quota ? lineupStatus.quota.used >= lineupStatus.quota.limit : false)}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-control border border-line-strong px-2.5 text-xs text-text hover:bg-surface-2 hover:text-text disabled:opacity-50 sm:min-h-9"
+          >
+            {geminiChecking ? <Equalizer size="sm" /> : <Search className="h-3.5 w-3.5" aria-hidden="true" />}
+            Deep search with AI
+          </button>
+        )}
+        </div>
       </div>
       <CheckDetails
         inline
