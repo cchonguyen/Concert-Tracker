@@ -195,6 +195,17 @@ test('rename refuses a name another artist holds, and changes nothing', async ()
   assert.deepEqual(await store.listEvents(), []);
 });
 
+test('merge refuses two artists with different MusicBrainz IDs, and changes nothing', async () => {
+  const store: any = await freshStore();
+  await seeded(store);
+  await store.upsertArtist({ ...(await store.getArtist('porter robinson')), mbid: 'MB-OTHER' });
+  await assert.rejects(
+    asOwner(store, () => mergeArtists(store, 'porter', 'porter robinson', AT)),
+    (err: any) => err instanceof ManageError && err.status === 409 && /MusicBrainz ID/.test(err.message),
+  );
+  assert.ok(await store.getArtist('porter'), 'the source stays');
+});
+
 test('merge: the target keeps its MBID; the source name, its AKAs and its editions move to the target', async () => {
   const store: any = await freshStore();
   await seeded(store);
@@ -212,9 +223,10 @@ test('merge: the target keeps its MBID; the source name, its AKAs and its editio
   assert.equal(aliases['p robinson'], 'Porter Robinson', 'AKAs of the source now name the target');
 });
 
-test('merge: a target with its own MBID keeps it', async () => {
+test('merge: a target with its own MBID keeps it (the source has none)', async () => {
   const store: any = await freshStore();
   await seeded(store);
+  await store.upsertArtist({ key: 'porter', name: 'Porter' });
   await store.upsertArtist({ key: 'porter robinson', name: 'Porter Robinson', mbid: 'MB-TARGET' });
   await asOwner(store, () => mergeArtists(store, 'porter', 'porter robinson', AT));
   assert.equal((await store.getArtist('porter robinson')).mbid, 'MB-TARGET');

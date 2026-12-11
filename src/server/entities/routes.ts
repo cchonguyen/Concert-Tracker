@@ -27,7 +27,7 @@ import {
   withAkas,
 } from './canonicalManage';
 import { MAX_CLEANUP_ROWS, type ArtistCleanupReport, type ArtistCleanupRow } from './artistCleanupCsv';
-import { mergeCleanupRow, notSamePairsFor, sameArtistRows, splitCleanupRow, xHalves, type SameArtistKind } from './sameArtist';
+import { artistIdsByKey, mergeCleanupRow, notSamePairsFor, runGuardedArtistCleanup, sameArtistRows, splitCleanupRow, xHalves, type SameArtistKind } from './sameArtist';
 import { CanonicalHistoryCursorError, CanonicalHistoryEntry, CanonicalStoreError, computePortraitHealthCounts, EditionOccurrenceConflictError, isVerifiedStatus } from '../lineup/store/types';
 import { currentMember } from '../auth/requestScope';
 import { brandsRouter } from '../brands/routes';
@@ -723,7 +723,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   router.post('/manage/canonical/artist-cleanup/preview', ownerOnly as any, async (req, res) => {
     try {
       const rows = readCleanupRows(req.body);
-      res.json(await store.runArtistCleanup(rows, { dryRun: true, ...ARTIST_CLEANUP_BY }));
+      res.json(await runGuardedArtistCleanup(store, rows, { dryRun: true, ...ARTIST_CLEANUP_BY }));
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message });
       if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
@@ -734,7 +734,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   router.post('/manage/canonical/artist-cleanup/apply', ownerOnly as any, async (req, res) => {
     try {
       const rows = readCleanupRows(req.body);
-      res.json(await store.runArtistCleanup(rows, { dryRun: false, ...ARTIST_CLEANUP_BY }));
+      res.json(await runGuardedArtistCleanup(store, rows, { dryRun: false, ...ARTIST_CLEANUP_BY }));
     } catch (err) {
       if (err instanceof ManageError) return res.status(err.status).json({ error: err.message });
       if (err instanceof CanonicalStoreError && err.code === 'forbidden') return res.status(403).json({ error: err.message });
@@ -757,19 +757,21 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     return v.trim();
   };
   const runSameArtistRow = async (res: Response, row: ArtistCleanupRow) => {
-    const report: ArtistCleanupReport = await store.runArtistCleanup([row], { dryRun: false, ...SAME_ARTIST_BY });
+    const report: ArtistCleanupReport = await runGuardedArtistCleanup(store, [row], { dryRun: false, ...SAME_ARTIST_BY });
     const failed = report.failedResolutions?.[0];
     if (failed) return res.status(409).json({ error: failed.reason, report });
     res.json({ report });
   };
   router.get('/manage/canonical/same-artist', ownerOnly as any, async (_req, res) => {
     try {
-      const [artists, notSame, idCollisions] = await Promise.all([
+      const [artists, notSame, idCollisions, portraits] = await Promise.all([
         store.listArtists(),
         store.listArtistNotSame(),
         store.listArtistIdCollisions(),
+        store.listArtistPortraits(),
       ]);
-      res.json({ checks: sameArtistRows(artists.map(({ key, name, mbid }) => ({ key, name, mbid })), { notSame, idCollisions }) });
+      const ids = artistIdsByKey(artists, portraits);
+      res.json({ checks: sameArtistRows(artists.map(({ key, name, mbid }) => ({ key, name, mbid })), { notSame, idCollisions, ids }) });
     } catch (err) {
       sameArtistError(res, err);
     }
