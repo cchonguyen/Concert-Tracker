@@ -48,7 +48,7 @@ Global Editions (owner-only Global Archive) works like an upgraded admin version
 - Shared tables hold no personal fields.
 - Festival relevance comes from code (`scale.ts`), not a hardcoded list.
 - Stage 2 runs only when asked for.
-- Migrations are applied by Charlie. Threads write the SQL.
+- Migrations run on production when their PR merges (Supabase GitHub integration). Threads write the SQL; Charlie approves the PR.
 
 ## Open items to check at build time
 
