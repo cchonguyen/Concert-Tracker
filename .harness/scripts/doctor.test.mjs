@@ -87,11 +87,11 @@ test('a missing handoff is only a warning and does not halt', () => {
 test('canary file forces the named probe to fail and status becomes DOCTOR_FAIL', () => {
   const root = makeRoot();
   try {
-    fs.writeFileSync(path.join(root, '.spec', '.doctor-canary'), 'telemetry-writable\n');
+    fs.writeFileSync(path.join(root, '.spec', '.doctor-canary'), 'spec-writable\n');
     const state = runProbes({ root, head: HEAD });
     assert.equal(state.status, 'DOCTOR_FAIL');
-    assert.deepEqual(state.failing, ['telemetry-writable']);
-    const probe = byName(state, 'telemetry-writable');
+    assert.deepEqual(state.failing, ['spec-writable']);
+    const probe = byName(state, 'spec-writable');
     assert.equal(probe.ok, false);
     assert.equal(probe.detail, 'CANARY: forced failure');
   } finally {

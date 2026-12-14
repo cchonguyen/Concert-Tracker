@@ -19,5 +19,5 @@ You handle git housekeeping, finishing slices, and cross-platform handoff coordi
 - Record Atlas Coordinates in `.spec/SESSION_HANDOFF.md`.
 - Overwrite `.spec/SESSION_HANDOFF.md` with:
   - Last Active Platform, Active Branch / State, Files Modified, Verification Status, Immediate Next Step, Atlas Coordinates (`Coords: [...]`).
-- Append handoff telemetry: `node .harness/scripts/status-batch.mjs append baton_pass "<summary>"`.
+- Log the handoff event: `node .harness/scripts/status-batch.mjs append baton_pass "<summary>"`.
 - Output a 1-line receipt only.

@@ -10,27 +10,9 @@ import { REPO_PLUGIN_MANIFEST, readManifestVersion, installedManifestPath, check
 
 const root = resolveRoot();
 const handoffPath = path.join(root, '.spec', 'SESSION_HANDOFF.md');
-const telemetryPath = path.join(root, '.spec', '.session-telemetry.json');
 
 let event = {};
 try { event = JSON.parse(fs.readFileSync(0, 'utf8')); } catch {}
-
-// Create session telemetry only when missing. An existing file is left alone (never reset).
-try {
-  if (!fs.existsSync(telemetryPath)) {
-    fs.mkdirSync(path.dirname(telemetryPath), { recursive: true });
-    fs.writeFileSync(telemetryPath, JSON.stringify({
-      version: 1,
-      sessionId: event.session_id || 'default',
-      startedAt: new Date().toISOString(),
-      totalToolCalls: 0,
-      mutatingCallsOnSlice: 0,
-      currentSlice: '',
-      slicesCommitted: 0,
-      calls: []
-    }, null, 2), 'utf8');
-  }
-} catch {}
 
 // Vibe Mode baseline: snapshot the tree before any edit so --restore has something to go back to
 try { ensureBaseline(root, event.session_id || 'default'); } catch {}

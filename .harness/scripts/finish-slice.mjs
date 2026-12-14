@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 import { appendBatchEvent, resolveRoot } from './status-batch.mjs';
 import { ensureHarnessRoot, atomicWriteFileSync } from './lib/fs-atomic.mjs';
 import { parseSliceLine } from './lib/slice-parser.mjs';
-import { updateTelemetry } from './lib/telemetry-store.mjs';
 
 const gitIn = (cwd, args) =>
   execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -41,7 +40,6 @@ export function isTargetMatch(relFile, targets) {
   const trackingFiles = [
     '.spec/PROGRESS.md',
     '.spec/SESSION_HANDOFF.md',
-    '.spec/.session-telemetry.json',
   ];
   if (trackingFiles.includes(norm)) return true;
 
@@ -146,7 +144,6 @@ export function finishSlice(root, commitMsg, options = {}) {
   const refereeScript = path.join(root, '.harness', 'scripts', 'referee.mjs');
   const progressPath = path.join(root, '.spec', 'PROGRESS.md');
   const handoffPath = path.join(root, '.spec', 'SESSION_HANDOFF.md');
-  const telemetryPath = path.join(root, '.spec', '.session-telemetry.json');
 
   if (!commitMsg) {
     throw new Error('finishSlice requires a commit message.');
@@ -244,18 +241,7 @@ export function finishSlice(root, commitMsg, options = {}) {
       atomicWriteFileSync(handoffPath, updatedHandoff, 'utf8');
     }
 
-    // 6. Update session telemetry & batch events
-    if (fs.existsSync(telemetryPath)) {
-      try {
-        updateTelemetry(root, (telem) => ({
-          ...telem,
-          slicesCommitted: (telem.slicesCommitted || 0) + 1,
-          mutatingCallsOnSlice: 0,
-          currentSlice: nextSliceId ? `Slice ${nextSliceId}` : '',
-        }));
-      } catch {}
-    }
-
+    // 6. Log the finish event
     appendBatchEvent(root, {
       event: 'slice_finish',
       slice: `Slice ${sliceId}`,
@@ -266,7 +252,6 @@ export function finishSlice(root, commitMsg, options = {}) {
     const trackingFiles = [
       '.spec/PROGRESS.md',
       '.spec/SESSION_HANDOFF.md',
-      '.spec/.session-telemetry.json',
     ];
     let allPermitted = Array.from(new Set([...changedFiles, ...trackingFiles]))
       .filter((f) => fs.existsSync(path.join(root, f)));
