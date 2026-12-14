@@ -2658,9 +2658,10 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async putCachedResponse(e: CachedResponse) {
-    await this.db.from('source_response_cache').upsert({
+    const { error } = await this.db.from('source_response_cache').upsert({
       key: e.key, source_type: e.sourceType, status: e.status, body: e.body, fetched_at: e.fetchedAt, expires_at: e.expiresAt,
     });
+    if (error) console.warn('putCachedResponse failed:', error.message);
   }
 
   async purgeCachedResponses(olderThan: string): Promise<number> {
