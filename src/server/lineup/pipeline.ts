@@ -712,7 +712,10 @@ const REQUEUE_MARKER = 'Re-queued once after MusicBrainz 503 (slice 11.7).';
 export async function requeueFailedResolveArtists(deps: PipelineDeps, limit = 500): Promise<string[]> {
   const now = deps.now();
   const out: string[] = [];
-  for (const job of await deps.store.listJobs(limit)) {
+  const failed = deps.store.findJobs
+    ? await deps.store.findJobs({ kind: 'resolve_artists', statuses: ['failed'], limit })
+    : await deps.store.listJobs(limit);
+  for (const job of failed) {
     if (job.kind !== 'resolve_artists' || job.status !== 'failed') continue;
     if (!/\b503\b/.test(job.lastError ?? '')) continue;
     if (job.log.some((e) => e.message === REQUEUE_MARKER)) continue;

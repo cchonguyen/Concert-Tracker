@@ -209,7 +209,9 @@ export async function enqueuePortraitResolution(
   store: LineupStore,
   now: Date = new Date(),
 ): Promise<LookupJob> {
-  const existing = await store.listJobs(100);
+  const existing = store.findJobs
+    ? await store.findJobs({ kind: 'resolve_portraits', statuses: ['queued', 'running', 'waiting_quota'], limit: 5 })
+    : await store.listJobs(100);
   const active = existing.find(isActivePortraitJob);
   if (active) return active;
 

@@ -287,6 +287,10 @@ export class FileLineupStore implements LineupStore {
     return clone(jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
   }
 
+  async findJobs(q: { kind: LookupJob['kind']; statuses?: LookupJob['status'][]; limit: number }) {
+    return (await this.listJobs(Number.MAX_SAFE_INTEGER)).filter((j) => j.kind === q.kind && (!q.statuses?.length || q.statuses.includes(j.status))).slice(0, q.limit);
+  }
+
   async listCanonicalJobs(limit: number) {
     const jobs = Object.values((await this.load()).jobs).filter((j) => j.kind === 'lineup' && !j.eventId);
     return clone(jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
@@ -3177,6 +3181,9 @@ function scopedFileStore(base: FileLineupStore, scope: UserScope): LineupStore {
     },
     async listCanonicalJobs(limit) {
       return (await keep('job', await base.listCanonicalJobs(Number.MAX_SAFE_INTEGER))).slice(0, limit);
+    },
+    async findJobs(q) {
+      return (await keep('job', await base.findJobs({ ...q, limit: Number.MAX_SAFE_INTEGER }))).slice(0, q.limit);
     },
     async getJobs(ids) {
       return keep('job', await base.getJobs(ids));
