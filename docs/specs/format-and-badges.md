@@ -41,7 +41,7 @@ Indoor, Outdoor, Rooftop or On water, worked out at read time, never stored: fro
    - Festival: the edition's scale is festival (`scale.ts`); Camping festival only from rule 2.
    - Venue label (owner's labels): Nightclub: Club night; Warehouse Party: Warehouse party; Underground Rave: Underground rave; Arena/Stadium: Arena or stadium show; Amphitheatre: Amphitheatre show; Concert Hall: Concert; Cruise: Boat party; Rooftop: Rooftop party; Pool Party: Pool party; Block Party: Block party; Circuit Party: Circuit party; Afterparty: Afterparty.
    - No rule fires: Format stays empty. No capacity rule (0 of 56 venues have a capacity).
-   Rule guesses fill an empty edition Format under actor `system:format-guess`, logged and undoable, with the reason shown on hover. Per verify-by-default they count as verified; the person corrects instead of confirming.
+   Rule guesses fill an empty edition Format under actor `system:format-guess`, logged and undoable, with the reason shown on hover. Per verify-by-default they count as verified; the person corrects instead of confirming. A rule guess shows the "Inferred" label (italic, "· Inferred") on event detail and in the table, with its reason and inputs; owner, member and quoted Formats do not (Charlie, 2026-12-14).
 
 ### Existing values
 
