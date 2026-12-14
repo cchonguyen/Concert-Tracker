@@ -26,6 +26,7 @@ import { defaultFinders, researchCatalogFor, runQueuedResearch } from '../src/se
 import { membersResearchOn, RESEARCH_MEMBERS_SETTING, runResearchBackfill } from '../src/server/events/backfillResearch';
 import { loadRefusals, refusalFetcher, saveRefusals } from '../src/server/events/refusedHosts';
 import { rung4Urls, runReaderPage } from '../src/server/events/detailsGemini';
+import { deepSearchWanted, runDeepSearch } from '../src/server/events/deepSearch';
 import { currentBudget, makeBudget, runReserved, runWithBudget } from '../src/server/lineup/budget';
 import { runAutoLink } from '../src/server/canon/autoLink';
 import { handlePortraitAssetRequest, PORTRAITS_ROUTE_PREFIX } from '../src/server/portraits/routes';
@@ -56,7 +57,9 @@ type LookupMessage =
   | { type?: 'lookup'; jobId: string; force?: boolean }
   | { type: 'research'; eventId: string; userId?: string; role?: 'owner' | 'member' }
   // Rung 4: the reader reads ONE page for the event, after rung 1 to 3 research.
-  | { type: 'research_reader'; eventId: string; url: string; userId?: string; role?: 'owner' | 'member' };
+  | { type: 'research_reader'; eventId: string; url: string; userId?: string; role?: 'owner' | 'member' }
+  // Deep search (Stage 4b): up to 2 more web searches and 2 reader pages, once per event, after research found nothing usable.
+  | { type: 'research_deep'; eventId: string; userId?: string; role?: 'owner' | 'member' };
 
 interface Env {
   LOOKUP_QUEUE?: Queue<LookupMessage>;
@@ -463,6 +466,11 @@ export default {
               const urls = rung4Urls(done);
               trace.step('rung4_queued', { pages: urls.length });
               for (const url of urls) await env.LOOKUP_QUEUE?.send({ type: 'research_reader', eventId, url, userId, role });
+              // Deep search (Stage 4b): only when rung 4 has no page to read and research left nothing usable (+1 send).
+              if (!urls.length && process.env.BRAVE_SEARCH_API_KEY && deepSearchWanted(done)) {
+                trace.step('deep_queued');
+                await env.LOOKUP_QUEUE?.send({ type: 'research_deep', eventId, userId, role });
+              }
             }
           } catch (err) {
             trace.step('research_failed');
@@ -491,6 +499,37 @@ export default {
           } catch (err) {
             trace.step('reader_failed');
             console.error(`Queue reader ${eventId} failed:`, redactSecrets(err instanceof Error ? err.message : String(err)));
+          }
+          trace.subrequests(budget.used);
+          await trace.finish(deps.store); // +1 subrequest (one trace row per message)
+          message.ack();
+        });
+        continue;
+      }
+      if (message.body.type === 'research_deep') {
+        const { eventId, userId, role } = message.body;
+        // One deep search per message, in its own budget: about 30 subrequests worst case (deepSearch.ts) + refusals
+        // load and save 2 + trace 1. No retry, no fallback.
+        const budget = makeBudget();
+        await runWithBudget(budget, async () => {
+          // Traced as 'research_reader' (the reader after research): the ingest_traces trigger list is fixed by migration 0043.
+          const trace = startTrace('research_reader', { eventId });
+          try {
+            if (deps.reader && process.env.BRAVE_SEARCH_API_KEY) {
+              const store = userId && deps.store.forUser ? deps.store.forUser({ userId, role: role ?? 'member' }) : deps.store;
+              const nowQ = deps.now();
+              const refusedBefore = await loadRefusals(deps.store, nowQ);
+              const refusals = { ...refusedBefore };
+              const outcome = await runDeepSearch(
+                { store, settings: deps.store, reader: deps.reader, fetcher: refusalFetcher(deps.fetcher, refusals, nowQ), braveKey: process.env.BRAVE_SEARCH_API_KEY, now: nowQ },
+                eventId,
+              );
+              await saveRefusals(deps.store, refusedBefore, refusals, nowQ).catch(() => undefined);
+              trace.step('deep_done', { outcome });
+            }
+          } catch (err) {
+            trace.step('deep_failed');
+            console.error(`Queue deep search ${eventId} failed:`, redactSecrets(err instanceof Error ? err.message : String(err)));
           }
           trace.subrequests(budget.used);
           await trace.finish(deps.store); // +1 subrequest (one trace row per message)

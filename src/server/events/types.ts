@@ -87,6 +87,8 @@ export interface EventDetails {
   draftTriedAt?: string;
   // Close matches kept when research filled the event on its own (Stage 5.3, "Did you mean?"); a tap takes one, "Keep mine" removes them.
   nearMatches?: DetailCandidate[];
+  // Set once deep search (Stage 4b, src/server/events/deepSearch.ts) ran on its own for this event; it never runs on its own again.
+  deepSearchedAt?: string;
 }
 
 // How an act played, as you mark it or as billed on a lineup (e.g. "DJ Set", "Live", "Sunrise Set").

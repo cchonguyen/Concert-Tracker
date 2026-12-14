@@ -1,6 +1,6 @@
 # Event fetch upgrade: PRD and staged spec
 
-Status: Stages 0 to 4 built (Slices 2.5, 20.2 to 20.559, PRs up to #560). Stage 4b (deep search) is not started. Stage 5 (candidate quality) is built (PRD Slices 5.1 to 5.3 are harness Slices 53.1 to 53.3, Issues #1229 to #1231).
+Status: Stages 0 to 4 built (Slices 2.5, 20.2 to 20.559, PRs up to #560). Stage 4b (deep search) is built (harness Slices 71.1 and 71.2). Stage 5 (candidate quality) is built (PRD Slices 5.1 to 5.3 are harness Slices 53.1 to 53.3, Issues #1229 to #1231).
 Inputs: Charlie's PRD "Concert Lookup Enrichment & Metro-Radius Resolution" (2026-11-17), the production audit [docs/audits/2026-11-17-external-event-fetch.md](../audits/2026-11-17-external-event-fetch.md), and the review [docs/archive/event-fetch-upgrade-review.md](../archive/event-fetch-upgrade-review.md).
 
 ## 1. Goal
@@ -122,6 +122,15 @@ Rung 4 has been close to useless as built (section 5). The measured bottleneck i
 | 4b.3 | Its own monthly allowance inside the 200 Brave cap, for example 60, so ordinary research always has queries left. |
 
 Cost per hard event: at most 2 Brave queries and 3 reader pages (about 1 cent). The reader still never searches by itself, never chooses URLs and never answers from memory. Gemini's grounded search is not used, because that would have the model fetch pages the app did not fetch.
+
+Build notes (2026-12-14, harness Slices 71.1 and 71.2, no migration):
+
+- **Pages read: 2, not 3.** AGENTS.md caps the reader in stage 1 without a button press at 2 fetched pages under 30,000 characters each. The stricter rule wins: deep search reads at most 2 pages and opens at most 4 to find them. "Deep search with AI" on the event (the button) keeps its 3.
+- **When.** One `research_deep` queue message after the rung 1 to 3 message, only when the reader is set up, web search is set up, the event has at least a year, research ended `none` or `choose` and still leaves a gap (`leavesGap`), rung 4 queued no page, and the event was not deep-searched before (`details.deepSearchedAt`). It runs once per event; "Deep search with AI" on the event can always run again by hand.
+- **Queries** (`deepQueries` in `src/server/events/deepSearch.ts`): first the event name in quotes with the venue (or the city when no venue was typed) and the month and year (or the year); then the venue in quotes with the city and the month and year (or the year), only when a venue was typed. A query equal to the rung 3 query is not sent again.
+- **Allowance.** Its Brave queries are counted under the source `stage1_deep` in the monthly counter. It stops at 60 a month (`DEEP_MONTHLY_ALLOWANCE`), and never passes the 200 cap. Out of allowance, it notes that and marks the event as deep-searched.
+- **Results** are candidates only, never applied, also with a full date: status becomes `choose` when it found anything. Notes start with "Deep search with AI:". Pages are fetched through the refused-hosts fetcher and never from AXS; a page must name the event (and its year) before it goes to the reader. Quota errors and guard blocks stop it with a note: no retry, no other model.
+- **Provider.** It calls the shared guarded reader (`extractEventDetails`), so it uses whichever reader provider is active.
 
 ## 5. Rung 4 (for reference)
 
