@@ -300,6 +300,14 @@ export const ListImport: React.FC<ListImportProps> = ({ events, imports, onDone,
               {result.created} new event{result.created === 1 ? '' : 's'}, {result.merged} merged into existing ones
               {result.unchanged ? `, ${result.unchanged} already complete` : ''}.
             </p>
+            {result.formatNotSaved.length > 0 && (
+              <p>
+                Format not saved for {result.formatNotSaved.length} row{result.formatNotSaved.length === 1 ? '' : 's'} (
+                {result.formatNotSaved.slice(0, 5).map((r) => r.name).join(', ')}
+                {result.formatNotSaved.length > 5 ? ', …' : ''}): Format belongs to the shared edition, and these shows are not linked to one yet.
+                Link them, then set the Format on the event page.
+              </p>
+            )}
             {result.failed.map((f) => (
               <p key={f.row.id} className="text-bad">
                 {f.row.name}: {f.error}

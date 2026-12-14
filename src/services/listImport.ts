@@ -510,6 +510,8 @@ export interface ImportResult {
   merged: number;
   unchanged: number;
   failed: Array<{ row: ListRow; error: string }>;
+  // Rows whose Format could not be kept: Format lives on the linked edition, and these events have none yet.
+  formatNotSaved: ListRow[];
 }
 
 // Writes the rows through the existing event routes, one at a time. A failed
@@ -520,7 +522,13 @@ export async function runImport(
   leaveOut: Set<string> = new Set(),
   names: NameIndex = {},
 ): Promise<ImportResult> {
-  const result: ImportResult = { created: 0, merged: 0, unchanged: 0, failed: [] };
+  const result: ImportResult = { created: 0, merged: 0, unchanged: 0, failed: [], formatNotSaved: [] };
+  // The event as the next row sees it after a Format write: two rows folding into one event build on each other.
+  const withFormat = (e: LoggedEvent, c: { format?: string; houseRules?: string[] }): LoggedEvent => ({
+    ...e,
+    ...(c.format ? { editionFormat: c.format } : {}),
+    ...(c.houseRules ? { editionHouseRules: c.houseRules } : {}),
+  });
   // Two rows can fold into one event: the second builds on the first.
   const latest = new Map<string, LoggedEvent>();
   const fromEmail = new Map<string, string>();
@@ -532,6 +540,7 @@ export async function runImport(
         const saved = await api.update(event.id, { ...newEventPatch(row, leaveOut), import: true } as EventPatch);
         const choice = saved ? formatChoiceFor(row, saved) : null;
         if (choice && api.setFormat) await api.setFormat(saved.id, choice);
+        else if (row.format && !saved?.editionId) result.formatNotSaved.push(row);
         result.created++;
         continue;
       }
@@ -553,13 +562,18 @@ export async function runImport(
       if (!event) throw new Error('The event to merge into is gone.');
       const { patch, adds } = fillPatch(row, event, leaveOut, names);
       const formatChoice = formatChoiceFor(row, event);
-      if (formatChoice && api.setFormat) await api.setFormat(event.id, formatChoice);
+      if (formatChoice && api.setFormat) {
+        await api.setFormat(event.id, formatChoice);
+        event = withFormat(event, formatChoice);
+        latest.set(event.id, event);
+      } else if (row.format && !event.editionId) result.formatNotSaved.push(row);
       if (!adds.length) {
         if (t.kind === 'email' || formatChoice) result.merged++;
         else result.unchanged++;
         continue;
       }
-      latest.set(event.id, await api.update(event.id, patch));
+      const updated = await api.update(event.id, patch);
+      latest.set(event.id, formatChoice ? withFormat(updated, formatChoice) : updated);
       result.merged++;
     } catch (err) {
       result.failed.push({ row, error: err instanceof Error ? err.message : String(err) });
