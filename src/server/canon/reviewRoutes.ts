@@ -5,7 +5,7 @@ import { currentMember } from '../auth/requestScope';
 import { isOwner } from '../entities/canonicalManage';
 import { EditionOccurrenceConflictError, isVerifiedStatus, LineupStore } from '../lineup/store/types';
 import { logServerError } from '../lineup/http';
-import type { Edition, ReviewQueueItem, ReviewQueueKind } from '../lineup/types';
+import type { Edition, EditionHeader, ReviewQueueItem, ReviewQueueKind } from '../lineup/types';
 import { ownerVerifyEdition, undoEditionChange, writeEdition } from './editions';
 
 const KINDS: ReviewQueueKind[] = ['override', 'merge_suggestion', 'provisional', 'formatting', 'failed_lookup', 'lineup_proposal', 'tour_stop', 'group_project', 'format_suggestion'];
@@ -19,7 +19,7 @@ class HttpError extends Error {
   }
 }
 
-const publicEdition = (e: Edition) => ({
+const publicEdition = (e: EditionHeader) => ({
   id: e.id,
   name: e.name,
   startDate: e.startDate ?? null,
@@ -30,7 +30,7 @@ const publicEdition = (e: Edition) => ({
   status: e.status,
 });
 
-const view = (r: ReviewQueueItem, edition: Edition | null) => ({ ...r, edition: edition ? publicEdition(edition) : null });
+const view = (r: ReviewQueueItem, edition: EditionHeader | null) => ({ ...r, edition: edition ? publicEdition(edition) : null });
 
 export function canonReviewRouter(store: LineupStore): Router {
   const router = Router();
@@ -75,13 +75,11 @@ export function canonReviewRouter(store: LineupStore): Router {
     const items = (await store.listReviewItems({ ...(status ? { status } : {}), ...(kind ? { kind: kind as ReviewQueueKind } : {}) })).sort(
       (a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0),
     );
-    const cache = new Map<string, Edition | null>();
-    const out = [];
-    for (const r of items) {
-      if (r.editionId && !cache.has(r.editionId)) cache.set(r.editionId, await store.getEdition(r.editionId));
-      out.push(view(r, r.editionId ? cache.get(r.editionId) ?? null : null));
-    }
-    res.json({ items: out });
+    // One batched header read (100 ids a call), never one edition read per item: 170 Format suggestions on 138
+    // editions spent the Workers Free budget one getEdition at a time (2026-12-10).
+    const ids = [...new Set(items.map((r) => r.editionId).filter((id): id is string => Boolean(id)))];
+    const headers = new Map((ids.length ? await store.getEditionHeaders(ids) : []).map((e) => [e.id, e]));
+    res.json({ items: items.map((r) => view(r, r.editionId ? headers.get(r.editionId) ?? null : null)) });
   }));
 
   // Recent ingest traces, newest first. Steps and counts only; a missing table (migration 0043) is reported, not thrown.
