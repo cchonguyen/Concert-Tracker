@@ -21,7 +21,7 @@ export const MAX_GEMINI_PAGES = 3;
 
 const isAxs = (url: string) => /(^|\.)axs\.com$/.test(domainOf(url));
 
-function namesEvent(text: string, q: DetailQuery): boolean {
+export function namesEvent(text: string, q: DetailQuery): boolean {
   const page = ` ${normalizeName(text)} `;
   const words = eventWords(q.name);
   return words.length > 0 && words.every((w) => page.includes(` ${w} `)) && (!q.year || page.includes(String(q.year)));
