@@ -44,14 +44,15 @@ test('deleting an engine file the hub removed (in the base manifest, gone from t
   assert.equal(isHubSync(sync({ managed: head, baseManaged, changed: ['.harness/managed.json'], deleted: ['.claude/agents/auditor.md'] })), true);
 });
 
-test('a verified hub sync does not fire the deletion tripwire for engine files, but does for app files', () => {
+test('a verified hub sync notes engine-file removals as hub removals and app deletions as deletions', () => {
   const changed = ['.harness/managed.json'];
   const r = analyze({
     changed, deleted: ['.claude/agents/auditor.md', 'src/app.ts'],
     diff: new Map(changed.map((f) => [f, { added: [], removed: [] }])), progress: '', strict: true, hubSync: true,
   });
-  assert.ok(!r.problems.some((p) => p.includes('file deleted): .claude/agents/auditor.md')), r.problems.join('; '));
-  assert.ok(r.problems.some((p) => p.includes('file deleted): src/app.ts')));
+  assert.deepEqual(r.problems, [], r.problems.join('; '));
+  assert.ok(r.notes.includes('Hub sync removed: .claude/agents/auditor.md'));
+  assert.ok(r.notes.includes('Deleted: src/app.ts'));
 });
 
 test('a PR with no engine files is not a hub sync', () => {
@@ -89,7 +90,9 @@ test('analyze: a sync that only rewrote the AGENTS.md harness block raises no tr
   assert.deepEqual(r.problems, []);
 });
 
-test('analyze: AGENTS.md edited outside the hub block still trips the tripwire', () => {
+test('analyze: AGENTS.md edited outside the hub block gets a note, not a problem', () => {
   const r = analyze({ changed: ['AGENTS.md'], strict: true, hubSync: true, agentsBlockOnly: false });
-  assert.equal(r.tripwireFired, true);
+  assert.equal(r.tripwireFired, false);
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.notes.includes('Changed (AGENTS.md): AGENTS.md'));
 });

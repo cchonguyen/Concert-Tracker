@@ -388,7 +388,7 @@ test('pullFromHub does not overwrite a differing spoke copy of a non-caller work
 });
 
 test('CALLER_WORKFLOWS lists the gate and telemetry callers', () => {
-  assert.deepEqual([...CALLER_WORKFLOWS].sort(), ['harness-slice-gate.yml', 'harness-telemetry.yml']);
+  assert.deepEqual([...CALLER_WORKFLOWS].sort(), ['harness-slice-gate.yml']);
 });
 
 test('cloneHub returns null and never runs git when the hub has no owner', () => {

@@ -4,10 +4,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { appendBatchEvent, resolveRoot } from './status-batch.mjs';
-import { getRefereeEngineHash, detectNaturalLull } from './referee.mjs';
 import { ensureHarnessRoot, atomicWriteFileSync } from './lib/fs-atomic.mjs';
 import { parseSliceLine } from './lib/slice-parser.mjs';
-import { readCalls, dispatchesFor, mainSourceWrites } from './lib/telemetry.mjs';
 import { updateTelemetry } from './lib/telemetry-store.mjs';
 
 const gitIn = (cwd, args) =>
@@ -87,17 +85,6 @@ function filterIgnoredFiles(cwd, fileList) {
     if (err.status === 1) return fileList;
     return fileList;
   }
-}
-
-// One-time bootstrap exceptions, each for a named slice only, with a stated reason.
-// 10.2 builds the telemetry hook, so it cannot have dispatch records yet.
-// 5.1 was merged without a stamp because dispatch telemetry was not recorded in its cloud session.
-// Every other slice still needs a recorded subagent dispatch.
-const BOOTSTRAP_SLICES = new Set(['10.2', '5.1', '10.6']);
-export function bootstrapException(sliceId, reason) {
-  const text = typeof reason === 'string' ? reason.trim() : '';
-  if (!BOOTSTRAP_SLICES.has(sliceId) || !text) return { allowed: false, reason: '' };
-  return { allowed: true, reason: text };
 }
 
 /**
@@ -227,22 +214,6 @@ export function finishSlice(root, commitMsg, options = {}) {
   // 3. Run verification tests (never mask failures)
   if (!options.skipChecks) runChecks(root);
 
-  // 3b. Telemetry gate: a subagent must have done the work, and the main thread must not have written source.
-  // Runs before any write, so a refusal leaves PROGRESS.md and the tree untouched.
-  const sliceCalls = readCalls(root);
-  const dispatchCount = dispatchesFor(sliceCalls, sliceId).length;
-  const bootstrap = bootstrapException(sliceId, options.bootstrap);
-  if (dispatchCount === 0 && !bootstrap.allowed) {
-    console.log('Telemetry dispatch gate disabled (owner decision 2026-11-06). See .spec/post-mortems/dispatch-telemetry-2026-11-06.md');
-  }
-  let mainWritesTrailer = '';
-  const mainWrites = mainSourceWrites(sliceCalls, sliceId);
-  if (mainWrites.length > 0) {
-    const files = Array.from(new Set(mainWrites.map((c) => c.filePath))).join(', ');
-    mainWritesTrailer = `${mainWrites.length} (${files})`;
-    console.warn(`WARNING: main thread wrote ${mainWrites.length} source file(s) for slice ${sliceId}: ${files}. Recorded in the Main-Thread-Writes trailer.`);
-  }
-
   // Scope-bypass anchors carry Spec-Bypass trailers; copy them onto the finish commit (read-only lookup).
   const specBypass = findSpecBypass(root, sliceId);
 
@@ -288,7 +259,7 @@ export function finishSlice(root, commitMsg, options = {}) {
     appendBatchEvent(root, {
       event: 'slice_finish',
       slice: `Slice ${sliceId}`,
-      summary: `Finished Slice ${sliceId} with Referee-Verdict: VERIFIED`
+      summary: `Finished Slice ${sliceId}`
     });
 
     // 7. Stage ONLY target files and tracking files (never git add -A)
@@ -314,23 +285,11 @@ export function finishSlice(root, commitMsg, options = {}) {
     }
 
     const treeSha = gitIn(root, ['write-tree']);
-    const engineHash = getRefereeEngineHash(refereeScript);
 
-    // 8. Commit with Referee-* trailers
-    const trailers = [
-      '--trailer', 'Referee-Verdict: VERIFIED',
-      '--trailer', `Referee-Tree: ${treeSha}`,
-      '--trailer', `Telemetry-Dispatches: ${dispatchCount}`,
-      '--trailer', `Telemetry-Main-Source-Writes: ${mainWrites.length}`
-    ];
-    if (mainWritesTrailer) trailers.push('--trailer', `Main-Thread-Writes: ${mainWritesTrailer}`);
+    // 8. Commit. Referee and telemetry trailers are retired (Harness Lite, slice 21.259): CI proves the checks ran.
+    // Scope-Widened stays as information for the pull request.
+    const trailers = [];
     if (outOfScope.length > 0) trailers.push('--trailer', `Scope-Widened: ${outOfScope.join(', ')}`);
-    if (bootstrap.allowed && dispatchCount === 0) {
-      trailers.push('--trailer', `Bootstrap-Exception: ${bootstrap.reason}`);
-    }
-    if (engineHash) {
-      trailers.push('--trailer', `Referee-Engine: ${engineHash}`);
-    }
     if (specBypass) {
       trailers.push('--trailer', `Spec-Bypass: ${specBypass.doc}`, '--trailer', `Spec-Bypass-Reason: ${specBypass.reason}`);
     }
@@ -341,16 +300,12 @@ export function finishSlice(root, commitMsg, options = {}) {
     // Records CI as the verifier. Runs after the commit, so a test-injected failure never undoes it.
     const verification = verify(root);
 
-    // 9. Natural lull check
-    const lull = detectNaturalLull(root);
-
     return {
       success: true,
       sliceId,
       nextSliceId,
       commitSha,
       treeSha,
-      lull,
       verification,
     };
   } catch (err) {
@@ -365,94 +320,22 @@ export function finishSlice(root, commitMsg, options = {}) {
   }
 }
 
-/**
- * --restamp: re-stamps Referee-Verdict and Referee-Tree for the last finished slice on the current tree.
- * Used when HEAD is not stamped (for example after merging main). Needs a clean tree and passing tests.
- * Creates an empty commit, so the trailers sit on HEAD and Referee-Tree equals HEAD's tree.
- */
-export function restampSlice(root, options = {}) {
-  ensureHarnessRoot();
-  root = root || resolveRoot();
-  const refereeScript = path.join(root, '.harness', 'scripts', 'referee.mjs');
-
-  if (gitIn(root, ['status', '--porcelain'])) {
-    throw new Error('Restamp refused: working tree is dirty. Commit or stash changes first.');
-  }
-
-  const log = gitIn(root, ['log', '-n', '500', '--format=%H%x1f%s%x1f%(trailers:key=Referee-Verdict,valueonly)%x1e']);
-  let prior = null;
-  for (const record of log.split('\x1e')) {
-    const [sha, subject = '', verdict = ''] = record.replace(/^\s+/, '').split('\x1f');
-    if (sha && verdict.trim() === 'VERIFIED') {
-      prior = { sha, subject };
-      break;
-    }
-  }
-  if (!prior) throw new Error('Restamp refused: no commit with a Referee-Verdict trailer found in history.');
-  const sliceId = prior.subject.match(/Slice\s+(\d+(?:\.\d+)*)/i)?.[1] || 'unknown';
-
-  if (!options.skipChecks) runChecks(root);
-
-  const treeSha = gitIn(root, ['rev-parse', 'HEAD^{tree}']);
-  const engineHash = getRefereeEngineHash(refereeScript);
-  const trailers = ['--trailer', 'Referee-Verdict: VERIFIED', '--trailer', `Referee-Tree: ${treeSha}`];
-  if (engineHash) trailers.push('--trailer', `Referee-Engine: ${engineHash}`);
-  gitIn(root, ['commit', '--allow-empty', '-m', `chore: restamp Slice ${sliceId} on current tree`, ...trailers]);
-  const commitSha = gitIn(root, ['log', '-1', '--oneline']);
-  return { success: true, sliceId, commitSha, treeSha };
-}
-
-/**
- * Baseline telemetry (slice 19.3): when a session receipt exists under .spec/.events, returns the two lines
- * that tell the operator to add it to the PR body. Returns '' otherwise. Never throws.
- */
-export async function receiptHint(root) {
-  try {
-    const dir = path.join(root, '.spec', '.events');
-    if (!fs.existsSync(dir)) return '';
-    const newest = fs.readdirSync(dir)
-      .filter((f) => /^receipt-.*\.json$/.test(f))
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => b.t - a.t)[0];
-    if (!newest) return '';
-    const receipt = JSON.parse(fs.readFileSync(path.join(dir, newest.f), 'utf8'));
-    const { receiptBlock } = await import('./receipt.mjs');
-    return `Add this receipt to the PR body:\n${receiptBlock(receipt)}`;
-  } catch {
-    return '';
-  }
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   ensureHarnessRoot();
   const root = resolveRoot();
   const args = process.argv.slice(2);
   if (args.includes('--restamp')) {
-    try {
-      const res = restampSlice(root);
-      console.log(`✓ RESTAMP: Slice ${res.sliceId} re-stamped on tree ${res.treeSha} (${res.commitSha}). Referee-Verdict: VERIFIED.`);
-    } catch (err) {
-      console.error(`✗ RESTAMP FAILED: ${err.message}`);
-      process.exit(1);
-    }
+    console.log('✓ RESTAMP: nothing to do. Referee trailers are retired (Harness Lite); CI is the proof that checks ran.');
     process.exit(0);
-  }
-  let bootstrapReason;
-  const bi = args.indexOf('--bootstrap');
-  if (bi !== -1) {
-    bootstrapReason = args[bi + 1];
-    args.splice(bi, 2);
   }
   const commitMsg = args.join(' ').trim();
   if (!commitMsg) {
-    console.error('Usage: node .harness/scripts/finish-slice.mjs [--bootstrap "<reason>"] "<commit message>"');
+    console.error('Usage: node .harness/scripts/finish-slice.mjs "<commit message>"');
     process.exit(1);
   }
   try {
-    const res = finishSlice(root, commitMsg, { bootstrap: bootstrapReason });
-    console.log(`✓ FINISH SLICE: ${res.sliceId} committed (${res.commitSha}). Referee-Verdict: VERIFIED.`);
-    const receiptLine = await receiptHint(root);
-    if (receiptLine) console.log(receiptLine);
+    const res = finishSlice(root, commitMsg);
+    console.log(`✓ FINISH SLICE: ${res.sliceId} committed (${res.commitSha}).`);
     if (res.verification && res.verification.ran) {
       if (res.verification.passed) {
         console.log('✓ Verify: passed, card moves to Verified.');
@@ -461,9 +344,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }
     } else if (res.verification) {
       console.log(`Verify: ${res.verification.reason}`);
-    }
-    if (res.lull.isLull) {
-      console.log(res.lull.recommendation);
     }
   } catch (err) {
     console.error(`✗ FINISH SLICE FAILED: ${err.message}`);

@@ -7,7 +7,7 @@ import {
   normalizeToolName, normalizeToolInput, normalizePayload
 } from '../adapter.mjs';
 import {
-  checkFastPathBudget, checkSearchBudget, checkTargetFileScope, isSourceFile, resolveRole
+  checkTargetFileScope, isSourceFile, resolveRole
 } from '../pre-tool-guard.mjs';
 import { ACTIVE_TASK } from './vibe.mjs';
 import {
@@ -145,66 +145,11 @@ test('universal adapter normalizePayload normalizes full event payload', () => {
 
 // --- Slice 4.3 Tests: Fast-Path Budget & Circuit Breakers ---
 
-test('fast-path budget allows <= 3 coordinator source reads and blocks 4th', () => {
-  const thresholds = { fast_path: { max_reads: 3, max_searches: 1, max_edits: 1, max_edit_lines: 25 } };
-
-  // 1st, 2nd, 3rd source reads allowed
-  assert.equal(checkFastPathBudget({ role: 'coordinator', toolName: 'Read', targetFile: 'src/a.js', telemetry: { coordinator_reads: 0 }, thresholds }).allowed, true);
-  assert.equal(checkFastPathBudget({ role: 'coordinator', toolName: 'Read', targetFile: 'src/b.js', telemetry: { coordinator_reads: 2 }, thresholds }).allowed, true);
-
-  // 4th source read blocked
-  const blocked = checkFastPathBudget({ role: 'coordinator', toolName: 'Read', targetFile: 'src/d.js', telemetry: { coordinator_reads: 3 }, thresholds });
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.reason, /FAST-PATH BUDGET EXCEEDED: Coordinator attempted 4 source reads/);
-
-  // Spec/catalog files do not count as source reads
+test('isSourceFile leaves harness state and catalog docs out', () => {
   assert.equal(isSourceFile('.spec/PROGRESS.md'), false);
   assert.equal(isSourceFile('AGENTS.md'), false);
   assert.equal(isSourceFile('CLAUDE.md'), false);
   assert.equal(isSourceFile('src/index.js'), true);
-  assert.equal(checkFastPathBudget({ role: 'coordinator', toolName: 'Read', targetFile: '.spec/PROGRESS.md', telemetry: { coordinator_reads: 5 }, thresholds }).allowed, true);
-});
-
-test('fast-path budget allows 1 coordinator search and blocks 2nd', () => {
-  const thresholds = { fast_path: { max_reads: 3, max_searches: 1, max_edits: 1, max_edit_lines: 25 } };
-
-  assert.equal(checkFastPathBudget({ role: 'coordinator', toolName: 'Grep', telemetry: { coordinator_searches: 0 }, thresholds }).allowed, true);
-
-  const blocked = checkFastPathBudget({ role: 'coordinator', toolName: 'Grep', telemetry: { coordinator_searches: 1 }, thresholds });
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.reason, /FAST-PATH BUDGET EXCEEDED: Coordinator attempted 2 searches/);
-});
-
-test('fast-path budget allows 1 coordinator edit (<= 25 lines) and blocks 2nd edit or > 25 lines', () => {
-  const thresholds = { fast_path: { max_reads: 3, max_searches: 1, max_edits: 1, max_edit_lines: 25 } };
-
-  // 1 edit with 10 lines allowed
-  assert.equal(checkFastPathBudget({ role: 'coordinator', toolName: 'Edit', targetFile: 'src/a.js', editLines: 10, telemetry: { coordinator_edits: 0 }, thresholds }).allowed, true);
-
-  // 2nd edit blocked
-  const blockedCount = checkFastPathBudget({ role: 'coordinator', toolName: 'Edit', targetFile: 'src/b.js', editLines: 5, telemetry: { coordinator_edits: 1 }, thresholds });
-  assert.equal(blockedCount.allowed, false);
-  assert.match(blockedCount.reason, /FAST-PATH BUDGET EXCEEDED: Coordinator attempted 2 source edits/);
-
-  // Edit with 30 lines blocked
-  const blockedLines = checkFastPathBudget({ role: 'coordinator', toolName: 'Edit', targetFile: 'src/c.js', editLines: 30, telemetry: { coordinator_edits: 0 }, thresholds });
-  assert.equal(blockedLines.allowed, false);
-  assert.match(blockedLines.reason, /FAST-PATH BUDGET EXCEEDED: Coordinator edit has 30 lines/);
-});
-
-test('circuit breaker enforces 2-search limit for goldfish workers', () => {
-  const thresholds = { circuit_breaker: { max_searches: 2 } };
-
-  // 1st and 2nd searches allowed
-  assert.equal(checkSearchBudget({ role: 'goldfish', telemetry: { goldfish_searches: 0 }, thresholds }).allowed, true);
-  assert.equal(checkSearchBudget({ role: 'goldfish', telemetry: { goldfish_searches: 1 }, thresholds }).allowed, true);
-
-  // 3rd search flagged as a warning: checkSearchBudget reports the overrun, but the hook
-  // only warns on stderr and logs goldfish_breaker_warn (exit 0), and the counter still increments.
-  const warned = checkSearchBudget({ role: 'goldfish', telemetry: { goldfish_searches: 2 }, thresholds });
-  assert.equal(warned.allowed, false);
-  assert.equal(warned.count, 3);
-  assert.match(warned.reason, /CIRCUIT BREAKER: Goldfish search budget exceeded/);
 });
 
 test('goldfish target locks block editing files outside active slice Target files', () => {

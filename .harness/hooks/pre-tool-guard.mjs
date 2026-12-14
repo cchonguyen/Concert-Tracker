@@ -9,17 +9,13 @@ import {
   agentsBlock, isEngineLocked, isEnginePath, isHubOrigin, nextContent,
 } from './lib/guard-rules.mjs';
 import { appendBatchEvent } from '../scripts/status-batch.mjs';
-import { updateTelemetry } from '../scripts/lib/telemetry-store.mjs';
 import { normalizePayload } from './adapter.mjs';
-import { currentHead, ensureDoctorState } from '../scripts/doctor.mjs';
-import { gateDecision } from './lib/doctor-state.mjs';
 import { appendEvent, readEvents, eventFile } from '../scripts/lib/event-log.mjs';
-import { mainThreadDecision } from './lib/main-thread-guard.mjs';
 
 // Model-visible warnings. Claude Code shows the model a PreToolUse hook's stdout JSON only, so soft
 // warnings also go here as additionalContext. At most one JSON object is written per invocation.
 const pendingContext = [];
-const PLAN_LOCK_CONTEXT = 'No task is marked [IN_PROGRESS] in .spec/PROGRESS.md (PLAN LOCK). Fix: open the issue with the GitHub MCP issue_write tool, then run node .harness/scripts/start-slice.mjs --adhoc --title "<t>" --tag core|ui --targets "<a,b>" --verify "<cmd>" --issue <N> --reason "<why>". Or anchor a pending slice with node .harness/scripts/start-slice.mjs "<id>".';
+const PLAN_LOCK_CONTEXT = 'No task is marked [IN_PROGRESS] in .spec/PROGRESS.md (PLAN LOCK). Fix: run node .harness/scripts/start-slice.mjs --adhoc --title "<t>" --tag core|ui --targets "<a,b>" --verify "<cmd>" --reason "<why>" (the gate opens the issue when the PR opens). Or anchor a pending slice with node .harness/scripts/start-slice.mjs "<id>".';
 
 function addContext(text) {
   pendingContext.push(text);
@@ -82,32 +78,6 @@ export function resolveRole(event = {}) {
   return 'coordinator';
 }
 
-export function loadThresholds(projectRoot) {
-  const p = path.join(projectRoot, '.harness', 'config', 'thresholds.json');
-  if (fs.existsSync(p)) {
-    try {
-      return JSON.parse(fs.readFileSync(p, 'utf8'));
-    } catch {}
-  }
-  return {
-    fa_fast_path: {
-      max_source_reads: 3,
-      max_reads: 3,
-      max_searches: 1,
-      max_edits: 1,
-      max_single_file_edit_lines: 25,
-      max_edit_lines: 25
-    },
-    gf_circuit_breaker: {
-      max_exploratory_searches: 2,
-      max_searches: 2,
-      max_test_failure_strikes: 2,
-      max_strikes: 2,
-      max_mutating_calls: 15
-    }
-  };
-}
-
 export function isSourceFile(rel) {
   const clean = String(rel || '').replace(/^\.\//, '');
   if (!clean) return false;
@@ -119,97 +89,6 @@ export function isSourceFile(rel) {
     return false;
   }
   return true;
-}
-
-export function checkFastPathBudget({ role, toolName, targetFile, editLines = 0, telemetry = {}, thresholds = {} }) {
-  if (role !== 'coordinator') {
-    return { allowed: true };
-  }
-
-  const fastPath = thresholds.fa_fast_path || thresholds.fast_path || thresholds.shepherd_fast_path || {
-    max_source_reads: 3,
-    max_reads: 3,
-    max_searches: 1,
-    max_edits: 1,
-    max_single_file_edit_lines: 25,
-    max_edit_lines: 25
-  };
-  const maxReads = fastPath.max_source_reads ?? fastPath.max_reads ?? 3;
-  const maxSearches = fastPath.max_searches ?? 1;
-  const maxEdits = fastPath.max_edits ?? 1;
-  const maxEditLines = fastPath.max_single_file_edit_lines ?? fastPath.max_edit_lines ?? 25;
-
-  if (['Read', 'View'].includes(toolName)) {
-    if (isSourceFile(targetFile)) {
-      const nextCount = (telemetry.coordinator_reads || 0) + 1;
-      if (nextCount > maxReads) {
-        return {
-          allowed: false,
-          reason: `FAST-PATH BUDGET EXCEEDED: Coordinator attempted ${nextCount} source reads (max ${maxReads}). Delegate this task to gf-coder or el-architect.`
-        };
-      }
-    }
-  }
-
-  if (['Grep', 'Glob', 'WebSearch'].includes(toolName)) {
-    const nextCount = (telemetry.coordinator_searches || 0) + 1;
-    if (nextCount > maxSearches) {
-      return {
-        allowed: false,
-        reason: `FAST-PATH BUDGET EXCEEDED: Coordinator attempted ${nextCount} searches (max ${maxSearches}). Delegate this task to gf-coder or el-architect.`
-      };
-    }
-  }
-
-  if (['Edit', 'Write', 'NotebookEdit'].includes(toolName)) {
-    if (isSourceFile(targetFile)) {
-      const nextCount = (telemetry.coordinator_edits || 0) + 1;
-      if (nextCount > maxEdits) {
-        return {
-          allowed: false,
-          reason: `FAST-PATH BUDGET EXCEEDED: Coordinator attempted ${nextCount} source edits (max ${maxEdits}). Fast-path allows at most 1 single-file edit. Delegate to gf-coder.`
-        };
-      }
-      if (editLines > maxEditLines) {
-        return {
-          allowed: false,
-          reason: `FAST-PATH BUDGET EXCEEDED: Coordinator edit has ${editLines} lines (max ${maxEditLines}). Delegate to gf-coder.`
-        };
-      }
-    }
-  }
-
-  return { allowed: true };
-}
-
-export function checkSearchBudget({ role, telemetry = {}, thresholds = {} }) {
-  if (role === 'goldfish') {
-    const cb = thresholds.gf_circuit_breaker || thresholds.circuit_breaker || thresholds.goldfish_circuit_breaker || {};
-    const maxSearches = cb.max_exploratory_searches ?? cb.max_searches ?? 2;
-    const nextCount = (telemetry.goldfish_searches || 0) + 1;
-    if (nextCount > maxSearches) {
-      return {
-        allowed: false,
-        count: nextCount,
-        reason: `CIRCUIT BREAKER: Goldfish search budget exceeded (${nextCount} searches, max ${maxSearches}). Escalate to Tier 1 Architect or freeze black box.`
-      };
-    }
-  }
-
-  if (role === 'coordinator') {
-    const fp = thresholds.fa_fast_path || thresholds.fast_path || thresholds.shepherd_fast_path || {};
-    const maxSearches = fp.max_searches ?? 1;
-    const nextCount = (telemetry.coordinator_searches || 0) + 1;
-    if (nextCount > maxSearches) {
-      return {
-        allowed: false,
-        count: nextCount,
-        reason: `FAST-PATH BUDGET EXCEEDED: Coordinator attempted ${nextCount} searches (max ${maxSearches}). Delegate this task to gf-coder or el-architect.`
-      };
-    }
-  }
-
-  return { allowed: true };
 }
 
 export function checkTargetFileScope({ relTarget, allowedTargets = [], role = 'goldfish' }) {
@@ -251,56 +130,6 @@ if (isDirectRun) {
     checkpointFile = path.join(dir, '.spec', '.slice-checkpoint');
   }
   const git = (args, env) => gitIn(root, args, env);
-
-  // Fast-path budget is soft: warn on stderr, log an event, and let the action proceed.
-  function warnFastPath(reason) {
-    console.error(`WARN: ${reason}`);
-    appendEvent(root, {
-      session: event.session_id,
-      kind: 'fast_path_warn',
-      source: 'pre-tool-guard',
-      slice: activeSliceName || null,
-      detail: { tool: event.tool_name, reason },
-    });
-  }
-
-  function readTelemetry(repoRoot, currentSlice, sessionId = 'default') {
-    const p = path.join(repoRoot, '.spec', '.session-telemetry.json');
-    let data = {
-      sessionId,
-      totalToolCalls: 0,
-      mutatingCallsOnSlice: 0,
-      currentSlice: currentSlice || '',
-      slicesCommitted: 0,
-      coordinator_reads: 0,
-      coordinator_searches: 0,
-      coordinator_edits: 0,
-      goldfish_searches: 0
-    };
-    if (fs.existsSync(p)) {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
-        data = { ...data, ...parsed };
-        const sliceChanged = currentSlice && data.currentSlice !== currentSlice;
-        const sliceFinished = !currentSlice && data.currentSlice;
-        if (sliceChanged || sliceFinished) {
-          data.currentSlice = currentSlice || '';
-          data.goldfish_searches = 0;
-          data.coordinator_reads = 0;
-          data.coordinator_searches = 0;
-          data.coordinator_edits = 0;
-        }
-      } catch {}
-    }
-    return data;
-  }
-
-  // Takes the counters from `data` but keeps the latest stored calls under the lock, so a concurrent
-  // PostToolUse record is never dropped by this write.
-  function writeTelemetry(repoRoot, data) {
-    const { calls: _staleCalls, ...counters } = data;
-    updateTelemetry(repoRoot, (latest) => ({ ...latest, ...counters }));
-  }
 
   function captureCheckpoint() {
     const tmpIndex = path.join(os.tmpdir(), `harness-index-${process.pid}`);
@@ -393,79 +222,12 @@ if (isDirectRun) {
     }
   }
 
-  // Live doctor gate: edits and non-allow-listed Bash need a DOCTOR_PASS for the current HEAD
-  const gateHead = currentHead(root);
-  const doctorState = ensureDoctorState({ root, head: gateHead });
-  const gate = gateDecision({
-    state: doctorState,
-    head: gateHead,
-    toolName: event.tool_name,
-    command: event.tool_input?.command,
-  });
-  if (gate.warn) {
-    console.error(`WARN: ${gate.warn} (${gate.cause}). Run node .harness/scripts/doctor.mjs.`);
-    appendEvent(root, {
-      session: event.session_id,
-      kind: 'doctor_stale',
-      source: 'pre-tool-guard',
-      detail: { tool: event.tool_name, head: gateHead, cause: gate.cause },
-    });
-  }
-
   const role = resolveRole(event);
-  const thresholds = loadThresholds(root);
 
   if (event.tool_name === 'Agent' || event.tool_name === 'Task') process.exit(0);
 
-  // Active slice name for telemetry
-  let activeSliceName = '';
-  if (fs.existsSync(progressPath)) {
-    try {
-      const lines = fs.readFileSync(progressPath, 'utf8').split('\n');
-      const active = lines.find((l) => ACTIVE_TASK.test(l));
-      activeSliceName = active?.match(/\*\*Slice\s+([^*]+)\*\*/)?.[1]?.trim() || '';
-    } catch {}
-  }
-
-  let telemetry = readTelemetry(root, activeSliceName, event.session_id);
-
-  // Main-thread allow-list: subagents (agent_type set) are not restricted here. Soft: warn and log, then proceed.
-  const mainThread = mainThreadDecision({ agentType: event.agent_type, toolName: event.tool_name, toolInput: event.tool_input, root });
-  if (!mainThread.allowed) {
-    console.error(`WARN: ${mainThread.reason}`);
-    appendEvent(root, {
-      session: event.session_id,
-      kind: 'main_thread_warn',
-      source: 'pre-tool-guard',
-      slice: activeSliceName || null,
-      detail: { tool: event.tool_name, reason: mainThread.reason },
-    });
-  }
-
-  // Searches (Grep / Glob / WebSearch) circuit breakers and fast-path budget
-  if (['Grep', 'Glob', 'WebSearch'].includes(event.tool_name)) {
-    const searchCheck = checkSearchBudget({ role, telemetry, thresholds });
-    if (!searchCheck.allowed && role !== 'coordinator') {
-      // Goldfish breaker is soft: warn on stderr, log an event, and let the search proceed.
-      console.error(`WARN: ${searchCheck.reason}`);
-      appendEvent(root, {
-        session: event.session_id,
-        kind: 'goldfish_breaker_warn',
-        source: 'pre-tool-guard',
-        slice: activeSliceName || null,
-        detail: { tool: event.tool_name, reason: searchCheck.reason },
-      });
-    } else if (!searchCheck.allowed) {
-      warnFastPath(searchCheck.reason);
-    }
-    if (role === 'goldfish') {
-      telemetry.goldfish_searches = (telemetry.goldfish_searches || 0) + 1;
-    } else if (role === 'coordinator') {
-      telemetry.coordinator_searches = (telemetry.coordinator_searches || 0) + 1;
-    }
-    writeTelemetry(root, telemetry);
-    process.exit(0);
-  }
+  // Searches are never budgeted (Harness Lite, slice 21.260).
+  if (['Grep', 'Glob', 'WebSearch'].includes(event.tool_name)) process.exit(0);
 
   const targetFile = event.tool_input?.file_path || event.tool_input?.notebook_path || '';
   if (!targetFile) process.exit(0);
@@ -494,14 +256,6 @@ if (isDirectRun) {
   if (modeOf(root) === 'vibe') ensureBaseline(root, event.session_id || 'default');
 
   if (['Read', 'View'].includes(event.tool_name)) {
-    if (role === 'coordinator') {
-      const budgetCheck = checkFastPathBudget({ role, toolName: 'Read', targetFile: relTarget, telemetry, thresholds });
-      if (!budgetCheck.allowed) warnFastPath(budgetCheck.reason);
-      if (isSourceFile(relTarget)) {
-        telemetry.coordinator_reads = (telemetry.coordinator_reads || 0) + 1;
-        writeTelemetry(root, telemetry);
-      }
-    }
     process.exit(0);
   }
 
@@ -514,8 +268,9 @@ if (isDirectRun) {
     const activeTaskLines = incoming.split('\n').filter((line) => ACTIVE_TASK.test(line));
 
     if (activeTaskLines.length > 1) {
-      console.error('WORK LOCK VIOLATION: Cannot mark more than 1 task line as [IN_PROGRESS] in .spec/PROGRESS.md.');
-      process.exit(2);
+      // A warning since Harness Lite (slice 21.260): two active slices confuse the scope note, nothing worse.
+      console.error('WARN: WORK LOCK: more than 1 task line is marked [IN_PROGRESS] in .spec/PROGRESS.md. Keep one active slice.');
+      appendEvent(root, { session: event.session_id, kind: 'work_lock_warn', source: 'pre-tool-guard', detail: { file: relTarget } });
     }
     const sliceId = (line) => line?.match(/\*\*Slice\s+([^*]+)\*\*/)?.[1].trim() ?? line?.trim();
     const previousActive = currentContent.split('\n').find((line) => ACTIVE_TASK.test(line));
@@ -576,43 +331,15 @@ if (isDirectRun) {
     });
   }
 
-  // Fast-path budget check for Coordinator on Edits
-  if (role === 'coordinator' && ['Edit', 'Write', 'NotebookEdit'].includes(event.tool_name)) {
-    let editLines = 0;
-    if (['Write', 'NotebookEdit'].includes(event.tool_name)) {
-      editLines = (event.tool_input?.content || '').split('\n').length;
-    } else if (event.tool_name === 'Edit') {
-      editLines = (event.tool_input?.new_string || '').split('\n').length;
-    }
-
-    const editCheck = checkFastPathBudget({
-      role,
-      toolName: event.tool_name,
-      targetFile: relTarget,
-      editLines,
-      telemetry,
-      thresholds
-    });
-
-    if (!editCheck.allowed) warnFastPath(editCheck.reason);
-
-    if (isSourceFile(relTarget)) {
-      telemetry.coordinator_edits = (telemetry.coordinator_edits || 0) + 1;
-      writeTelemetry(root, telemetry);
-    }
-  }
-
   // 3. Active slice target lock & goldfish-coder boundaries
   if (fs.existsSync(progressPath)) {
     const lines = fs.readFileSync(progressPath, 'utf8').split('\n');
     const activeLines = lines.filter((line) => ACTIVE_TASK.test(line));
 
     if (activeLines.length > 1) {
-      console.error('WORK LOCK VIOLATION: Multiple tasks are marked [IN_PROGRESS] in .spec/PROGRESS.md. Keep only 1 active slice (or clear them all for Vibe Mode), then retry.');
-      process.exit(2);
-    }
-
-    if (activeLines.length === 1) {
+      console.error('WARN: WORK LOCK: Multiple tasks are marked [IN_PROGRESS] in .spec/PROGRESS.md. Keep only 1 active slice (or clear them all for Vibe Mode).');
+      appendEvent(root, { session: event.session_id, kind: 'work_lock_warn', source: 'pre-tool-guard', detail: { file: relTarget } });
+    } else if (activeLines.length === 1) {
       const allowedList = activeTargets(activeLines[0]);
       const scopeCheck = checkTargetFileScope({ relTarget, allowedTargets: allowedList, role });
       if (!scopeCheck.allowed) {

@@ -59,7 +59,9 @@ export function isAdditiveSupabaseMigration(file, diff) {
   return (fileDiff.removed || []).length === 0;
 }
 
-// Red tripwires: any match makes the slice Red, whatever colour the slice line carries
+// Tripwires (Harness Lite, slice 21.258). None fails the check. `owner: true` marks a change to production data or
+// secrets (migration, schema, auth, env): the report prints NEEDS OWNER and auto-merge waits for Charlie's yes.
+// The rest are notes. An Approved-Tripwire trailer records the yes for an owner tripwire.
 export const TRIPWIRES = [
   {
     name: 'dependency manifest or lockfile',
@@ -73,11 +75,12 @@ export const TRIPWIRES = [
   },
   {
     name: 'migrations folder',
+    owner: true,
     test: (f, diff) => /(^|\/)migrations\//.test(f) && !isAdditiveSupabaseMigration(f, diff),
   },
-  { name: 'schema file', test: (f) => /schema/i.test(f) },
-  { name: 'auth file', test: (f) => /(^|[/._-])auth([/._-]|$)/i.test(f) },
-  { name: 'env file', test: (f) => /(^|\/)\.env[^/]*$/.test(f) },
+  { name: 'schema file', owner: true, test: (f) => /schema/i.test(f) },
+  { name: 'auth file', owner: true, test: (f) => /(^|[/._-])auth([/._-]|$)/i.test(f) },
+  { name: 'env file', owner: true, test: (f) => /(^|\/)\.env[^/]*$/.test(f) },
   { name: 'AGENTS.md', test: (f) => f === 'AGENTS.md' },
   { name: 'CI workflow', test: (f, _diff, readHead) => f.startsWith('.github/workflows/') && !SYNC_DELIVERED.has(f) && !isTemplateCopy(f, readHead) },
 ];
@@ -242,14 +245,15 @@ export function analyze({
     for (const t of TRIPWIRES) {
       if (!t.test(file, diff, readHead)) continue;
       if (approvedTripwires.has(file)) { approve(t.name, file); continue; }
-      problems.push(`Red tripwire (${t.name}): ${file}`); tripwireFired = true;
+      if (t.owner) { notes.push(`Needs owner (${t.name}): ${file}`); tripwireFired = true; }
+      else notes.push(`Changed (${t.name}): ${file}`);
     }
   }
   for (const file of deleted) {
-    if (approvedTripwires.has(file)) { approve('file deleted', file); continue; }
     // A verified hub sync deletes only files the hub removed (isHubSync checks both manifests).
+    if (approvedTripwires.has(file)) { approve('file deleted', file); continue; }
     if (hubSync && isEngineFile(file)) { notes.push(`Hub sync removed: ${file}`); continue; }
-    problems.push(`Red tripwire (file deleted): ${file}`); tripwireFired = true;
+    notes.push(`Deleted: ${file}`);
   }
 
   if (hubSync && touched.some(isEngineFile)) {
@@ -281,7 +285,7 @@ export function analyze({
     changed.some((file) => file === t || file.startsWith(t.endsWith('/') ? t : `${t}/`)));
   let sliceLines = [];
   if (active.length > 1) {
-    problems.push(`${active.length} slices are [IN_PROGRESS]. The harness allows only one.`);
+    notes.push(`${active.length} slices are [IN_PROGRESS]. Keep one active slice at a time.`);
   } else if (active.length === 1 && (doneInPr.length === 0 || activeTargetsTouched(active[0]))) {
     sliceLines = active;
   } else if (doneInPr.length > 0) {
@@ -313,8 +317,8 @@ export function analyze({
       if (targets.some((t) => t.includes('el-exit-gate') || t.includes('pre-tool-guard')) && file === '.harness/hooks/lib/guard-rules.test.mjs') continue;
       if (targets.some((t) => t.startsWith('.harness/agents/')) &&
           (file.startsWith('.claude/agents/') || (file.startsWith('.agents/') && !file.startsWith('.agents/rules/') && !file.startsWith('.agents/skills/')))) continue;
-      // Docs (except AGENTS.md, which keeps its own red tripwire) and test files may change outside Target files
-      if (file.endsWith('.md') && file !== 'AGENTS.md' && !file.endsWith('/AGENTS.md')) {
+      // Docs (AGENTS.md included) and test files may change outside Target files
+      if (file.endsWith('.md')) {
         notes.push(`Docs file outside Target files (allowed): ${file}`);
         continue;
       }
@@ -322,7 +326,7 @@ export function analyze({
         notes.push(`Test file outside Target files (allowed): ${file}`);
         continue;
       }
-      problems.push(`Outside the slice's Target files: ${file}`);
+      notes.push(`Outside the slice's Target files: ${file}`);
     }
   } else if (active.length === 0) {
     notes.push('Vibe Mode: no slice is in progress, so the Target files rule does not apply.');
@@ -357,7 +361,7 @@ export function analyze({
         if (content !== null) {
           const lines = countBudgetLines(budgetFile, content);
           if (lines > maxLines) {
-            problems.push(`Line budget exceeded: ${budgetFile} has ${lines} lines (soft cap: ${maxLines})`);
+            notes.push(`Long file: ${budgetFile} has ${lines} lines (guide: ${maxLines})`);
           }
         }
       }
@@ -380,14 +384,14 @@ export function analyze({
     }
   }
   if (removedAsserts > addedAsserts) {
-    problems.push(`Yellow: ${removedAsserts - addedAsserts} assertion line(s) removed from tests with no replacement.`);
+    notes.push(`${removedAsserts - addedAsserts} assertion line(s) removed from tests with no replacement.`);
   }
   if (sliceType === 'CORE / DATA') {
     const testChanged = changed.some(isTestFile);
     if (!testChanged) {
-      problems.push('CORE / DATA slice needs a test file change (*.test.*, *.spec.*, test_*.py, *_test.py, *_test.go). None changed.');
+      notes.push('CORE / DATA slice with no test file change. Add tests when the change has logic to test.');
     } else if (addedAsserts === 0) {
-      problems.push('CORE / DATA slice: test files changed but no assertion line was added or modified.');
+      notes.push('CORE / DATA slice: test files changed but no assertion line was added or modified.');
     }
   }
 
@@ -401,7 +405,7 @@ export function report({ changed, problems, notes, tripwireFired, strict }) {
   ];
   if (problems.length === 0) lines.push('PR SCOPE: CLEAN');
   else lines.push('PR SCOPE: PROBLEMS', ...problems.map((p) => `- ${p}`));
-  if (tripwireFired) lines.push('A Red tripwire fired, so this slice counts as Red. Stop and get a decision before merging.');
+  if (tripwireFired) lines.push('NEEDS OWNER: this PR changes a production migration, schema, auth or secrets file. Do not auto-merge. Ask Charlie for a yes, then record it with an Approved-Tripwire: <path> trailer.');
   if (notes.length) lines.push('Notes:', ...notes.map((n) => `- ${n}`));
   return lines.join('\n');
 }

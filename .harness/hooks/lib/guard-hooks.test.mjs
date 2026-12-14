@@ -86,28 +86,12 @@ test('plan lock puts one model-visible context JSON on the first warning, then s
   assert.match(second.stderr, /WARN: PLAN LOCK/);
 });
 
-test('a new active slice resets the coordinator edit budget (regression: slice name was never read)', () => {
-  const dir = makeRepo({
-    files: {
-      '.spec/harness.json': '{"workMode":"manager"}\n',
-      '.spec/PROGRESS.md': SLICE('src/app.js'),
-      'src/app.js': 'a\n',
-      '.spec/.session-telemetry.json': JSON.stringify({ sessionId: 's1', currentSlice: '3.2', coordinator_edits: 1 }),
-    },
-  });
-  assert.equal(runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_type: 'gf-coder' }).status, 0);
-});
-
 test('manager mode with the file in an active slice is allowed', () => {
   const dir = makeRepo({
     files: { '.spec/harness.json': '{"workMode":"manager"}\n', '.spec/PROGRESS.md': SLICE('src/app.js'), 'src/app.js': 'a\n' },
   });
   // Coordinator counters (coordinator_edits) are only written for the coordinator role. gf-coder resolves to goldfish.
   assert.equal(runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_type: 'coordinator' }).status, 0);
-  // The guard's telemetry write is atomic: the file parses after the run.
-  const telemPath = path.join(dir, '.spec', '.session-telemetry.json');
-  assert.equal(fs.existsSync(telemPath), true);
-  assert.equal(JSON.parse(fs.readFileSync(telemPath, 'utf8')).coordinator_edits, 1);
 });
 
 test('vibe mode (no harness.json) keeps the v2.2 behavior: no plan lock', () => {
@@ -250,39 +234,36 @@ test('pre-tool-guard no longer locks architect-opus dispatch (upshift lock remov
   assert.equal(runHook(GUARD, dir, { tool_name: 'Agent', tool_input: { subagent_type: 'architect-opus' } }).status, 0);
 });
 
-test('main-thread Bash outside the allow-list is refused; the same command from a subagent is not', () => {
+test('main-thread Bash runs with no main-thread or doctor warning (Harness Lite)', () => {
   const dir = makeRepo({ files: { 'src/app.js': 'a\n' } });
-  const run = (event) => spawnSync(process.execPath, [BASH], {
-    cwd: dir, input: JSON.stringify(event), encoding: 'utf8',
-    env: { ...process.env, ...doctorEnv(dir), CLAUDE_PROJECT_DIR: dir },
+  const main = spawnSync(process.execPath, [BASH], {
+    cwd: dir, input: JSON.stringify({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'npm install left-pad' } }), encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, HARNESS_DOCTOR_STATE: path.join(dir, 'missing.json') },
   });
-  const command = 'npm install left-pad';
-  const main = run({ tool_name: 'Bash', tool_input: { command } });
   assert.equal(main.status, 0, main.stderr);
-  assert.match(main.stderr, /WARN:/);
-  const eventsDir = path.join(dir, '.spec', '.events');
-  const mainEvents = fs.readdirSync(eventsDir).flatMap((f) => fs.readFileSync(path.join(eventsDir, f), 'utf8')
-    .split('\n').filter(Boolean).map((l) => JSON.parse(l)));
-  assert.ok(mainEvents.some((e) => e.kind === 'main_thread_warn'));
-  const sub = run({ agent_type: 'gf-coder', tool_name: 'Bash', tool_input: { command } });
-  assert.equal(sub.status, 0);
+  assert.equal(main.stderr, '');
+  assert.equal(fs.existsSync(path.join(dir, '.spec', '.events')), false);
 });
 
-test('main-thread Edit outside .spec is refused; the same edit from a subagent is not', () => {
-  const dir = makeRepo({ files: { 'src/app.js': 'a\n' } });
-  const main = runHook(GUARD, dir, edit(dir, 'src/app.js'));
-  assert.equal(main.status, 0, main.stderr);
-  assert.match(main.stderr, /WARN:/);
-  const mainEvents = fs.readFileSync(path.join(dir, '.spec', '.events', 's1.jsonl'), 'utf8')
-    .split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.ok(mainEvents.some((e) => e.kind === 'main_thread_warn'));
-  const sub = runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_type: 'gf-coder' });
-  assert.equal(sub.status, 0);
+test('main-thread edits get no main-thread or fast-path warning, however many there are', () => {
+  const dir = makeRepo({
+    files: {
+      '.spec/PROGRESS.md': SLICE('src/app.js'),
+      'src/app.js': 'a\n',
+      '.spec/.session-telemetry.json': JSON.stringify({ sessionId: 's1', currentSlice: '3.3', coordinator_edits: 9, coordinator_reads: 9 }),
+    },
+  });
+  const r = runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_type: 'coordinator' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /FAST-PATH|Main thread|WARN/);
+  const read = runHook(GUARD, dir, { session_id: 's1', tool_name: 'Read', tool_input: { file_path: path.join(dir, 'src/app.js') } });
+  assert.equal(read.status, 0);
+  assert.equal(read.stderr, '');
 });
 
 after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }); });
 
-test('a stale doctor state warns and logs doctor_stale but never refuses the edit', () => {
+test('a stale doctor state no longer warns on each edit (banner only)', () => {
   const dir = makeRepo({ files: { 'src/app.js': 'a\n' } });
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
   const file = path.join(os.tmpdir(), `doctor-fail-${path.basename(dir)}-${Date.now()}.json`);
@@ -294,100 +275,21 @@ test('a stale doctor state warns and logs doctor_stale but never refuses the edi
     env: { ...process.env, HARNESS_DOCTOR_STATE: file, CLAUDE_PROJECT_DIR: dir },
   });
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stderr, /doctor not current for this HEAD/);
-  const events = fs.readFileSync(path.join(dir, '.spec', '.events', 's1.jsonl'), 'utf8')
-    .split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.ok(events.some((e) => e.kind === 'doctor_stale'));
+  assert.doesNotMatch(res.stderr, /doctor/);
   fs.rmSync(file, { force: true });
 });
 
-test('a coordinator edit over the fast-path budget warns, logs fast_path_warn and proceeds (exit 0)', () => {
-  const dir = makeRepo({
-    files: {
-      '.spec/harness.json': '{"workMode":"manager"}\n',
-      '.spec/PROGRESS.md': SLICE('src/app.js'),
-      'src/app.js': 'a\n',
-      '.spec/.session-telemetry.json': JSON.stringify({ sessionId: 's1', currentSlice: '3.3', coordinator_edits: 1 }),
-    },
-  });
-  const r = runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_type: 'coordinator' });
-  assert.equal(r.status, 0);
-  assert.match(r.stderr, /WARN: FAST-PATH BUDGET EXCEEDED/);
+test('two active slices warn (WORK LOCK) and the edit still goes ahead', () => {
+  const two = SLICE('src/app.js') + '- [ ] **Slice 3.4** [IN_PROGRESS] `[YELLOW][CORE / DATA]`: other — Target files: src/app.js\n';
+  const dir = makeRepo({ files: { '.spec/PROGRESS.md': two, 'src/app.js': 'a\n' } });
+  const r = runHook(GUARD, dir, edit(dir, 'src/app.js'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /WARN: WORK LOCK/);
+  const p = runHook(GUARD, dir, { session_id: 's1', tool_name: 'Write', tool_input: { file_path: path.join(dir, '.spec/PROGRESS.md'), content: two } });
+  assert.equal(p.status, 0, p.stderr);
+  assert.match(p.stderr, /WARN: WORK LOCK/);
   const events = fs.readFileSync(path.join(dir, '.spec', '.events', 's1.jsonl'), 'utf8')
     .split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  assert.ok(events.some((e) => e.kind === 'fast_path_warn' && e.source === 'pre-tool-guard'));
+  assert.ok(events.some((e) => e.kind === 'work_lock_warn'));
 });
 
-const readCounters = (dir) => JSON.parse(fs.readFileSync(path.join(dir, '.spec', '.session-telemetry.json'), 'utf8'));
-
-test('subagent edits (agent_id) are not counted against the coordinator fast-path budget', () => {
-  const dir = makeRepo({
-    files: { '.spec/harness.json': '{"workMode":"manager"}\n', '.spec/PROGRESS.md': SLICE('src/app.js'), 'src/app.js': 'a\n' },
-  });
-  const first = runHook(GUARD, dir, edit(dir, 'src/app.js'));
-  assert.equal(first.status, 0);
-  assert.doesNotMatch(first.stderr, /FAST-PATH BUDGET EXCEEDED/);
-  assert.equal(readCounters(dir).coordinator_edits, 1);
-
-  const sub = runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_id: 'abc', agent_type: 'harness:gf-coder' });
-  assert.equal(sub.status, 0);
-  assert.doesNotMatch(sub.stderr, /FAST-PATH BUDGET EXCEEDED/);
-  const subOnlyId = runHook(GUARD, dir, { ...edit(dir, 'src/app.js'), agent_id: 'abc' });
-  assert.doesNotMatch(subOnlyId.stderr, /FAST-PATH BUDGET EXCEEDED/);
-  assert.equal(readCounters(dir).coordinator_edits, 1);
-
-  const second = runHook(GUARD, dir, edit(dir, 'src/app.js'));
-  assert.match(second.stderr, /FAST-PATH BUDGET EXCEEDED: Coordinator attempted 2 source edits/);
-});
-
-test('coordinator counters reset when the active slice changes and when the slice finishes', () => {
-  const stored = (slice) => JSON.stringify({
-    sessionId: 's1', currentSlice: slice, coordinator_reads: 2, coordinator_searches: 1, coordinator_edits: 1, goldfish_searches: 2,
-  });
-  const dir = makeRepo({
-    files: {
-      '.spec/harness.json': '{"workMode":"manager"}\n',
-      '.spec/PROGRESS.md': SLICE('src/app.js'),
-      'src/app.js': 'a\n',
-      '.spec/.session-telemetry.json': stored('3.2'),
-    },
-  });
-  // Slice changed 3.2 -> 3.3: this edit is the first of the new slice.
-  const r = runHook(GUARD, dir, edit(dir, 'src/app.js'));
-  assert.doesNotMatch(r.stderr, /FAST-PATH BUDGET EXCEEDED/);
-  let t = readCounters(dir);
-  assert.equal(t.currentSlice, '3.3');
-  assert.equal(t.coordinator_edits, 1);
-  assert.equal(t.coordinator_reads, 0);
-  assert.equal(t.coordinator_searches, 0);
-  assert.equal(t.goldfish_searches, 0);
-
-  // Slice finished: no [IN_PROGRESS] line, stored slice was non-empty. Counters reset, then this edit counts once.
-  fs.writeFileSync(path.join(dir, '.spec', 'PROGRESS.md'), '# Progress\n- [x] **Slice 3.3** done\n');
-  fs.writeFileSync(path.join(dir, '.spec', '.session-telemetry.json'), stored('3.3'));
-  const r2 = runHook(GUARD, dir, edit(dir, 'src/app.js'));
-  assert.doesNotMatch(r2.stderr, /FAST-PATH BUDGET EXCEEDED/);
-  t = readCounters(dir);
-  assert.equal(t.currentSlice, '');
-  assert.equal(t.coordinator_edits, 1);
-  assert.equal(t.coordinator_reads, 0);
-  assert.equal(t.goldfish_searches, 0);
-});
-
-test('bash-guard warn events carry the session_id and land in that session file', () => {
-  const dir = makeRepo({ files: { 'src/app.js': 'a\n' } });
-  const res = spawnSync(process.execPath, [BASH], {
-    cwd: dir,
-    input: JSON.stringify({ session_id: 'sess-bash-14', tool_name: 'Bash', tool_input: { command: 'npm install left-pad' } }),
-    encoding: 'utf8',
-    env: { ...process.env, ...doctorEnv(dir), CLAUDE_PROJECT_DIR: dir },
-  });
-  assert.equal(res.status, 0, res.stderr);
-  const file = path.join(dir, '.spec', '.events', 'sess-bash-14.jsonl');
-  assert.equal(fs.existsSync(file), true);
-  const events = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  const warn = events.find((e) => e.kind === 'main_thread_warn');
-  assert.ok(warn, 'main_thread_warn event written');
-  assert.equal(warn.session, 'sess-bash-14');
-  assert.equal(warn.source, 'bash-guard');
-});

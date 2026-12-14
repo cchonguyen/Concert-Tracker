@@ -264,9 +264,10 @@ export function startAdhoc(root, opts = {}) {
   const tagKey = String(opts.tag ?? '').trim().toLowerCase();
   if (tagKey !== 'core' && tagKey !== 'ui') throw new Error('--tag must be core or ui.');
   const tag = tagKey === 'core' ? '[CORE / DATA]' : '[UI / VISUAL]';
+  // --issue is optional (Harness Lite, slice 21.264): without one, the harness gate opens the issue when the PR opens.
   const issueRaw = String(opts.issue ?? '').trim();
-  if (!/^[1-9][0-9]*$/.test(issueRaw)) throw new Error('--issue must be a positive integer.');
-  const issue = Number(issueRaw);
+  if (issueRaw && !/^[1-9][0-9]*$/.test(issueRaw)) throw new Error('--issue must be a positive integer.');
+  const issue = issueRaw ? Number(issueRaw) : null;
 
   const rawTargets = String(opts.targets ?? '');
   if (!rawTargets.trim()) throw new Error('--targets is required: comma-separated repo-relative paths.');
@@ -279,8 +280,9 @@ export function startAdhoc(root, opts = {}) {
 
   const noDiff = parseDiff('');
   for (const t of targetList) {
-    const hit = TRIPWIRES.find((w) => w.test(t, noDiff, () => null));
-    if (hit) throw new Error(`Target ${t} matches a Red tripwire (${hit.name}); use /spec.`);
+    // Only owner tripwires (migrations, schema, auth, env) need /spec (Harness Lite D2); the rest are PR notes.
+    const hit = TRIPWIRES.find((w) => w.owner && w.test(t, noDiff, () => null));
+    if (hit) throw new Error(`Target ${t} matches an owner tripwire (${hit.name}); use /spec so Charlie sees the plan.`);
   }
 
   const originUrl = opts.originUrl ?? gitText(root, ['remote', 'get-url', 'origin']).trim();
@@ -322,8 +324,9 @@ export function startAdhoc(root, opts = {}) {
   } else {
     const major = ids.length ? ids.reduce((m, id) => Math.max(m, parseInt(id, 10)), 0) : 1;
     // Issue numbers are handed out atomically by GitHub, so parallel threads cannot pick the same id.
-    sliceId = `${major}.${issue}`;
-    if (ids.includes(sliceId)) {
+    // Without an issue, the next free minor is used; the gate fails a PR whose open slice id collides.
+    sliceId = issue ? `${major}.${issue}` : '';
+    if (!sliceId || ids.includes(sliceId)) {
       // A planned slice already uses that number: fall back to the next free minor so start never fails.
       let maxMinor = 0;
       for (const id of ids) {
@@ -338,7 +341,7 @@ export function startAdhoc(root, opts = {}) {
   const gate = opts.gateChange ? 'GATE CHANGE. ' : '';
   const line =
     `- [ ] **Slice ${sliceId}: ${titleText}** [IN_PROGRESS] ${tag} ${gate}On-the-fly: ${reasonText} ` +
-    `Target files: ${targetList.join(', ')} | Issue: #${issue} | Verify: ${verifyText}`;
+    `Target files: ${targetList.join(', ')} | ${issue ? `Issue: #${issue} | ` : ''}Verify: ${verifyText}`;
   const body = original.endsWith('\n') ? `${original}${line}\n` : `${original}\n${line}\n`;
   atomicWriteFileSync(progressPath, body, 'utf8');
 
@@ -348,7 +351,7 @@ export function startAdhoc(root, opts = {}) {
       'git',
       [
         'commit', '--only', '-q', '-m', subject,
-        '--trailer', `Spec-Bypass: on-the-fly Issue #${issue}`,
+        '--trailer', `Spec-Bypass: on-the-fly ${issue ? `Issue #${issue}` : 'slice (issue opened from the PR)'}`,
         '--trailer', `Spec-Bypass-Reason: ${reasonText}`,
         '--', '.spec/PROGRESS.md',
       ],
@@ -363,7 +366,7 @@ export function startAdhoc(root, opts = {}) {
   appendBatchEvent(root, {
     event: 'adhoc_slice_start',
     slice: `Slice ${sliceId}`,
-    summary: `On-the-fly slice for Issue #${issue}: ${reasonText}`,
+    summary: `On-the-fly slice${issue ? ` for Issue #${issue}` : ''}: ${reasonText}`,
   });
 
   return {
@@ -398,7 +401,7 @@ if (process.argv.includes('--adhoc') && process.argv[1] && import.meta.url === p
   const root = resolveRoot();
   try {
     const res = startAdhoc(root, parseAdhocFlags(process.argv.slice(2)));
-    console.log(`✓ START SLICE (on-the-fly): Anchored ${res.sliceLabel} [IN_PROGRESS] (${res.commitSha}). Issue #${res.issue}.`);
+    console.log(`✓ START SLICE (on-the-fly): Anchored ${res.sliceLabel} [IN_PROGRESS] (${res.commitSha}). ${res.issue ? `Issue #${res.issue}.` : 'The issue opens with the PR.'}`);
   } catch (err) {
     console.error(`✗ START SLICE FAILED: ${err.message}`);
     process.exit(1);

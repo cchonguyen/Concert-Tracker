@@ -17,7 +17,7 @@ import {
 } from './lib/sync-core.mjs';
 
 // CI callers that the spoke must always run the hub's current version of (refreshed when they differ)
-export const CALLER_WORKFLOWS = new Set(['harness-slice-gate.yml', 'harness-telemetry.yml']);
+export const CALLER_WORKFLOWS = new Set(['harness-slice-gate.yml']);
 
 // execFileSync passes arguments without a shell, so quotes, $ and backticks in a rule are inert
 export const gitIn = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -386,7 +386,7 @@ export function pullFromHub(hubRoot, spokeRoot = (process.env.CLAUDE_PROJECT_DIR
   }
 
   // CI workflow templates: copied to .github/workflows once when missing, then the spoke owns them.
-  // Exception: CALLER_WORKFLOWS are refreshed whenever they differ from the hub, so the gate and telemetry callers stay current.
+  // Exception: CALLER_WORKFLOWS are refreshed whenever they differ from the hub, so the gate caller stays current.
   for (const rel of hubFiles) {
     const dest = workflowDestination(rel);
     if (!dest) continue;

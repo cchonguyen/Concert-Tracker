@@ -1,11 +1,10 @@
 #!/usr/bin/env node
-// Live doctor (Slice 10.1). Runs probes, writes the session state the hooks gate on.
+// Live doctor (Slice 10.1). Runs probes, writes the session state the session-start banner reports.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkFastPathBudget } from '../hooks/pre-tool-guard.mjs';
 import { isHubOrigin } from '../hooks/lib/guard-rules.mjs';
 import { readState, statePath, writeState } from '../hooks/lib/doctor-state.mjs';
 
@@ -25,19 +24,6 @@ function isSpokeRoot(root) {
   let origin = '';
   try { origin = gitOut(root, ['remote', 'get-url', 'origin']); } catch {}
   return fs.existsSync(path.join(root, '.harness-version')) && !isHubOrigin(origin);
-}
-
-function probeFastPathBudget() {
-  const r = checkFastPathBudget({
-    role: 'coordinator',
-    toolName: 'Read',
-    targetFile: 'src/x.ts',
-    telemetry: { coordinator_reads: 3 },
-    thresholds: {},
-  });
-  const enforced = r.allowed === false;
-  return check('fast-path-budget', 'fail', enforced,
-    enforced ? 'coordinator source-read budget soft: warns and logs' : 'coordinator source-read budget NOT firing');
 }
 
 function probeGfCoder(root) {
@@ -122,7 +108,6 @@ export function runProbes({ root, head = '', env = process.env } = {}) {
   const dir = root || process.cwd();
   void env;
   const base = [
-    probeFastPathBudget(),
     probeGfCoder(dir),
     probeHandoff(dir),
     probeTelemetry(dir),

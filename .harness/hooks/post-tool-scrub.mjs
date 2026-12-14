@@ -90,13 +90,6 @@ if (isTestOrBuild && lines.length > 40) {
   modified = true;
 }
 
-// Mid-slice 15-mutating-call soft advisory nudge
-if (activeSliceName && telemetry.mutatingCallsOnSlice === 15) {
-  const nudge = `\n⚠ GOLDFISH ADVISORY: Slice ${activeSliceName} has used 15 mutating tool calls. Consider wrapping up with finish-slice.mjs or checkpointing if blocked.`;
-  stdout = (stdout ? stdout + '\n' : '') + nudge;
-  modified = true;
-}
-
 if (modified && response && typeof response === 'object') {
   console.log(JSON.stringify({
     hookSpecificOutput: {

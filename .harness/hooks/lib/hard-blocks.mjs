@@ -5,7 +5,7 @@ import { bashWriteReason } from './guard-rules.mjs';
 // Same separators the doctor allow-list splits on.
 const SEGMENT_SPLIT = /\|\||&&|[;&|]/;
 
-// Git global options that take a separate value (as in main-thread-guard.mjs).
+// Git global options that take a separate value.
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
 const SHORT_F_CLUSTER = /^-[A-Za-z]*f/;
 

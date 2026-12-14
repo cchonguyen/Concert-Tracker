@@ -284,7 +284,7 @@ test('parseActiveTargets robustly strips | Coords, | Refs, | Verify, [NEW], [DEL
   assert.deepEqual(scopeTargets, ['a.mjs', 'b.mjs', 'c.mjs', 'd.mjs']);
 });
 
-test('pr-scope-check analyze verifies line budgets against soft caps', () => {
+test('pr-scope-check analyze notes long files against a configured guide, never as a problem', () => {
   const thresholds = {
     line_budgets: {
       soft_caps: {
@@ -299,7 +299,7 @@ test('pr-scope-check analyze verifies line budgets against soft caps', () => {
     fileContents: { 'CLAUDE.md': '1\n2\n3\n' },
     thresholds,
   });
-  assert.ok(!pass.problems.some((p) => p.includes('Line budget exceeded')));
+  assert.ok(!pass.notes.some((n) => n.includes('Long file')));
 
   // 2. Exceeding budget
   const fail = analyzeScope({
@@ -307,7 +307,8 @@ test('pr-scope-check analyze verifies line budgets against soft caps', () => {
     fileContents: { 'CLAUDE.md': '1\n2\n3\n4\n5\n6\n7\n' },
     thresholds,
   });
-  assert.ok(fail.problems.some((p) => p.includes('Line budget exceeded: CLAUDE.md has 7 lines (soft cap: 5)')));
+  assert.deepEqual(fail.problems, []);
+  assert.ok(fail.notes.includes('Long file: CLAUDE.md has 7 lines (guide: 5)'));
 });
 
 test('finishSlice commits untracked files outside scope and records them in Scope-Widened', () => {

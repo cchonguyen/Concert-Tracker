@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // CI gate for spoke repos. Two modes, both exit 1 on failure so the Actions check goes red.
-//   pr   <base> <head>     PR check. Its head commit must carry Referee trailers whose Referee-Tree matches
-//                          the commit tree. A PR with no slice line in .spec/PROGRESS.md gets a warning only.
-//   push <before> <after>  Push watch. Lists non-merge commits in the push that lack a Referee-Verdict
-//                          trailer. Exits 1 when any are listed. Skips bookkeeping
-//                          commits: only .spec/ or engine sync files changed, or a sync subject.
+//   pr   <base> <head>     PR check. Notes engine sync and docs-only PRs. A PR with no slice line in
+//                          .spec/PROGRESS.md gets a warning only. Referee trailers are retired (slice 21.259).
+//   push <before> <after>  Retired Referee watch: always passes until the spoke workflow is removed.
+//   gate <body-file> / has-issue <body-file>  Issue link and duplicate slice id checks.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -82,12 +81,12 @@ export function checkPullRequest({ base, head, cwd = process.cwd() }) {
   if (changedFiles.length > 0 && changedFiles.every((f) =>
     isSyncFile(f) || (f === 'package.json' && versionBump))
     && (!versionBump || changedFiles.some((f) => f !== 'package.json'))) {
-    notes.push('Engine sync PR: no slice or Referee trailer needed.');
+    notes.push('Engine sync PR: no slice needed.');
     if (versionBump) notes.push('package.json version bump allowed in an engine sync PR.');
     return { problems, warnings, notes };
   }
   if (changedFiles.length > 0 && changedFiles.every((f) => isDocFile(f) || isSyncFile(f))) {
-    notes.push('Docs-only PR: no slice or Referee trailer needed.');
+    notes.push('Docs-only PR: no slice needed.');
     return { problems, warnings, notes };
   }
   const progressDiff = git(['diff', '-U0', `${base}...${head}`, '--', '.spec/PROGRESS.md'], cwd);
@@ -95,16 +94,7 @@ export function checkPullRequest({ base, head, cwd = process.cwd() }) {
     warnings.push('Not in a slice: this PR adds no `- [x] **Slice N` line to .spec/PROGRESS.md. Attach it to a slice by adding one, or finish a slice with finish-slice.mjs. The PR is allowed to merge without one.');
   }
 
-  const message = git(['log', '-1', '--format=%B', head], cwd);
-  if (!hasRefereeTrailer(message)) {
-    problems.push('No Referee trailer: the head commit lacks `Referee-Verdict: VERIFIED` and `Referee-Tree`. Commit through finish-slice.mjs.');
-  } else {
-    const { tree } = parseRefereeTrailers(message);
-    const actual = git(['rev-parse', `${head}^{tree}`], cwd).trim();
-    if (actual !== tree) {
-      problems.push(`Stale verdict: Referee-Tree ${tree} does not match the head commit tree ${actual}. The commit changed after it was verified.`);
-    }
-  }
+  // Referee trailers are retired (Harness Lite, slice 21.259). CI tests are the proof that checks ran.
   return { problems, warnings, notes };
 }
 
@@ -228,29 +218,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     for (const w of warnings) console.log(`::warning::${w}`);
     for (const n of notes) console.log(`✓ Harness slice gate: ${n}`);
     if (problems.length === 0) {
-      if (notes.length === 0) console.log('✓ Harness slice gate: slice present and head commit verified.');
+      if (notes.length === 0) console.log('✓ Harness slice gate: passed.');
     } else {
       console.log('✗ Harness slice gate failed:');
       for (const p of problems) console.log(`  - ${p}`);
       process.exitCode = 1;
     }
   } else if (mode === 'push' && first && second) {
-    // Exit 1 means "commits found without a trailer" and nothing else. A git failure (bad sha,
-    // shallow clone) exits 2, so the watch workflow does not open an issue for a scan that never ran.
-    let missing;
-    try {
-      missing = commitsMissingTrailer({ before: first, after: second });
-    } catch (err) {
-      console.log(`✗ Referee scan could not run: ${String(err.message).split('\n')[0]}`);
-      process.exitCode = 2;
-    }
-    if (missing && missing.length === 0) {
-      console.log('✓ Every commit in this push carries a Referee trailer.');
-    } else if (missing) {
-      console.log('✗ Commits without a Referee-Verdict trailer:');
-      for (const line of missing) console.log(`  - ${line}`);
-      process.exitCode = 1;
-    }
+    // Referee trailers are retired (Harness Lite, slice 21.259). Spokes that still run the Referee watch
+    // workflow get a pass here until the rollout removes that workflow.
+    console.log('✓ Referee watch retired: commits on main no longer need a Referee trailer.');
   } else if (mode === 'has-issue' && first) {
     // Exit 0 when the PR body links an issue, 1 when it does not, 2 when the body file cannot be read.
     let body;
