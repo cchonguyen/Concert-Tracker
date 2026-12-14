@@ -1,4 +1,5 @@
 import type { RawEmail } from './types';
+import { currentBudget } from '../../lineup/budget';
 
 // Your Gmail, read-only, for "Check email". You connect it once (Google
 // sign-in); the app keeps the refresh token in Supabase (app_settings) and
@@ -100,7 +101,9 @@ export function createGmail(clientId: string, clientSecret: string): GmailApi {
     throw new Error(`Gmail ${what} failed (${detail}).`);
   }
 
+  // Every Gmail call is charged to the request budget like any other fetch (src/server/lineup/budget.ts).
   async function token(refreshToken: string, form: Record<string, string>): Promise<Json> {
+    currentBudget()?.take();
     const res = await fetch(TOKEN, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -118,7 +121,9 @@ export function createGmail(clientId: string, clientSecret: string): GmailApi {
   }
 
   async function get(refreshToken: string, path: string): Promise<Json> {
-    const res = await fetch(`${API}${path}`, { headers: { authorization: `Bearer ${await access(refreshToken)}` } });
+    const auth = `Bearer ${await access(refreshToken)}`;
+    currentBudget()?.take();
+    const res = await fetch(`${API}${path}`, { headers: { authorization: auth } });
     return json(res, 'a read');
   }
 

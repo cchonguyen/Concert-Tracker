@@ -1,6 +1,7 @@
 // The festivals import log: one batch per uploaded file and an append-only list of what it
 // created, filled or ticked (migration 0078). Undo reads the list newest first.
 // Batches keep counts only, never row text or any personal field.
+import { dbError } from '../lineup/budget';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export type ImportTable = 'event_series' | 'brands' | 'entities' | 'event_editions' | 'canonical_artists';
@@ -156,7 +157,7 @@ function toChange(r: any): ImportChange {
 
 export function createSupabaseFestivalImportStore(db: SupabaseClient): FestivalImportStore {
   const fail = (what: string, error: { message: string } | null) => {
-    if (error) throw new Error(`${what}: ${error.message}`);
+    if (error) throw dbError(error, `${what}: ${error.message}`);
   };
   return {
     async createBatch(input) {

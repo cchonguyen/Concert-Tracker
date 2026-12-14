@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { currentBudget } from '../lineup/budget';
 import type { AllowedImageMime } from '../lineup/http';
 import { sha256Hex } from './resize';
 
@@ -81,11 +82,15 @@ function assertValidKeyAndMime(key: string, contentType?: AllowedImageMime): All
   return expected;
 }
 
+// Each R2 call is charged to the request budget like a fetch. Cloudflare's docs put binding calls in their own
+// pool, but the nightly portrait job hit "Too many subrequests" with only 45 counted (2026-12-10 to 12-14), so
+// counting them keeps a batch well clear of the 50 cap; a spent budget re-queues the batch.
 export function createR2PortraitStorage(bucket: R2BucketLike): PortraitStorage {
   return {
     async get(key: string): Promise<PortraitStoredObject | null> {
       const contentType = contentTypeForStoredKey(key);
       if (!contentType) return null;
+      currentBudget()?.take();
       const obj = await bucket.get(key);
       if (!obj) return null;
       const bytes = new Uint8Array(await obj.arrayBuffer());
@@ -100,6 +105,7 @@ export function createR2PortraitStorage(bucket: R2BucketLike): PortraitStorage {
 
     async put(key: string, bytes: Uint8Array, contentType: AllowedImageMime): Promise<void> {
       assertValidKeyAndMime(key, contentType);
+      currentBudget()?.take();
       await bucket.put(key, bytes, {
         httpMetadata: {
           contentType,
@@ -110,6 +116,7 @@ export function createR2PortraitStorage(bucket: R2BucketLike): PortraitStorage {
 
     async delete(key: string): Promise<void> {
       assertValidKeyAndMime(key);
+      currentBudget()?.take();
       await bucket.delete(key);
     },
   };

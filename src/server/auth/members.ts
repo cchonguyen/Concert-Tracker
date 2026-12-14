@@ -1,3 +1,4 @@
+import { dbError } from '../lineup/budget';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseEmailPreferences, type EmailPreferenceStore } from '../email/store';
 import { supabaseAccessRequests, type AccessRequestStore } from './requests';
@@ -83,7 +84,7 @@ export function supabaseMemberDirectory(db: SupabaseClient): MemberDirectory {
   return {
     async findMember(email) {
       const { data, error } = await db.from('members').select('email, user_id, role, blocked').eq('email', email).maybeSingle();
-      if (error) throw new Error(`members: ${error.message} (apply 0017_members_and_user_id.sql)`);
+      if (error) throw dbError(error, `members: ${error.message} (apply 0017_members_and_user_id.sql)`);
       return data ? { email: data.email, userId: data.user_id ?? null, role: data.role, blocked: Boolean(data.blocked) } : null;
     },
     async createAuthUser(email) {
@@ -93,25 +94,25 @@ export function supabaseMemberDirectory(db: SupabaseClient): MemberDirectory {
     },
     async linkMember(email, userId) {
       const { error } = await db.from('members').update({ user_id: userId }).eq('email', email).is('user_id', null);
-      if (error) throw new Error(`members: ${error.message}`);
+      if (error) throw dbError(error, `members: ${error.message}`);
     },
     async listMembers() {
       const { data, error } = await db.from('members').select('email, user_id, role, blocked, invited_at').order('invited_at');
-      if (error) throw new Error(`members: ${error.message}`);
+      if (error) throw dbError(error, `members: ${error.message}`);
       return (data ?? []).map((r: any) => ({ email: r.email, userId: r.user_id ?? null, role: r.role, blocked: Boolean(r.blocked), invitedAt: r.invited_at }));
     },
     async inviteMember(email) {
       const { error } = await db.rpc('access_request_set', { p_email: email, p_to: 'accepted', p_new_source: 'invited' });
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error, error.message);
     },
     async hasActiveUser(userId) {
       const { data, error } = await db.from('members').select('blocked').eq('user_id', userId).maybeSingle();
-      if (error) throw new Error(`members: ${error.message}`);
+      if (error) throw dbError(error, `members: ${error.message}`);
       return Boolean(data) && !data!.blocked;
     },
     async removeMember(email, by = 'owner') {
       const { data, error } = await db.from('members').select('user_id, role').eq('email', email).maybeSingle();
-      if (error) throw new Error(`members: ${error.message}`);
+      if (error) throw dbError(error, `members: ${error.message}`);
       if (!data) return;
       if (data.role === 'owner') throw new Error('The owner cannot be removed.');
       // Deleting the Auth user cascades to members and every personal row. If the
@@ -119,13 +120,13 @@ export function supabaseMemberDirectory(db: SupabaseClient): MemberDirectory {
       // account; the owner's panel shows that, and removing again fixes it.
       if (data.user_id) {
         const { error: delErr } = await db.auth.admin.deleteUser(data.user_id);
-        if (delErr) throw new Error(`Could not remove the account: ${delErr.message}`);
+        if (delErr) throw dbError(delErr, `Could not remove the account: ${delErr.message}`);
       } else {
         const { error: delErr } = await db.from('members').delete().eq('email', email);
-        if (delErr) throw new Error(`members: ${delErr.message}`);
+        if (delErr) throw dbError(delErr, `members: ${delErr.message}`);
       }
       const { error: histErr } = await db.rpc('access_request_removed', { p_email: email, p_by: by });
-      if (histErr) throw new Error(`access_requests: ${histErr.message}`);
+      if (histErr) throw dbError(histErr, `access_requests: ${histErr.message}`);
     },
   };
 }

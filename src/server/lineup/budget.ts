@@ -47,6 +47,27 @@ export function makeBudget(): Budget {
   return budget;
 }
 
+// supabase-js catches a thrown fetch and hands back { error: { message: "BudgetExhausted: Subrequest budget
+// exhausted: 41 of 45 used." } }, so a store that rethrows a plain Error hides the budget from every
+// `instanceof BudgetExhausted` handler: a job then counts a failed attempt instead of pausing and resuming
+// (the nightly portrait job failed this way, 2026-12-10 to 12-14). Cloudflare's own cap ("Too many subrequests")
+// is the same condition. Returns the BudgetExhausted to throw, or null for any other error.
+export function budgetErrorFrom(message: string | undefined | null): BudgetExhausted | null {
+  if (!message) return null;
+  const ours = /Subrequest budget exhausted: (\d+) of (\d+)/.exec(message);
+  if (ours) return new BudgetExhausted(Number(ours[1]), Number(ours[2]));
+  if (/Too many subrequests/i.test(message)) {
+    const b = currentBudget();
+    return new BudgetExhausted(b?.used ?? 0, b?.limit ?? 0);
+  }
+  return null;
+}
+
+// Throws the BudgetExhausted inside a database error, else an Error with the given message.
+export function dbError(error: { message: string }, message: string): Error {
+  return budgetErrorFrom(error.message) ?? new Error(message);
+}
+
 const storage = new AsyncLocalStorage<Budget>();
 
 export function runWithBudget<T>(budget: Budget, fn: () => Promise<T>): Promise<T> {
