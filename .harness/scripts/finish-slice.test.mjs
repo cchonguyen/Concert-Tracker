@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { finishSlice, parseActiveTargets, ciVerification, CI_VERIFIED_REASON } from './finish-slice.mjs';
 import { startSlice, startFromScope, startAdhoc } from './start-slice.mjs';
-import { appendCall } from './lib/telemetry.mjs';
 
 // Repo with committed harness stubs, a scope doc under .spec/, and a PROGRESS.md holding `progressBody`.
 function makeScopeRepo(progressBody) {
@@ -63,9 +62,10 @@ test('a normal anchor produces no Spec-Bypass trailers on the finish commit', ()
   assert.doesNotMatch(body, /Referee-|Telemetry-/);
 });
 
-// Records one subagent dispatch for the slice, as the PostToolUse telemetry hook would.
-function seedDispatch(dir, sliceId = '1') {
-  appendCall(dir, { ts: new Date().toISOString(), tool: 'Agent', agentType: 'harness:gf-coder', role: 'goldfish', filePath: '', slice: sliceId });
+// Writes a session-local event log, the kind of gitignored file finish-slice must leave unstaged.
+function seedSessionLog(dir) {
+  fs.mkdirSync(path.join(dir, '.spec', '.events'), { recursive: true });
+  fs.appendFileSync(path.join(dir, '.spec', '.events', 'test.jsonl'), '{}\n');
 }
 
 function makeRepo() {
@@ -99,7 +99,7 @@ test('finishSlice updates PROGRESS.md and commits with no Referee trailers', () 
 
   // Modify test.txt as part of the slice
   fs.writeFileSync(path.join(dir, 'test.txt'), 'updated content');
-  seedDispatch(dir);
+  seedSessionLog(dir);
 
   const result = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true });
   assert.equal(result.success, true);
@@ -272,7 +272,7 @@ test('finishSlice does not auto-advance: next slice stays [PENDING] and no slice
 
   // Modify a.txt for slice 1
   fs.writeFileSync(path.join(dir, 'a.txt'), 'a updated');
-  seedDispatch(dir);
+  seedSessionLog(dir);
 
   const res = finishSlice(dir, 'feat: finish slice 1 without auto-advance', { skipChecks: true });
   assert.equal(res.success, true);
@@ -317,7 +317,7 @@ test('finishSlice handles last slice completion without auto-advance', () => {
   git('commit', '-m', 'init last slice');
 
   fs.writeFileSync(path.join(dir, 'a.txt'), 'a finished');
-  seedDispatch(dir);
+  seedSessionLog(dir);
 
   const res = finishSlice(dir, 'feat: finish final slice', { skipChecks: true });
   assert.equal(res.success, true);
@@ -349,16 +349,16 @@ test('finishSlice git staging filters gitignored tracking files and succeeds', (
   fs.writeFileSync(path.join(dir, 'a.txt'), 'a initial');
 
   // Gitignore tracking files
-  fs.writeFileSync(path.join(dir, '.gitignore'), '.spec/.session-telemetry.json\n.spec/.events/\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.spec/.events/\n');
 
   git('add', '-A');
   git('commit', '-m', 'init with gitignore');
 
-  // Modify a.txt and write telemetry file that matches .gitignore
+  // Modify a.txt and write an event log that matches .gitignore
   fs.writeFileSync(path.join(dir, 'a.txt'), 'a modified');
-  seedDispatch(dir);
+  seedSessionLog(dir);
 
-  const res = finishSlice(dir, 'feat: finish with ignored telemetry', { skipChecks: true });
+  const res = finishSlice(dir, 'feat: finish with ignored event log', { skipChecks: true });
   assert.equal(res.success, true);
   assert.equal(res.sliceId, '1');
 
@@ -425,8 +425,7 @@ function makeFinishableRepo() {
 
 test('finishSlice stamps no Main-Thread-Writes trailer when the main thread wrote a source file', () => {
   const dir = makeFinishableRepo();
-  seedDispatch(dir);
-  appendCall(dir, { ts: new Date().toISOString(), tool: 'Edit', agentType: '', role: 'coordinator', filePath: 'test.txt', slice: '1' });
+  seedSessionLog(dir);
   const res = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true, verify: () => ({ ran: false, reason: 'test' }) });
   assert.equal(res.success, true);
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
@@ -434,9 +433,9 @@ test('finishSlice stamps no Main-Thread-Writes trailer when the main thread wrot
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('finishSlice passes with one dispatch and stamps no telemetry trailers', () => {
+test('finishSlice stamps no telemetry trailers', () => {
   const dir = makeFinishableRepo();
-  seedDispatch(dir);
+  seedSessionLog(dir);
   const res = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true });
   assert.equal(res.success, true);
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
@@ -446,7 +445,7 @@ test('finishSlice passes with one dispatch and stamps no telemetry trailers', ()
 
 test('finishSlice reports a passing auto-verify result', () => {
   const dir = makeFinishableRepo();
-  seedDispatch(dir);
+  seedSessionLog(dir);
   const result = finishSlice(dir, 'feat: finish slice 1', {
     skipChecks: true,
     verify: () => ({ ran: true, passed: true }),
@@ -464,7 +463,7 @@ test('ciVerification names CI as the only verifier', () => {
 
 test('finishSlice records CI-verified by default and does not fail', () => {
   const dir = makeFinishableRepo();
-  seedDispatch(dir);
+  seedSessionLog(dir);
   const result = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true });
   assert.equal(result.success, true);
   assert.equal(result.verification.verifier, 'ci');
@@ -476,7 +475,7 @@ test('finishSlice records CI-verified by default and does not fail', () => {
 
 test('finishSlice keeps the commit when auto-verify is skipped or fails', () => {
   const dir = makeFinishableRepo();
-  seedDispatch(dir);
+  seedSessionLog(dir);
   const result = finishSlice(dir, 'feat: finish slice 1', {
     skipChecks: true,
     verify: () => ({ ran: false, reason: 'x' }),

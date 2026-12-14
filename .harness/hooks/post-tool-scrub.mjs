@@ -4,58 +4,19 @@ import path from 'node:path';
 import { isTestOrBuild as matchRunner, advancesGreen } from './lib/runner-matcher.mjs';
 import { modeOf, saveCheckpoint, resolveRoot } from './lib/vibe.mjs';
 import { appendBatchEvent } from '../scripts/status-batch.mjs';
-import { updateTelemetry } from '../scripts/lib/telemetry-store.mjs';
 
 const root = resolveRoot();
 const stateFile = path.join(root, '.spec', '.strike-counter.json');
-const progressPath = path.join(root, '.spec', 'PROGRESS.md');
 
 let event = {};
 try { event = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
 
 const sessionId = event.session_id || 'default';
-const toolName = event.tool_name || '';
 const cmd = event.tool_input?.command || '';
 // Only real test/build runners, so `cat test/x` or `git commit -m "build"` are never touched
 const isTestOrBuild = matchRunner(cmd);
 
-// 0. Update session telemetry & track mutating tool calls on active slice
-const telemetryDefaults = {
-  sessionId,
-  startedAt: new Date().toISOString(),
-  totalToolCalls: 0,
-  mutatingCallsOnSlice: 0,
-  currentSlice: '',
-  slicesCommitted: 0
-};
-
-let activeSliceName = '';
-if (fs.existsSync(progressPath)) {
-  try {
-    const lines = fs.readFileSync(progressPath, 'utf8').split('\n');
-    const active = lines.find((l) => /^\s*-\s*\[.\].*\[IN_PROGRESS\]/.test(l));
-    activeSliceName = active?.match(/\*\*Slice\s+([^*]+)\*\*/)?.[1]?.trim() || '';
-  } catch {}
-}
-
-const isMutatingTool = ['Edit', 'Write', 'NotebookEdit'].includes(toolName) ||
-  (toolName === 'Bash' && !/^\s*(cat|ls|git\s+status|git\s+diff|git\s+log|node\s+--test|npm\s+test|vitest|pytest)\b/.test(cmd));
-
-// Counters are recomputed from the latest stored object under the lock, so this write never drops a call record.
-const telemetry = updateTelemetry(root, (latest) => {
-  const next = { ...telemetryDefaults, ...latest };
-  next.totalToolCalls = (next.totalToolCalls || 0) + 1;
-  if (activeSliceName && activeSliceName !== next.currentSlice) {
-    next.currentSlice = activeSliceName;
-    next.mutatingCallsOnSlice = 0;
-  }
-  if (activeSliceName && isMutatingTool) {
-    next.mutatingCallsOnSlice = (next.mutatingCallsOnSlice || 0) + 1;
-  }
-  return next;
-});
-
-// 1. Reset strike counter for this session and queue batch telemetry when a test/build command succeeds
+// 1. Reset strike counter for this session and log a verify_pass event when a test/build command succeeds
 if (isTestOrBuild) {
   appendBatchEvent(root, {
     event: 'verify_pass',

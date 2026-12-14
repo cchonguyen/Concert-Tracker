@@ -193,40 +193,22 @@ test('SCOUT level routing maps facts deterministically to levels and agents', ()
   assert.match(r3.stdout, /harness:el-architect/);
 });
 
-test('session-start resets session telemetry and post-tool-scrub tracks mutating calls', () => {
+test('session-start and post-tool-scrub write no session telemetry file (retired, slice 21.267)', () => {
   const dir = makeRepo({ files: { '.spec/PROGRESS.md': SLICE('src/app.js') } });
   const START = path.join(hooksDir, 'session-start.mjs');
   const SCRUB = path.join(hooksDir, 'post-tool-scrub.mjs');
-  
-  // 1. Session start initializes telemetry
+  const env = { ...process.env, ...doctorEnv(dir), CLAUDE_PROJECT_DIR: dir };
   const rStart = spawnSync(process.execPath, [START], {
-    cwd: dir, input: JSON.stringify({ session_id: 'test-sess' }), encoding: 'utf8',
-    env: { ...process.env, ...doctorEnv(dir), CLAUDE_PROJECT_DIR: dir },
+    cwd: dir, input: JSON.stringify({ session_id: 'test-sess' }), encoding: 'utf8', env,
   });
   assert.equal(rStart.status, 0);
-  const telemPath = path.join(dir, '.spec', '.session-telemetry.json');
-  assert.equal(fs.existsSync(telemPath), true);
-  const telem = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
-  assert.equal(telem.sessionId, 'test-sess');
-  assert.equal(telem.totalToolCalls, 0);
-
-  // 2. Post tool scrub increments telemetry and mutating calls
   const rScrub = spawnSync(process.execPath, [SCRUB], {
     cwd: dir,
-    input: JSON.stringify({
-      session_id: 'test-sess',
-      tool_name: 'Edit',
-      tool_input: { file_path: path.join(dir, 'src/app.js') },
-      tool_response: { stdout: 'ok' }
-    }),
-    encoding: 'utf8',
-    env: { ...process.env, ...doctorEnv(dir), CLAUDE_PROJECT_DIR: dir },
+    input: JSON.stringify({ session_id: 'test-sess', tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_response: { stdout: 'ok' } }),
+    encoding: 'utf8', env,
   });
   assert.equal(rScrub.status, 0);
-  const updated = JSON.parse(fs.readFileSync(telemPath, 'utf8'));
-  assert.equal(updated.totalToolCalls, 1);
-  assert.equal(updated.mutatingCallsOnSlice, 1);
-  assert.equal(updated.currentSlice, '3.3');
+  assert.equal(fs.existsSync(path.join(dir, '.spec', '.session-telemetry.json')), false);
 });
 
 test('pre-tool-guard no longer locks architect-opus dispatch (upshift lock removed)', () => {

@@ -274,3 +274,11 @@ test('ACTIVE_TASK counts a marker only after the bold title or at line end', () 
   assert.equal(ACTIVE_TASK.test('- [ ] **Slice 1** `[GREEN]`: x [IN_PROGRESS]'), true);
   assert.equal(ACTIVE_TASK.test('- [ ] **Slice 2** [PENDING] `[GREEN]`: the parser counts [IN_PROGRESS] only after the title'), false);
 });
+
+test('adapter exits 0 quietly when the named hook script was retired', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const adapter = new URL('../adapter.mjs', import.meta.url).pathname;
+  const r = spawnSync(process.execPath, [adapter, 'post-tool-telemetry.mjs'], { input: '{"tool_name":"Read"}', encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stderr, '');
+});

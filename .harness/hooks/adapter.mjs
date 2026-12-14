@@ -86,6 +86,9 @@ if (isDirectRun) {
   }
 
   const scriptPath = resolveScript(targetScriptArg);
+  // A hook script that no longer exists was retired (an older plugin or settings copy can still name it,
+  // for example post-tool-telemetry.mjs, retired in slice 21.267). Allow the tool call quietly.
+  if (!fs.existsSync(scriptPath)) process.exit(0);
   const extraArgs = process.argv.slice(3);
 
   let rawInput = '';

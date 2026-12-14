@@ -64,7 +64,7 @@ test('verifyHeadTrust requires clean working tree and matching tree trailer', ()
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('detectNaturalLull flags >=40 tool calls, >=3 slices, 2-strike restore, or risk shift', () => {
+test('detectNaturalLull flags a 2-strike restore or a risk shift, and nothing on a clean repo', () => {
   const dir = makeRepo();
   fs.mkdirSync(path.join(dir, '.spec'), { recursive: true });
 
@@ -72,20 +72,14 @@ test('detectNaturalLull flags >=40 tool calls, >=3 slices, 2-strike restore, or 
   const rClean = detectNaturalLull(dir);
   assert.equal(rClean.isLull, false);
 
-  // 2. High tool call count -> lull
+  // 2. A leftover session telemetry file is ignored (counters retired in slice 21.267)
   fs.writeFileSync(
     path.join(dir, '.spec', '.session-telemetry.json'),
-    JSON.stringify({ totalToolCalls: 42, slicesCommitted: 1 })
+    JSON.stringify({ totalToolCalls: 42, slicesCommitted: 5 })
   );
-  const rCalls = detectNaturalLull(dir);
-  assert.equal(rCalls.isLull, true);
-  assert.match(rCalls.recommendation, /42/);
+  assert.equal(detectNaturalLull(dir).isLull, false);
 
   // 3. Risk shift ahead -> lull
-  fs.writeFileSync(
-    path.join(dir, '.spec', '.session-telemetry.json'),
-    JSON.stringify({ totalToolCalls: 5, slicesCommitted: 1 })
-  );
   fs.writeFileSync(
     path.join(dir, '.spec', 'PROGRESS.md'),
     [

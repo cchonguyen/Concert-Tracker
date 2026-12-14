@@ -49,17 +49,17 @@ function probeHandoff(root) {
     ok ? '.spec/SESSION_HANDOFF.md present' : '.spec/SESSION_HANDOFF.md missing');
 }
 
-function probeTelemetry(root) {
+function probeSpecWritable(root) {
   const dir = path.join(root, '.spec');
   const tmp = path.join(dir, `.doctor-write-${process.pid}-${Date.now()}.tmp`);
   try {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(tmp, 'ok', 'utf8');
     fs.rmSync(tmp, { force: true });
-    return check('telemetry-writable', 'fail', true, '.spec is writable');
+    return check('spec-writable', 'fail', true, '.spec is writable');
   } catch (err) {
     try { fs.rmSync(tmp, { force: true }); } catch {}
-    return check('telemetry-writable', 'fail', false, `cannot write under .spec: ${err.message}`);
+    return check('spec-writable', 'fail', false, `cannot write under .spec: ${err.message}`);
   }
 }
 
@@ -110,7 +110,7 @@ export function runProbes({ root, head = '', env = process.env } = {}) {
   const base = [
     probeGfCoder(dir),
     probeHandoff(dir),
-    probeTelemetry(dir),
+    probeSpecWritable(dir),
     probeEngineHash(dir),
     probePluginCurrent(dir),
   ];
