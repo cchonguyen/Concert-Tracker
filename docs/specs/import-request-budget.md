@@ -1,6 +1,6 @@
 # Import request budget (free plan)
 
-Status: approved by Charlie 2026-12-09 ("go" on the audit fix list). Audit: https://claude.ai/artifact/LJLqBTw7Qfiw85LAC94afg
+Status: approved by Charlie 2026-12-09 ("go" on the audit fix list). Slices 66.1 to 66.4 built (66.4 on 2026-12-14); 66.5 (background save) waits for a real file to fail again. Audit: https://claude.ai/artifact/LJLqBTw7Qfiw85LAC94afg
 
 ## Why
 
@@ -34,3 +34,10 @@ in-memory stores with no call or CPU ceiling, so none of the five live errors sh
 ## Not changing
 
 Matching rules, the preview, what is created, conflicts, undo and the import log stay as they are. No migration.
+
+## As built (66.4)
+
+Series are read slim rather than by name: festival names match after `normalizeName` (accents, punctuation,
+aliases), which a database filter cannot reproduce, and a missed match would create a duplicate series. So the
+festival series are read in one call with only the matched fields (no edition counts, no tours), and organizers
+and their aliases are read by kind.

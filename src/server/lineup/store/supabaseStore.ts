@@ -72,7 +72,7 @@ import {
   type SqlCanonicalEntry,
 } from '../../entities/canonicalManage';
 import { ARTIST_CLEANUP_ORDER, type ArtistCleanupReport, type ArtistCleanupRow } from '../../entities/artistCleanupCsv';
-import { ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityLink, HistoryEntry } from '../../entities/types';
+import { ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityKind, EntityLink, HistoryEntry } from '../../entities/types';
 import { checkLinks } from '../../entities/integrity';
 import type { PreflightReply } from '../../reader/guard';
 import { SHARE_EVENT_COLUMNS, type ShareLink } from '../../share/types';
@@ -540,6 +540,19 @@ export class SupabaseLineupStore implements LineupStore {
       ...this.rowToSeries({ ...r, qualifier: qualifiers.get(r.slug) }),
       editionCount: Number(r.edition_count ?? 0),
     }));
+  }
+
+  // One slim read: no edition counts (the summary function joins every edition) and no second qualifier read.
+  async listFestivalSeries(): Promise<SeriesRecord[]> {
+    const out: SeriesRecord[] = [];
+    for (let from = 0; ; from += 1000) {
+      const rows = (this.check(
+        await this.db.from('event_series').select('slug, name, kind, aliases, city, region, country').neq('kind', 'tour').order('slug').range(from, from + 999),
+        'listFestivalSeries (apply 0046_series_kind_and_place.sql)',
+      ) ?? []) as any[];
+      out.push(...rows.map((r) => this.rowToSeries(r)));
+      if (rows.length < 1000) return out;
+    }
   }
 
   async mergeSeries(keepSlug: string, dropSlug: string): Promise<MergeSummary> {
@@ -2418,10 +2431,11 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   // Every row of a table, a page at a time (PostgREST returns 1000 at most).
-  private async all(shared: string, what: string): Promise<any[]> {
+  private async all(shared: string, what: string, kind?: EntityKind): Promise<any[]> {
     const out: any[] = [];
     for (let from = 0; ; from += 1000) {
-      const rows = this.check(await this.mine(this.ent(shared).select('*')).range(from, from + 999), what) ?? [];
+      const q = this.mine(this.ent(shared).select('*'));
+      const rows = this.check(await (kind ? q.eq('kind', kind) : q).range(from, from + 999), what) ?? [];
       out.push(...rows);
       if (rows.length < 1000) return out;
     }
@@ -2468,8 +2482,8 @@ export class SupabaseLineupStore implements LineupStore {
     return this.scope ? 'user_id,id' : 'id';
   }
 
-  async listEntities() {
-    return (await this.all('entities', 'listEntities')).map((r) => this.entityFromRow(r));
+  async listEntities(opts: { kind?: EntityKind } = {}) {
+    return (await this.all('entities', 'listEntities', opts.kind)).map((r) => this.entityFromRow(r));
   }
 
   async putArtistGenres(rows: ArtistGenres[]) {
@@ -2504,8 +2518,8 @@ export class SupabaseLineupStore implements LineupStore {
     if (rows.length) this.check(await this.ent('entities').upsert(rows, { onConflict: this.entityConflict, ignoreDuplicates: true }), 'addEntities');
   }
 
-  async listEntityAliases() {
-    return (await this.all('entity_aliases', 'listEntityAliases')).map(
+  async listEntityAliases(opts: { kind?: EntityKind } = {}) {
+    return (await this.all('entity_aliases', 'listEntityAliases', opts.kind)).map(
       (r): EntityAlias => ({ entityId: r.entity_id, kind: r.kind, aliasNormalized: r[this.aliasCol] }),
     );
   }
