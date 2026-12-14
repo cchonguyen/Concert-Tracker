@@ -266,7 +266,7 @@ test('runImport creates, merges, adds email rows first, and builds on earlier me
     api,
     new Set(['sam']),
   );
-  assert.deepEqual(result, { created: 1, merged: 3, unchanged: 0, failed: [] });
+  assert.deepEqual(result, { created: 1, merged: 3, unchanged: 0, failed: [], formatNotSaved: [] });
   assert.deepEqual(calls.slice(0, 3), ['restore mail', 'add mail', 'update email-mail endDate,city,region,seen,companions']);
   assert.equal(store.get('email-mail')!.venue, 'Speedway');
   assert.deepEqual(
@@ -317,4 +317,28 @@ test('a Format column goes to the linked edition, never to the event', async () 
   const res = await runImport([{ row, choice: { kind: 'into', target: { kind: 'event', event: target } } }], api);
   assert.deepEqual(calls, [['t', { format: 'warehouse', houseRules: ['free'] }]]);
   assert.equal(res.merged, 1);
+});
+
+test('runImport: two rows into one event build on each other\'s Format, and unlinked Formats are reported', async () => {
+  const linked = { id: 'e1', name: 'Night', editionId: 'ed-1', seen: [], status: 'resolved' } as any;
+  const calls: any[] = [];
+  const api: ImportApi = {
+    create: async (text) => ({ id: 'new-1', name: text, seen: [] }) as any,
+    update: async (id, patch) => ({ ...(id === 'e1' ? linked : { id, seen: [] }), ...patch }) as any,
+    addEmail: async () => ({ events: [], imports: [] }),
+    restoreEmail: async () => undefined,
+    setFormat: async (id, choice) => { calls.push([id, choice]); return {}; },
+  };
+  const row = (id: string, format: string, name = 'Night') => ({ id, lines: [2], name, format, seen: [], companions: [], unread: [], problems: [] }) as any;
+  const target = { kind: 'event', event: linked } as any;
+  const result = await runImport(
+    [
+      { row: row('r1', 'No phones'), choice: { kind: 'into', target } },
+      { row: row('r2', 'Free'), choice: { kind: 'into', target } },
+      { row: row('r3', 'Boat party', 'Unlinked show'), choice: { kind: 'new' } },
+    ],
+    api,
+  );
+  assert.deepEqual(calls.map(([, c]) => c.houseRules), [['no_phones'], ['free', 'no_phones']]);
+  assert.deepEqual(result.formatNotSaved.map((r) => r.id), ['r3']);
 });

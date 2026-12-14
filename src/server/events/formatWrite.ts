@@ -47,9 +47,13 @@ export async function setEditionFormat(
   const rulesTaken = choice.houseRules !== undefined && (edition.houseRules?.length ?? 0) > 0 && !sameRules(edition.houseRules, choice.houseRules);
   if (!owner && choice.format === null) return { ok: false, status: 403, error: 'Only the owner can clear a Format.' };
   if (!owner && (formatTaken || rulesTaken)) {
-    const open = (await store.listReviewItems({ status: 'open', kind: 'format_suggestion' })).find(
-      (r) => r.editionId === editionId && (r.payload as { format?: unknown }).format === (choice.format ?? null),
-    );
+    // The same request (Format and house rules) already waiting counts once; a different one is a new item.
+    const wantRules = choice.houseRules ? [...choice.houseRules].sort() : null;
+    const open = (await store.listReviewItems({ status: 'open', kind: 'format_suggestion' })).find((r) => {
+      const p = r.payload as { format?: unknown; houseRules?: unknown };
+      const rules = Array.isArray(p.houseRules) ? [...(p.houseRules as string[])].sort() : null;
+      return r.editionId === editionId && (p.format ?? null) === (choice.format ?? null) && JSON.stringify(rules) === JSON.stringify(wantRules);
+    });
     if (open) return { ok: true, applied: false, proposed: true, itemId: open.id };
     const item = await store.addReviewItem({
       kind: 'format_suggestion',

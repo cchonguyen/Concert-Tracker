@@ -143,7 +143,7 @@ test('runImport folds export rows into their events through PATCH, filling only 
   const events = [show, other];
   const items = list.rows.map((row) => ({ row, choice: { kind: 'into' as const, target: findMatches(row, events, []).exact! } }));
   const result = await runImport(items, api);
-  assert.deepEqual(result, { created: 0, merged: 1, unchanged: 1, failed: [] });
+  assert.deepEqual(result, { created: 0, merged: 1, unchanged: 1, failed: [], formatNotSaved: [] });
   assert.deepEqual(patches, [{ id: 'e2', patch: { rating: 3 } }]);
 });
 

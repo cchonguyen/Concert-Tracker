@@ -100,3 +100,27 @@ test('accepting writes the Format with its quote and adds house rules without re
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('quotes must say the value as a whole word', () => {
+  assert.equal(quoteBacksValue('Underground rave', 'A brave new lineup for the season'), false);
+  assert.equal(quoteBacksValue('Free', 'A carefree summer night'), false);
+  assert.equal(quoteBacksValue('Underground rave', 'An all-night rave under the bridge'), true);
+  assert.equal(quoteBacksValue('Free', 'Entry is free before 11'), true);
+});
+
+test('accepting a member\'s house-rule proposal sets their list, an empty one included; a quote adds its rule', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'format-accept-member-'));
+  try {
+    const store = new FileLineupStore(dir);
+    await writeEdition(store, { edition: edition({ houseRules: ['age_21'] }), actor: 'owner', reason: 'create' });
+    const item = (payload: Record<string, unknown>) => ({ id: 'i', kind: 'format_suggestion', editionId: 'ed-1', payload, status: 'open', createdAt: '' }) as ReviewQueueItem;
+    const cleared = await acceptFormatSuggestion(store, item({ format: null, houseRules: [], by: 'member' }));
+    assert.equal(cleared.edition.houseRules ?? null, null);
+    const set = await acceptFormatSuggestion(store, item({ format: null, houseRules: ['free'], by: 'member' }));
+    assert.deepEqual(set.edition.houseRules, ['free']);
+    const added = await acceptFormatSuggestion(store, item({ format: null, houseRules: ['no_phones'], by: 'quote', quote: 'No phones on the floor', url: 'https://x.test' }));
+    assert.deepEqual(added.edition.houseRules, ['free', 'no_phones']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

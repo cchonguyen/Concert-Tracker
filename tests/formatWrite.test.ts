@@ -85,3 +85,18 @@ test('linked events show the edition Format without storing it', () => {
   assert.equal(out.format, 'Indoor');
   assert.equal(resolveEvent(e, edition()).editionFormat, undefined);
 });
+
+test('a member\'s different house-rule request is a new suggestion, not folded into another waiting one', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'format-write-dedupe-'));
+  try {
+    const store = new FileLineupStore(dir);
+    await writeEdition(store, { edition: edition({ houseRules: ['age_21'] }), actor: 'owner', reason: 'create' });
+    const first = await store.addReviewItem({ kind: 'format_suggestion', editionId: 'ed-1', payload: { editionName: 'Night', format: null, houseRules: ['no_phones'], by: 'quote' } });
+    const r = await setEditionFormat(store, 'ed-1', { houseRules: ['age_21', 'free'] }, { role: 'member', userId: 'm1' });
+    assert.equal(r.ok && !r.applied && r.itemId !== first.id, true, 'a new item for a different request');
+    const again = await setEditionFormat(store, 'ed-1', { houseRules: ['free', 'age_21'] }, { role: 'member', userId: 'm2' });
+    assert.equal(again.ok && !again.applied && r.ok && !r.applied && again.itemId === r.itemId, true, 'the same request waits once');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

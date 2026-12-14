@@ -58,8 +58,9 @@ export async function venueLabelMap(store: LineupStore): Promise<Map<string, str
 
 export function guessForEdition(e: Pick<EditionHeader, 'name' | 'seriesKind' | 'startDate' | 'endDate' | 'venue'>, labels: Map<string, string[]>): FormatGuess | null {
   let festivalReason: string | undefined;
+  // Same order as eventScale (scale.ts): a tour series is never a festival, however many nights.
   if (e.seriesKind === 'festival') festivalReason = 'Festival series';
-  else if (e.startDate && e.endDate && e.endDate > e.startDate) {
+  else if (e.seriesKind !== 'tour' && e.startDate && e.endDate && e.endDate > e.startDate) {
     festivalReason = `${Math.round((Date.parse(e.endDate) - Date.parse(e.startDate)) / DAY_MS) + 1} days`;
   }
   return guessFormat({

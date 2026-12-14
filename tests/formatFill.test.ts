@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import { writeEdition } from '../src/server/canon/editions.ts';
-import { applyFormatFill, FORMAT_FILL_BATCH, FORMAT_GUESS_ACTOR, FORMAT_WRITE_COST, planFormatFill } from '../src/server/events/formatFill.ts';
+import { applyFormatFill, FORMAT_FILL_BATCH, FORMAT_GUESS_ACTOR, FORMAT_WRITE_COST, guessForEdition, planFormatFill } from '../src/server/events/formatFill.ts';
 import type { Edition } from '../src/server/lineup/types.ts';
 import type { Entity } from '../src/server/entities/types.ts';
 
@@ -86,4 +86,10 @@ test('a production-sized batch fits the Workers Free budget, and a short budget 
     assert.equal(r.filled.length + r.left, 3);
     assert.ok(r.left >= 1);
   });
+});
+
+test('a multi-night tour edition is never guessed a Festival (same order as scale.ts)', () => {
+  const two = { name: 'Some Artist Live', startDate: '2025-05-02', endDate: '2025-05-03' };
+  assert.equal(guessForEdition({ ...two, seriesKind: 'tour' }, new Map())?.format === 'festival', false);
+  assert.equal(guessForEdition({ ...two }, new Map())?.format, 'festival');
 });

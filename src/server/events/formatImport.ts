@@ -27,10 +27,22 @@ const flat = (s: string) => s.toLowerCase().replace(/[‘’“”]/g, "'").repl
 // The quote must itself say the value: one telling word of its label (or the label itself) appears in it.
 export function quoteBacksValue(label: string, quote: string): boolean {
   const q = flat(quote);
-  if (q.includes(flat(label))) return true;
+  if (hasWords(q, flat(label))) return true;
   const age = /^(\d{2})\+$/.exec(label.trim());
   if (age) return new RegExp(`\\b${age[1]}\\b(\\s*(years?|yrs?)( of age)?)?\\s*(and|or|&)\\s*(older|over|up)`).test(q);
-  return flat(label).split(/[^a-z0-9+]+/).filter((w) => w.length > 2 && !STOP.has(w)).some((w) => q.includes(w));
+  // Whole words only: "rave" must not pass on "brave", nor "free" on "carefree".
+  return flat(label)
+    .split(/[^a-z0-9+]+/)
+    .filter((w) => w.length > 2 && !STOP.has(w))
+    .some((w) => hasWords(q, w));
+}
+
+// The phrase as whole words in the text, plurals allowed: "rave" is not in "brave", "free" is not in "carefree",
+// but "concert" is in "concerts".
+function hasWords(text: string, phrase: string): boolean {
+  const esc = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const plural = /[a-z]$/.test(phrase) ? '(e?s)?' : '';
+  return new RegExp(`(^|[^a-z0-9])${esc}${plural}($|[^a-z0-9])`).test(text);
 }
 
 // Quote rows to review items. Unknown values, unknown editions, rows whose quote does not say the value,
@@ -71,23 +83,30 @@ function keyOf(p: Record<string, unknown>): string {
   return rules.length === 1 ? `rule:${rules[0]}` : `rules:${rules.join(',')}`;
 }
 
-// Applies one format_suggestion: the Format replaces the edition's (the owner chose it), house rules are added.
+// Applies one format_suggestion: the Format replaces the edition's (the owner chose it). A quote adds its house
+// rule; a member's proposal is the whole list they picked (on the event page), so accepting it sets that list,
+// an empty one included.
 export async function acceptFormatSuggestion(store: LineupStore, item: ReviewQueueItem): Promise<{ edition: Edition; changeId: string | null }> {
   const edition = item.editionId ? await store.getEdition(item.editionId) : null;
   if (!edition) throw Object.assign(new Error('That item\'s edition no longer exists.'), { status: 404 });
   const p = item.payload as { format?: unknown; houseRules?: unknown; by?: unknown; quote?: unknown; url?: unknown };
   const format = typeof p.format === 'string' && isFormatKey(p.format) ? p.format : undefined;
   const rules = Array.isArray(p.houseRules) ? p.houseRules.filter((r): r is string => typeof r === 'string' && isHouseRuleKey(r)) : [];
-  if (!format && !rules.length) throw Object.assign(new Error('That suggestion has no Format or house rule.'), { status: 400 });
+  const memberList = p.by === 'member' && Array.isArray(p.houseRules);
+  if (!format && !rules.length && !memberList) throw Object.assign(new Error('That suggestion has no Format or house rule.'), { status: 400 });
   const reason: FormatReason = p.by === 'quote' && typeof p.quote === 'string'
     ? { by: 'quote', reason: 'Quoted from a page, accepted by the owner', quote: p.quote, ...(typeof p.url === 'string' ? { url: p.url } : {}) }
     : { by: 'owner', reason: 'A member\'s suggestion, accepted by the owner' };
-  const houseRules = rules.length ? [...new Set([...(edition.houseRules ?? []), ...rules])].sort() : undefined;
+  const houseRules = memberList
+    ? [...new Set(rules)].sort()
+    : rules.length
+      ? [...new Set([...(edition.houseRules ?? []), ...rules])].sort()
+      : undefined;
   const next: Edition = {
     ...edition,
     updatedAt: new Date().toISOString(),
     ...(format ? { format, formatReason: reason } : {}),
-    ...(houseRules ? { houseRules } : {}),
+    ...(houseRules ? { houseRules: houseRules.length ? houseRules : null } : {}),
   };
   const written = await writeEdition(store, { edition: next, before: edition, actor: 'owner', reason: 'format suggestion accepted' });
   return { edition: next, changeId: written.change?.id ?? null };
