@@ -34,7 +34,7 @@ import type { GenreVocabChange, GenreVocabulary, VocabGenre } from '../../events
 import { ArtistOrbitError, checkOrbitActor, normalizeArtistOrbits, type ArtistOrbit, type ArtistOrbitChange, type ArtistOrbitMeta } from '../../events/artistOrbits';
 import { diffEvent, type ActivityDraft, type ActivityEntry } from '../../events/activityLog';
 import { isCiphertext } from '../../auth/vault';
-import { ArtistAliasRow, ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityLink, HistoryEntry } from '../../entities/types';
+import { ArtistAliasRow, ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityKind, EntityLink, HistoryEntry } from '../../entities/types';
 import {
   pickMergedPortrait,
   portraitsForCanonicalApply,
@@ -435,6 +435,11 @@ export class FileLineupStore implements LineupStore {
         .slice(0, limit)
         .map((s) => ({ ...s, editionCount: counts.get(s.slug) ?? 0 })),
     );
+  }
+
+  async listFestivalSeries(): Promise<SeriesRecord[]> {
+    const state = await this.load();
+    return clone(Object.values(state.series).map((s) => this.normalizeSeriesRecord(s)).filter((s) => s.kind !== 'tour'));
   }
 
   async mergeSeries(keepSlug: string, dropSlug: string): Promise<MergeSummary> {
@@ -2256,16 +2261,18 @@ export class FileLineupStore implements LineupStore {
     };
   }
 
-  async listEntities() {
-    return this.listEntitiesFor(undefined);
+  async listEntities(opts: { kind?: EntityKind } = {}) {
+    const all = await this.listEntitiesFor(undefined);
+    return opts.kind ? all.filter((e) => e.kind === opts.kind) : all;
   }
 
   async addEntities(entities: Entity[]) {
     return this.addEntitiesFor(undefined, entities);
   }
 
-  async listEntityAliases() {
-    return this.listEntityAliasesFor(undefined);
+  async listEntityAliases(opts: { kind?: EntityKind } = {}) {
+    const all = await this.listEntityAliasesFor(undefined);
+    return opts.kind ? all.filter((a) => a.kind === opts.kind) : all;
   }
 
   async addEntityAliases(aliases: EntityAlias[]) {

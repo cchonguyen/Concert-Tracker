@@ -166,7 +166,7 @@ export async function commitFestivalsChunk(input: FestivalCommitInput): Promise<
     // The owner's own record of this name, if any, gives the shared record its id, so both stay one organization.
     const own = orgStore === store
       ? undefined
-      : (await store.listEntities()).find((e) => e.kind === 'organization' && !e.mergedIntoId && e.nameNormalized === key);
+      : (await store.listEntities({ kind: 'organization' })).find((e) => e.kind === 'organization' && !e.mergedIntoId && e.nameNormalized === key);
     let entity: Entity;
     if (own) {
       entity = own;

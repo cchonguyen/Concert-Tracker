@@ -110,12 +110,14 @@ async function readFestivalCatalog(
   brands: BrandStore,
   organizations: LineupStore = store,
 ): Promise<{ catalog: FestivalCatalog; seriesNames: Map<string, string> }> {
+  // Organizations only, and festival series without edition counts: a save request repeats this read, and every
+  // record or count it does not need costs CPU and rows on the free plan.
   const [entities, entityAliases, brandRows, links, series] = await Promise.all([
-    organizations.listEntities(),
-    organizations.listEntityAliases(),
+    organizations.listEntities({ kind: 'organization' }),
+    organizations.listEntityAliases({ kind: 'organization' }),
     brands.listBrands(),
     brands.listSeriesLinks(),
-    store.listSeries({ limit: 5000 }),
+    store.listFestivalSeries ? store.listFestivalSeries() : store.listSeries({ limit: 5000 }),
   ]);
   const orgAliases = new Map<string, string[]>();
   for (const a of entityAliases) {

@@ -80,6 +80,7 @@ function fakeStore(data: Data): LineupStore {
     findVenueByAlias: async () => null,
     findVenuesByAliases: async () => new Map(),
     listSeries: async () => data.series,
+    listFestivalSeries: async () => data.series.filter((s: { kind?: string }) => s.kind !== 'tour'),
     listEntities: async () => data.entities,
     listEntityAliases: async () => data.entityAliases,
     listArtists: async () => data.artists,
