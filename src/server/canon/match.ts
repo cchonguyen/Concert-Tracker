@@ -17,6 +17,7 @@ import { editionKeyFor, normalizeName, seriesSlugFor } from '../lineup/text';
 import { cleanSeriesName, findSeries } from '../lineup/seriesResolve';
 import { writeEdition } from './editions';
 import { autoMergeZeroLineupGroup } from '../lineup/canonicalIngest';
+import { resolveVenue } from './venueResolve';
 
 const SCAN_LIMIT = 5000;
 const YEAR_WORD = /^\d{4}$/;
@@ -316,11 +317,11 @@ export async function upsertOccurrence(store: LineupStore, input: UpsertOccurren
     return { action: 'ambiguous', suggestedWith: m.editions.map((e) => e.id) };
   }
 
-  // "City, ST" is split in code (splitCity), so the edition gets the bare city and its state. The venue record keeps
-  // the city as given, so its id does not change; it stores the state beside it.
+  // "City, ST" is split in code (splitCity), so the edition gets the bare city and its state. The venue is found or
+  // created through resolveVenue, which reuses a same-named venue in the same place (venueResolve.ts).
   const place = splitCity({ city: input.city?.trim() || undefined, region: input.region?.trim() || undefined, country: input.country?.trim() || undefined });
   const getVenue = async () =>
-    input.venue?.trim() ? store.upsertVenue({ name: input.venue.trim(), city: input.city, region: place.region, country: input.country }) : null;
+    input.venue?.trim() ? resolveVenue(store, { name: input.venue.trim(), city: input.city, region: place.region, country: input.country }) : null;
 
   if (m.kind === 'same') {
     const cur = m.edition;

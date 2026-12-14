@@ -12,6 +12,7 @@ import type { ImportKind, ParsedTour, TourRow } from './csv';
 import { artistMatchesOf, type DryRunResult, type DryRunRow, type SeriesTarget, type TourCatalog } from './dryRun';
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
 import { differentIdsReason, loadArtistIds } from '../entities/sameArtist';
+import { resolveVenue } from '../canon/venueResolve';
 
 export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
 
@@ -425,7 +426,7 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
           const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
           venueRow = venueUpserts.get(vKey) ?? null;
           if (!venueRow) {
-            venueRow = await store.upsertVenue({
+            venueRow = await resolveVenue(store, {
               name: row.venue,
               city: row.city || undefined,
               region: row.region || undefined,
