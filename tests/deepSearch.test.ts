@@ -180,3 +180,44 @@ test('deep search keeps a pick made while it ran', async () => {
   assert.equal(mem.get().city, 'Los Angeles');
   assert.equal(mem.get().details.candidates.length, 0);
 });
+
+// Production-sized check: settings, spend guards and the ai_calls log on the Supabase store, every fetch and model
+// call charged, the event store charged one call per read or write. One message must stay inside 45.
+test('one deep search message stays inside the Worker subrequest budget', async () => {
+  const { fakeSupabase, inWorkerBudget } = await import('./helpers/fakeSupabase.ts');
+  const { SupabaseLineupStore } = await import('../src/server/lineup/store/supabaseStore.ts');
+  const { currentBudget } = await import('../src/server/lineup/budget.ts');
+  // The live guard is one reader_preflight and one reader_settle call per model call (migration 0040).
+  const fake = fakeSupabase({ rpc: { reader_preflight: () => ({ ok: true }), reader_settle: () => null } });
+  const store = new SupabaseLineupStore(fake.db as any);
+  const charged: Generator = {
+    model: 'fake-lite',
+    async generate() {
+      currentBudget()?.take();
+      return { text: JSON.stringify(answer), promptTokens: 10, candidatesTokens: 10, thoughtsTokens: 0 };
+    },
+  };
+  const quota = new QuotaLedger(store, { provider: 'gemini', model: 'fake-lite', dailyLimit: 50, perMinute: 100 });
+  const reader = guardedFromGemini(charged as never, store, quota, () => NOW, readReaderConfig({}));
+  const pages = ['https://a.example/1', 'https://b.example/2', 'https://c.example/3', URL_A, 'https://e.example/5'];
+  const { fetcher: raw } = fakeFetcher({
+    'https://api.search.brave.com/': braveReply(pages),
+    'https://a.example/1': { body: '<p>Not it</p>' },
+    'https://b.example/2': { body: '<p>Not it either</p>' },
+    'https://c.example/3': { body: PAGE },
+    [URL_A]: { body: PAGE },
+    'https://e.example/5': { body: PAGE },
+  });
+  const fetcher = braveCapFetcher({ get: async (u, i) => { currentBudget()?.take(); return raw.get(u, i); } }, store, () => NOW);
+  const ev = researched('Porter Robinson Oct 5 2024', { venue: 'Greek Theatre' });
+  let cur = ev;
+  const events = {
+    getEvent: async () => { currentBudget()?.take(); return cur; },
+    putEvent: async (e: LoggedEvent) => { currentBudget()?.take(); cur = e; },
+  };
+  const run = await inWorkerBudget(() => runDeepSearch({ store: events, settings: store, reader, fetcher, braveKey: 'k', now: NOW }, ev.id));
+  assert.equal(run.error, undefined);
+  assert.equal(run.value, 'found');
+  // The worker adds refusals load and save and one trace row: 3 more.
+  assert.ok(run.used + 3 <= 45, `used ${run.used} of 45`);
+});
