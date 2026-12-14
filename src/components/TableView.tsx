@@ -18,7 +18,7 @@ import type { LineupFacts, LineupSummary, LoggedEvent } from '../services/lineup
 import { DateStack } from './ui/DateStack';
 import { priceLabel } from '../services/money';
 import { useFx } from './useFx';
-import { artistsOf, eventYear, formatOf, kindLabel, whenLabel } from '../services/format';
+import { artistsOf, eventYear, formatOf, isGuessedFormat, kindLabel, whenLabel } from '../services/format';
 import { exportCsv } from './DataActions';
 import { useToast } from './ui/Toast';
 import { BackToTop } from './ui/BackToTop';
@@ -162,8 +162,14 @@ const DateCell: React.FC<{ e: LoggedEvent }> = ({ e }) => {
 const toEventKind = (kind: string): EventKind =>
   kind === 'Festival' ? 'festival' : kind === 'Concert' ? 'show' : 'unknown';
 
-const FormatChip: React.FC<{ value: string }> = ({ value }) => (
-  <span className="rounded-control bg-surface-3 px-1.5 py-0.5 text-[11px] text-text-muted">{value}</span>
+const FormatChip: React.FC<{ value: string; inferred?: string }> = ({ value, inferred }) => (
+  <span
+    className={`rounded-control bg-surface-3 px-1.5 py-0.5 text-[11px] text-text-muted${inferred ? ' italic' : ''}`}
+    title={inferred ? `Inferred: ${inferred}` : undefined}
+  >
+    {value}
+    {inferred ? ' · Inferred' : ''}
+  </span>
 );
 
 const DetailsCell: React.FC<{
@@ -199,7 +205,7 @@ const DetailsCell: React.FC<{
         </span>
       )}
       {formats.map((f) => (
-        <FormatChip key={f} value={f} />
+        <FormatChip key={f} value={f} inferred={isGuessedFormat(e.editionFormatReason) ? e.editionFormatReason?.reason : undefined} />
       ))}
     </div>
   );

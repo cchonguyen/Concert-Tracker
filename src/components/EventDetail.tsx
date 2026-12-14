@@ -23,7 +23,7 @@ import {
   sharedVenueNamesOnce,
 } from '../services/lineupApi';
 import { editionUrl, isModifiedClick, rememberManageSearch } from '../services/manageNav';
-import { artistsOf, dateConfirmations, datesBetween, formatsOf, matchNames, pastArtistNames, pastCompanionNames, pastSets, supportOf, weekendLabel, weatherLine, whenLabel } from '../services/format';
+import { artistsOf, dateConfirmations, datesBetween, formatsOf, isGuessedFormat, matchNames, pastArtistNames, pastCompanionNames, pastSets, supportOf, weekendLabel, weatherLine, whenLabel } from '../services/format';
 import { actSets, setLabel } from '../server/events/sets';
 import { eventScale, KIND_LABELS, lineupFacts } from '../server/events/scale';
 import { LineupReview } from './LineupReview';
@@ -1704,6 +1704,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
     ...(event.editionHouseRules ?? []).map((k) => HOUSE_RULES.find((r) => r.key === k)?.label).filter(Boolean),
   ].filter(Boolean).join(' · ');
   const setting = settingOf(event.editionFormat);
+  const formatGuessed = isGuessedFormat(event.editionFormatReason);
   const retrySaves = () => {
     const { track: rest, patches } = takeFailed(trackRef.current);
     update(() => rest);
@@ -2410,7 +2411,14 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
             <ReadRow
               icon={Tag}
               label="Format"
-              value={formatShown ? (setting ? `${formatShown} · ${SETTING_LABELS[setting]}` : formatShown) : undefined}
+              value={
+                formatShown ? (
+                  <span className={formatGuessed ? 'italic text-text-muted' : undefined} title={formatGuessed ? `Inferred: ${event.editionFormatReason?.reason}` : undefined}>
+                    {setting ? `${formatShown} · ${SETTING_LABELS[setting]}` : formatShown}
+                    {formatGuessed ? ' · Inferred' : ''}
+                  </span>
+                ) : undefined
+              }
               emptyText={event.editionId ? "Not set" : "Link this event to set a Format"}
               flash={flashing.includes("format")}
               open={openRow === "format"}
@@ -2426,7 +2434,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
                       onHouseRules={(houseRules) => void saveFormat({ houseRules })}
                     />
                     {event.editionFormatReason && (
-                      <p className="text-xs text-text-muted">Why: {event.editionFormatReason.reason}{event.editionFormatReason.quote ? ` ("${event.editionFormatReason.quote}")` : ""}</p>
+                      <p className="text-xs text-text-muted">{formatGuessed ? 'Inferred: ' : 'Why: '}{event.editionFormatReason.reason}{formatGuessed && event.editionFormatReason.inputs?.length ? ` (from ${event.editionFormatReason.inputs.join('; ')})` : ''}{event.editionFormatReason.quote ? ` ("${event.editionFormatReason.quote}")` : ""}</p>
                     )}
                     {formatsOf(event.format).length > 0 && (
                       <p className="text-xs text-text-muted">Your old note: {formatsOf(event.format).join(", ")}</p>
