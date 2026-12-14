@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { currentBudget } from '../lineup/budget';
 
 // Your Google Sheet, linked in the Table view ("Sync with Google Sheets").
 // You sign in once with the same Google client as Check email, asking only
@@ -118,7 +119,9 @@ export function createSheets(clientId: string, clientSecret: string): SheetsApi 
     return body;
   }
 
+  // Every Sheets call is charged to the request budget like any other fetch (src/server/lineup/budget.ts).
   async function token(form: Record<string, string>, what: string): Promise<Json> {
+    currentBudget()?.take();
     const res = await fetch(TOKEN, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -136,9 +139,11 @@ export function createSheets(clientId: string, clientSecret: string): SheetsApi 
   }
 
   async function call(refreshToken: string, url: string, what: string, init: RequestInit = {}): Promise<Json> {
+    const auth = `Bearer ${await access(refreshToken)}`;
+    currentBudget()?.take();
     const res = await fetch(url, {
       ...init,
-      headers: { authorization: `Bearer ${await access(refreshToken)}`, 'content-type': 'application/json', ...(init.headers ?? {}) },
+      headers: { authorization: auth, 'content-type': 'application/json', ...(init.headers ?? {}) },
     });
     return json(res, what);
   }

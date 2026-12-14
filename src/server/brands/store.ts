@@ -1,6 +1,7 @@
 // Applies and undoes brand changes through a small store (Global Editions).
 // The plans come from plan.ts; this file loads the rows, writes them and records history.
 // Owner-only callers use these; nothing here writes a personal field.
+import { dbError } from '../lineup/budget';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   BrandError,
@@ -174,7 +175,7 @@ export async function findOrCreateBrandId(db: SupabaseClient, rawName: string): 
   const key = brandKey(name);
   const lookup = async () => {
     const res = await db.from('brands').select('id').eq('name_key', key).maybeSingle();
-    if (res.error) throw new Error(`findOrCreateBrandId: ${res.error.message}`);
+    if (res.error) throw dbError(res.error, `findOrCreateBrandId: ${res.error.message}`);
     return (res.data as { id: string } | null)?.id ?? null;
   };
   const existing = await lookup();
@@ -185,13 +186,13 @@ export async function findOrCreateBrandId(db: SupabaseClient, rawName: string): 
   // Another save may have created the same brand between the lookup and the insert.
   const again = await lookup();
   if (again) return again;
-  throw new Error(`findOrCreateBrandId: ${ins.error.message}`);
+  throw dbError(ins.error, `findOrCreateBrandId: ${ins.error.message}`);
 }
 
 // Supabase store. Tables: brands, event_series (brand_id), brand_history (migrations 0047, 0048).
 export function createSupabaseBrandStore(db: SupabaseClient): BrandStore {
   const fail = (what: string, error: { message: string } | null) => {
-    if (error) throw new Error(`${what}: ${error.message}`);
+    if (error) throw dbError(error, `${what}: ${error.message}`);
   };
   // organization_ids (migration 0080) holds every organizer; a row with an empty list and an organization_id
   // reads as that one organizer.

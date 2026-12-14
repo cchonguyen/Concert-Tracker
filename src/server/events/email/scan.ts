@@ -1,4 +1,5 @@
 import type { LineupStore } from '../../lineup/store/types';
+import { currentBudget } from '../../lineup/budget';
 import { listResolvedEvents } from '../inherit';
 import { GmailApi, GmailReadError } from './gmail';
 import { fillPrice, mergeImports, pricesFromImports, READERS, readEmails } from './imports';
@@ -14,6 +15,14 @@ export const SCAN_SETTING = 'email_scan';
 export const SCAN_BATCH = 4;
 const QUEUE_MS = 30 * 60 * 1000; // an unfinished check searches again after this
 const DAY_MS = 864e5;
+// A Gmail search can take up to 5 pages, and the step still reads and saves after it: a search starts only with
+// this many subrequests left. The rest wait for the next call (Workers Free allows 50 a request).
+const SEARCH_ROOM = 16;
+
+function budgetLeft(): number {
+  const b = currentBudget();
+  return b ? b.limit - b.reserve - (b.hold ?? 0) - b.used : Number.POSITIVE_INFINITY;
+}
 
 export interface GmailSetting {
   refreshToken: string;
@@ -44,6 +53,8 @@ export interface ScanSetting extends ScanCursor {
   // What this check still has to read, per search (a seller's domain,
   // "forwards" or "prices"), from one round of Gmail searches.
   queue?: Array<{ search: string; listedAt: string; ids: string[] }>;
+  // Searches of this round not run yet because the request ran out of room; the next call runs them.
+  unsearched?: string[];
 }
 
 export interface ScanStep {
@@ -96,8 +107,12 @@ export async function scanStep(store: LineupStore, gmail: GmailApi, now: Date, b
   // calls, so each call only reads a few messages (Gmail limits how fast an
   // app may ask). A check left unfinished for a while searches again.
   state.prices ??= { read: [] };
-  if (!state.queue?.some((t) => t.ids.length) || now.getTime() - Date.parse(state.queue[0]?.listedAt ?? '') > QUEUE_MS) {
-    state.queue = await search(gmail, login.refreshToken, state, existing, now);
+  const stale = now.getTime() - Date.parse(state.queue?.[0]?.listedAt ?? '') > QUEUE_MS;
+  if (!state.queue?.some((t) => t.ids.length) || stale) {
+    const only = !stale && state.unsearched?.length ? new Set(state.unsearched) : undefined;
+    const found = await search(gmail, login.refreshToken, state, existing, now, only);
+    state.queue = only ? [...(state.queue ?? []), ...found.queue] : found.queue;
+    state.unsearched = found.unsearched.length ? found.unsearched : undefined;
   }
   const todo = state.queue.find((t) => t.ids.length);
   const cursor = todo && todo.search !== 'prices' ? cursorOf(todo.search) : undefined;
@@ -132,7 +147,8 @@ export async function scanStep(store: LineupStore, gmail: GmailApi, now: Date, b
   // How far your mail has been read, for the page: the furthest any search got.
   const furthest = cursors.map((c) => c.scannedThrough).filter((t): t is string => Boolean(t)).sort().pop();
   if (furthest && (!state.scannedThrough || furthest > state.scannedThrough)) state.scannedThrough = furthest;
-  const remaining = state.queue.reduce((n, t) => n + t.ids.length, 0);
+  // A search still to run counts as one more to do, so the page calls again.
+  const remaining = state.queue.reduce((n, t) => n + t.ids.length, 0) + (state.unsearched?.length ? 1 : 0);
   if (!remaining) {
     state.lastCheckedAt = now.toISOString();
     state.queue = [];
@@ -158,20 +174,27 @@ async function search(
   state: ScanSetting,
   existing: EmailImport[],
   now: Date,
-): Promise<NonNullable<ScanSetting['queue']>> {
+  only?: Set<string>,
+): Promise<{ queue: NonNullable<ScanSetting['queue']>; unsearched: string[] }> {
   const listedAt = now.toISOString();
-  const searches: Array<[string, string, ScanCursor]> = READERS.map((r) => [r.domain, sellerQuery(r), state.sellers![r.domain]]);
-  searches.push(['forwards', forwardQuery(), state.forwards!]);
-  const known = new Set(existing.flatMap((r) => r.messages.map((m) => m.id)));
+  const all: Array<[string, string, ScanCursor]> = READERS.map((r) => [r.domain, sellerQuery(r), state.sellers![r.domain]]);
+  all.push(['forwards', forwardQuery(), state.forwards!]);
+  const searches = only ? all.filter(([key]) => only.has(key)) : all;
+  const known = new Set([...existing.flatMap((r) => r.messages.map((m) => m.id)), ...(state.queue ?? []).flatMap((t) => t.ids)]);
   const queue: NonNullable<ScanSetting['queue']> = [];
+  const unsearched: string[] = [];
   for (const [key, query, cursor] of searches) {
+    if (budgetLeft() < SEARCH_ROOM) {
+      unsearched.push(key);
+      continue;
+    }
     const ids = (await gmail.listIds(refreshToken, since(query, cursor)))
-      .filter((id) => !known.has(id) && !searches.some(([, , c]) => id in c.recent))
+      .filter((id) => !known.has(id) && !all.some(([, , c]) => id in c.recent))
       .reverse();
     ids.forEach((id) => known.add(id));
     queue.push({ search: key, listedAt, ids });
   }
-  if (!state.prices?.done) {
+  if (!only && !state.prices?.done) {
     const reread = new Set(state.prices?.read ?? []);
     const ids = existing
       .filter((r) => (r.status === 'new' || r.status === 'added') && r.ticketPrice === undefined)
@@ -179,7 +202,7 @@ async function search(
     queue.push({ search: 'prices', listedAt, ids });
     if (!ids.length) state.prices = { done: true, read: [] };
   }
-  return queue;
+  return { queue, unsearched };
 }
 
 // The price from an email already on a row, filled into that row only.

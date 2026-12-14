@@ -8,6 +8,7 @@ import { createGeminiReader } from './geminiAdapter';
 import { checkGuards, recordOutcome } from './guard';
 import { estimateCostUsd } from './pricing';
 import { ReaderBusyError, type ExtractedFormat, type ReaderClient, type ReaderOutcome, type ReaderResult, type ReaderUsage } from './types';
+import { currentBudget } from '../lineup/budget';
 
 export interface CallContext<T = unknown> {
   feature: AiCallFeature;
@@ -63,6 +64,9 @@ export function createGuardedReader(opts: GuardedReaderOptions): GuardedReader {
     maxOutputTokens: number,
     call: () => Promise<{ usage: ReaderUsage | null; ok: boolean; reason?: 'invalid_json' | 'input_too_large'; value?: T }>,
   ): Promise<{ ok: boolean; reason?: 'invalid_json' | 'input_too_large'; value?: T; usage: ReaderUsage | null }> {
+    // The model call is a fetch: charge it to the request budget before any guard runs, so a spent budget stops
+    // here as a BudgetExhausted with nothing reserved, logged or counted against the breaker.
+    currentBudget()?.take();
     const now = clock();
     const row: AiCallRow = {
       id: crypto.randomUUID(),

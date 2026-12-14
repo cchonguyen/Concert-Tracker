@@ -1,3 +1,4 @@
+import { dbError } from '../lineup/budget';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Email preferences and sent-email timestamps (migration 0028_email_notifications.sql).
@@ -102,7 +103,7 @@ export function supabaseEmailPreferences(db: SupabaseClient): EmailPreferenceSto
         welcome_sent_at: current.welcomeSentAt,
         updated_at: now,
       });
-      if (error) throw new Error(`email_preferences: ${error.message}`);
+      if (error) throw dbError(error, `email_preferences: ${error.message}`);
       return { ...current, optedOut: Boolean(optedOut), optedOutAt };
     },
     async markEmailSent(email, kind, now = new Date().toISOString()) {
@@ -116,7 +117,7 @@ export function supabaseEmailPreferences(db: SupabaseClient): EmailPreferenceSto
         welcome_sent_at: kind === 'welcome' ? now : current.welcomeSentAt,
         updated_at: now,
       });
-      if (error) throw new Error(`email_preferences: ${error.message}`);
+      if (error) throw dbError(error, `email_preferences: ${error.message}`);
     },
   };
 }

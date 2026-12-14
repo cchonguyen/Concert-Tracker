@@ -63,7 +63,7 @@ import {
   type UserScope,
 } from './types';
 import { normalizeName } from '../normalizeName';
-import { runReserved } from '../budget';
+import { runReserved, dbError } from '../budget';
 import {
   pickMergedPortrait,
   portraitsForCanonicalApply,
@@ -149,7 +149,7 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   private check<T>(result: { data: T; error: { message: string } | null }, what: string): T {
-    if (result.error) throw new Error(`Supabase ${what} failed: ${result.error.message}`);
+    if (result.error) throw dbError(result.error, `Supabase ${what} failed: ${result.error.message}`);
     return result.data;
   }
 
@@ -229,7 +229,7 @@ export class SupabaseLineupStore implements LineupStore {
       .is('event_id', null)
       .or(orFilter)
       .select('id');
-    if (error) throw new Error(`Supabase closeStaleReviewJobs failed: ${error.message}`);
+    if (error) throw dbError(error, `Supabase closeStaleReviewJobs failed: ${error.message}`);
     return (data ?? []).length;
   }
 
@@ -522,7 +522,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_brand: opts.brand?.trim() || null,
       p_limit: limit,
     });
-    if (error) throw new Error(`listSeries (apply 0046_series_kind_and_place.sql): ${error.message}`);
+    if (error) throw dbError(error, `listSeries (apply 0046_series_kind_and_place.sql): ${error.message}`);
     // The summary function predates 0058, so qualifiers are read beside it (one small two-column read).
     const rows = this.check(
       await this.db.from('event_series').select('slug, qualifier'),
@@ -540,7 +540,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_keep_slug: keepSlug,
       p_drop_slug: dropSlug,
     });
-    if (error) throw new Error(`mergeSeries (apply 0046_series_kind_and_place.sql): ${error.message}`);
+    if (error) throw dbError(error, `mergeSeries (apply 0046_series_kind_and_place.sql): ${error.message}`);
     return (data ?? {}) as MergeSummary;
   }
 
@@ -776,7 +776,7 @@ export class SupabaseLineupStore implements LineupStore {
     if (!ids.length) return out;
     if (typeof (this.db as any).rpc === 'function') {
       const res = await this.db.rpc('edition_lineup_facts', { p_ids: ids });
-      if (res.error) throw new Error(`editionLineupFacts (apply 0045_canonical_series_brand_weekends.sql): ${res.error.message}`);
+      if (res.error) throw dbError(res.error, `editionLineupFacts (apply 0045_canonical_series_brand_weekends.sql): ${res.error.message}`);
       if (Array.isArray(res.data)) {
         for (const id of ids) out[id] = { acts: 0, clashfinder: false };
         for (const r of res.data as Array<{ edition_id: string; act_count: number | string; has_clashfinder: boolean }>) {
@@ -977,7 +977,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_edition_id: editionId,
       p_weekend: weekend,
     });
-    if (error) throw new Error(`stampUnsetWeekend (apply 0045_canonical_series_brand_weekends.sql): ${error.message}`);
+    if (error) throw dbError(error, `stampUnsetWeekend (apply 0045_canonical_series_brand_weekends.sql): ${error.message}`);
     return Number(data ?? 0);
   }
 
@@ -1264,8 +1264,8 @@ export class SupabaseLineupStore implements LineupStore {
       this.db.from('event_editions').select('updated_at').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
       this.db.from('logged_events').select('updated_at').is('deleted_at', null).order('updated_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
-    if (edRes.error) throw new Error(`Supabase latestAutoLinkWatermark editions failed: ${edRes.error.message}`);
-    if (evRes.error) throw new Error(`Supabase latestAutoLinkWatermark events failed: ${evRes.error.message}`);
+    if (edRes.error) throw dbError(edRes.error, `Supabase latestAutoLinkWatermark editions failed: ${edRes.error.message}`);
+    if (evRes.error) throw dbError(evRes.error, `Supabase latestAutoLinkWatermark events failed: ${evRes.error.message}`);
     return {
       editionUpdatedAt: (edRes.data as any)?.updated_at ?? null,
       eventUpdatedAt: (evRes.data as any)?.updated_at ?? null,
@@ -1321,7 +1321,7 @@ export class SupabaseLineupStore implements LineupStore {
           .is('deleted_at', null)
           .order('id', { ascending: true })
       ).range(from, from + 999);
-      if (error) throw new Error(`Supabase listSeenArtistNames failed: ${error.message}`);
+      if (error) throw dbError(error, `Supabase listSeenArtistNames failed: ${error.message}`);
       const rows = data ?? [];
       for (const r of rows) {
         const seen = Array.isArray(r.seen) ? r.seen : [];
@@ -1562,7 +1562,7 @@ export class SupabaseLineupStore implements LineupStore {
   // which returns only a name key and a number.
   async communityCounts(): Promise<Map<string, number> | null> {
     const { data, error } = await this.db.rpc('canonical_community_counts');
-    if (error) throw new Error(`Supabase communityCounts failed: ${error.message}`);
+    if (error) throw dbError(error, `Supabase communityCounts failed: ${error.message}`);
     return new Map((data ?? []).map((r: { name_key: string; member_count: number }) => [r.name_key, r.member_count]));
   }
 
@@ -2084,7 +2084,7 @@ export class SupabaseLineupStore implements LineupStore {
         p_reason: meta.reason,
         p_batch: meta.batchId ?? null,
       });
-      if (error) throw new Error(`Supabase writeArtistGenres failed (apply 0059_canonical_genres.sql): ${error.message}`);
+      if (error) throw dbError(error, `Supabase writeArtistGenres failed (apply 0059_canonical_genres.sql): ${error.message}`);
       changes.push(...((data ?? []) as any[]).map(genreChangeFromRow));
     }
     return changes;
@@ -2144,7 +2144,7 @@ export class SupabaseLineupStore implements LineupStore {
     const out: Array<{ key: string; name: string }> = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await this.db.rpc('seen_act_names').order('artist_key').range(from, from + 999);
-      if (error) throw new Error(`Supabase listSeenActNames failed (apply 0059_canonical_genres.sql): ${error.message}`);
+      if (error) throw dbError(error, `Supabase listSeenActNames failed (apply 0059_canonical_genres.sql): ${error.message}`);
       const page = (data ?? []) as any[];
       for (const r of page) out.push({ key: String(r.artist_key), name: String(r.name) });
       if (page.length < 1000) break;
@@ -2222,7 +2222,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_reason: opts.reason,
       p_owner_user_id: this.scope?.userId ?? null,
     });
-    if (error) throw new Error(`Supabase runArtistCleanup failed (apply 0061_artist_cleanup.sql): ${error.message}`);
+    if (error) throw dbError(error, `Supabase runArtistCleanup failed (apply 0061_artist_cleanup.sql): ${error.message}`);
     const report = data as ArtistCleanupReport;
 
     if (!opts.dryRun && beforePortraits.length > 0 && carryRows.length > 0) {
@@ -2333,7 +2333,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_reason: meta.reason,
       p_summary: meta.summary,
     });
-    if (error) throw new Error(`Supabase writeGenreVocabulary failed (apply 0060_genre_vocabulary.sql): ${error.message}`);
+    if (error) throw dbError(error, `Supabase writeGenreVocabulary failed (apply 0060_genre_vocabulary.sql): ${error.message}`);
     const row = Array.isArray(data) ? data[0] : data;
     if (!row) throw new Error('Supabase writeGenreVocabulary returned no change.');
     return vocabChangeFromRow(row);
@@ -2719,13 +2719,13 @@ export class SupabaseLineupStore implements LineupStore {
   // Errors throw; src/server/reader/guard.ts turns them into a parked job (guard_unavailable), never a fallback.
   async readerPreflight(args: Record<string, unknown>): Promise<PreflightReply> {
     const { data, error } = await this.db.rpc('reader_preflight', { p_args: args });
-    if (error) throw new Error(`readerPreflight (apply 0040_reader_rpcs.sql): ${error.message}`);
+    if (error) throw dbError(error, `readerPreflight (apply 0040_reader_rpcs.sql): ${error.message}`);
     return data as PreflightReply;
   }
 
   async readerSettle(args: Record<string, unknown>): Promise<void> {
     const { error } = await this.db.rpc('reader_settle', { p_args: args });
-    if (error) throw new Error(`readerSettle (apply 0040_reader_rpcs.sql): ${error.message}`);
+    if (error) throw dbError(error, `readerSettle (apply 0040_reader_rpcs.sql): ${error.message}`);
   }
 
   async listAiCalls(limit: number): Promise<AiCallRow[]> {
@@ -2856,7 +2856,7 @@ export class SupabaseLineupStore implements LineupStore {
   // One transaction: tour_commit (migration 0065) writes the batch, links, artists and change rows together.
   async commitTourBatch(batch: TourCommitBatch): Promise<TourCommitCounts> {
     const { data, error } = await this.db.rpc('tour_commit', { p_batch: batch });
-    if (error) throw new Error(`commitTourBatch${tourMigrationHint(error.message)}: ${error.message}`);
+    if (error) throw dbError(error, `commitTourBatch${tourMigrationHint(error.message)}: ${error.message}`);
     const r = (data ?? {}) as { links?: number; artists?: number; changes?: number };
     return { links: r.links ?? 0, artists: r.artists ?? 0, changes: r.changes ?? 0 };
   }
@@ -2895,7 +2895,7 @@ export class SupabaseLineupStore implements LineupStore {
       p_exclude: q.exclude,
       p_limit: q.limit,
     });
-    if (error) throw new Error(`tourSuggest${tourMigrationHint(error.message)}: ${error.message}`);
+    if (error) throw dbError(error, `tourSuggest${tourMigrationHint(error.message)}: ${error.message}`);
     return ((data ?? []) as any[]).map((r) => ({
       editionId: r.edition_id,
       name: r.name,
@@ -3179,7 +3179,7 @@ export class SupabaseLineupStore implements LineupStore {
   // One atomic call (0042_merge_editions.sql). Param names are the SQL's own: keep_id, drop_id, p_actor, p_reason.
   async mergeEditions(keepId: string, dropId: string, actor: string, reason?: string): Promise<MergeSummary> {
     const { data, error } = await this.db.rpc('merge_editions', { keep_id: keepId, drop_id: dropId, p_actor: actor, p_reason: reason ?? null });
-    if (error) throw new Error(`Merge failed, nothing was changed: ${error.message}${mergeMigrationHint(error.message)}`);
+    if (error) throw dbError(error, `Merge failed, nothing was changed: ${error.message}${mergeMigrationHint(error.message)}`);
     return (data ?? {}) as MergeSummary;
   }
 }

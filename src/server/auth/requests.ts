@@ -1,3 +1,4 @@
+import { dbError } from '../lineup/budget';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Request access (migration 0024, ARCHITECTURE.md "Request access"). A signed-in
@@ -65,12 +66,12 @@ export function cleanSettingsPatch(body: unknown): Partial<RequestSettings> {
 export function supabaseAccessRequests(db: SupabaseClient): AccessRequestStore {
   const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
     const { data, error } = await db.rpc(fn, args);
-    if (error) throw new Error(error.message.includes('does not exist') ? `${fn}: apply 0024_access_requests.sql` : error.message);
+    if (error) throw dbError(error, error.message.includes('does not exist') ? `${fn}: apply 0024_access_requests.sql` : error.message);
     return data as T;
   };
   const settings = async (): Promise<RequestSettings> => {
     const { data, error } = await db.from('app_settings').select('data').eq('key', SETTINGS_KEY).maybeSingle();
-    if (error) throw new Error(`app_settings: ${error.message}`);
+    if (error) throw dbError(error, `app_settings: ${error.message}`);
     return { ...DEFAULT_SETTINGS, ...(data?.data ?? {}) } as RequestSettings;
   };
   return {
@@ -81,8 +82,8 @@ export function supabaseAccessRequests(db: SupabaseClient): AccessRequestStore {
         db.from('access_requests').select('email, status, source, requested_at, status_changed_at').order('requested_at', { ascending: false }),
         db.from('members').select('email, blocked'),
       ]);
-      if (rows.error) throw new Error(`access_requests: ${rows.error.message} (apply 0024_access_requests.sql)`);
-      if (members.error) throw new Error(`members: ${members.error.message}`);
+      if (rows.error) throw dbError(rows.error, `access_requests: ${rows.error.message} (apply 0024_access_requests.sql)`);
+      if (members.error) throw dbError(members.error, `members: ${members.error.message}`);
       const byEmail = new Map((members.data ?? []).map((m: any) => [m.email, m]));
       return (rows.data ?? []).map((r: any) => ({
         email: r.email,
@@ -96,14 +97,14 @@ export function supabaseAccessRequests(db: SupabaseClient): AccessRequestStore {
     },
     async pendingCount() {
       const { count, error } = await db.from('access_requests').select('email', { count: 'exact', head: true }).eq('status', 'pending');
-      if (error) throw new Error(`access_requests: ${error.message}`);
+      if (error) throw dbError(error, `access_requests: ${error.message}`);
       return count ?? 0;
     },
     settings,
     async saveSettings(patch) {
       const next = { ...(await settings()), ...patch };
       const { error } = await db.from('app_settings').upsert({ key: SETTINGS_KEY, data: next, updated_at: new Date().toISOString() });
-      if (error) throw new Error(`app_settings: ${error.message}`);
+      if (error) throw dbError(error, `app_settings: ${error.message}`);
       return next;
     },
     async setStatus(email, to) {

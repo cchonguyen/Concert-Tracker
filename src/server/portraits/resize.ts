@@ -1,3 +1,4 @@
+import { currentBudget } from '../lineup/budget';
 import {
   DEFAULT_BINARY_MAX_BYTES,
   type AllowedImageMime,
@@ -388,6 +389,8 @@ async function runImagesTransform(
   size: number,
   quality: number,
 ): Promise<Uint8Array> {
+  // Charged like a fetch, outside the try so a spent budget stays a BudgetExhausted (see storage.ts).
+  currentBudget()?.take();
   try {
     const result = await images
       .input(bytesToStream(bytes))
