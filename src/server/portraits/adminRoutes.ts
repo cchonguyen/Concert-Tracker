@@ -132,7 +132,9 @@ export function portraitAdminRouter(deps: PortraitAdminDeps): Router {
       const now = deps.now();
       const [health, existingJobs] = await Promise.all([
         store.portraitHealthCounts(),
-        store.listJobs(100),
+        store.findJobs
+          ? store.findJobs({ kind: 'resolve_portraits', statuses: ['queued', 'running', 'waiting_quota'], limit: 5 })
+          : store.listJobs(100),
       ]);
       const hadActive = existingJobs.some(
         (j) =>

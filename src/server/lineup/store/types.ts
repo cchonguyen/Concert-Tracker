@@ -376,6 +376,9 @@ export interface LineupStore {
   getJob(id: string): Promise<LookupJob | null>;
   updateJob(job: LookupJob): Promise<void>;
   listJobs(limit: number): Promise<LookupJob[]>;
+  // Jobs of one kind (and, when given, these statuses), newest first, read by the database's filter: listJobs reads
+  // every job's log and facts, which cost the hourly cron about 90 ms of CPU (Workers Free allows about 10).
+  findJobs?(q: { kind: LookupJob['kind']; statuses?: LookupJob['status'][]; limit: number }): Promise<LookupJob[]>;
   // One-time Muse refresh (readerRefresh.ts): what to re-read, empty editions, queued refresh jobs, past Deep searches.
   readerRefreshSources?(): Promise<ReaderRefreshSources>;
   // Jobs with no saved event (the owner's canonical ingest), newest first.

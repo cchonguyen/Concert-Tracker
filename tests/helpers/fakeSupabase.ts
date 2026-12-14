@@ -13,6 +13,8 @@ export interface FakeSupabase {
   db: any;
   tables: Map<string, Row[]>;
   calls: string[];
+  // Rows handed back by selects, a stand-in for the JSON the Worker parses (its CPU cost).
+  rowsRead: { n: number };
   seed(table: string, rows: Row[]): void;
 }
 
@@ -81,6 +83,7 @@ function applyFilters(rows: Row[], ops: Op[]): Row[] {
 export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } = {}): FakeSupabase {
   const tables = new Map<string, Row[]>();
   const calls: string[] = [];
+  const rowsRead = { n: 0 };
   const rows = (t: string) => {
     if (!tables.has(t)) tables.set(t, []);
     return tables.get(t)!;
@@ -139,6 +142,7 @@ export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } 
       const head = ops.find(([o]) => o === 'select')?.[2]?.head;
       if (head) return { data: null, error: null, count };
       data = out;
+      rowsRead.n += out.length;
       if (ops.some(([o]) => o === 'maybeSingle')) data = out[0] ?? null;
       if (ops.some(([o]) => o === 'single')) {
         if (!out[0]) return { data: null, error: { message: 'JSON object requested, multiple (or no) rows returned' }, count: null };
@@ -189,7 +193,7 @@ export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } 
     },
   };
 
-  return { db, tables, calls, seed: (t, r) => rows(t).push(...r) };
+  return { db, tables, calls, rowsRead, seed: (t, r) => rows(t).push(...r) };
 }
 
 // Runs fn inside a Workers Free sized budget (SUBREQUEST_LIMIT 45) and reports what it spent.

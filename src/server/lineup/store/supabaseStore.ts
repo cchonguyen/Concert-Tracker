@@ -297,6 +297,13 @@ export class SupabaseLineupStore implements LineupStore {
     return (data ?? []).map((r) => this.rowToJob(r));
   }
 
+  async findJobs(q: { kind: LookupJob['kind']; statuses?: LookupJob['status'][]; limit: number }) {
+    let query = this.own('lookup_jobs').select('*').eq('kind', q.kind);
+    if (q.statuses?.length) query = query.in('status', q.statuses);
+    const data = this.check(await this.mine(query).order('created_at', { ascending: false }).limit(q.limit), 'findJobs');
+    return (data ?? []).map((r) => this.rowToJob(r));
+  }
+
   async listCanonicalJobs(limit: number) {
     const data = this.check(
       await this.mine(this.own('lookup_jobs').select('*').is('event_id', null)).order('created_at', { ascending: false }).limit(limit),
