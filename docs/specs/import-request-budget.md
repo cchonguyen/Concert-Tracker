@@ -16,6 +16,12 @@ in-memory stores with no call or CPU ceiling, so none of the five live errors sh
    aliases, 400 editions, 180 series, 400 entities), counts one subrequest per Supabase page of 1,000 rows, and runs
    a one-row festivals save and a three-row tour save under the real budget (`SUBREQUEST_LIMIT` 45). It fails when a
    request throws `BudgetExhausted` or passes a call ceiling, and it records CPU time per request.
+   Since 2026-12-14 the same runs also go through the **real** `SupabaseLineupStore` and the Supabase brand and
+   import-log stores, on `tests/helpers/fakeSupabase.ts` (one subrequest per query or rpc, as `countingFetch`
+   charges in production) seeded at live row counts (`tests/helpers/prodSeed.ts`: 3,257 artists, 6,114 performances).
+   `tests/importBudgetReal.test.ts` covers the festivals and tour dry runs and saves; `tests/bulkBudgetReal.test.ts`
+   covers the genres CSV, Fill Formats and Fill locations. Live CPU on 2026-12-14 (Worker logs, last 7 days): tour
+   dry run 117 ms, festivals saves up to 295 ms; Cloudflare cut off 4 saves and 2 dry runs, all on 2026-12-09.
 2. **Targeted reads on save.** A save request reads only what its rows name: the artists and aliases matching the
    row's act names (one query), organizations only (not every entity), and the editions on the row's dates. The full
    catalog read stays in the preview (one request per file), not in each save.
