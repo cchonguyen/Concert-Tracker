@@ -1,0 +1,212 @@
+// A Supabase client stand-in for production-sized budget tests (docs/specs/import-request-budget.md).
+// Every awaited query or rpc takes one subrequest from the current budget, exactly as countingFetch does in
+// production (src/server/lineup/budget.ts), so the real SupabaseLineupStore runs against Workers Free limits.
+// Tables hold plain rows; filters cover what the stores use (eq, neq, in, is, not, lt, gt, like, contains, or,
+// filter, order, range, limit). An embedded select such as "*, performances(*)" leaves the embed out; an rpc
+// answers from `rpc` or returns null. It is a counter with enough data to drive real code paths, not a database.
+import { BudgetExhausted, currentBudget } from '../../src/server/lineup/budget.ts';
+
+type Row = Record<string, any>;
+type Op = [string, ...any[]];
+
+export interface FakeSupabase {
+  db: any;
+  tables: Map<string, Row[]>;
+  calls: string[];
+  seed(table: string, rows: Row[]): void;
+}
+
+function likeToRegex(pattern: string, flags = ''): RegExp {
+  const esc = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.');
+  return new RegExp(`^${esc}$`, flags);
+}
+
+function cmp(op: string, a: any, b: any): boolean {
+  switch (op) {
+    case 'eq': return a === b || (a != null && b != null && String(a) === String(b));
+    case 'neq': return !cmp('eq', a, b);
+    case 'gt': return a != null && a > b;
+    case 'gte': return a != null && a >= b;
+    case 'lt': return a != null && a < b;
+    case 'lte': return a != null && a <= b;
+    case 'like': return typeof a === 'string' && likeToRegex(String(b)).test(a);
+    case 'ilike': return typeof a === 'string' && likeToRegex(String(b), 'i').test(a);
+    case 'is': return b === null ? a == null : a === b;
+    case 'in': {
+      const list = Array.isArray(b) ? b : String(b).replace(/^\(|\)$/g, '').split(',');
+      return list.some((x: any) => cmp('eq', a, x));
+    }
+    case 'cs':
+    case 'contains': {
+      if (Array.isArray(a)) return (Array.isArray(b) ? b : [b]).every((x: any) => a.includes(x));
+      if (a && typeof a === 'object' && b && typeof b === 'object') return Object.entries(b).every(([k, v]) => a[k] === v);
+      return false;
+    }
+    case 'ov':
+    case 'overlaps': return Array.isArray(a) && (Array.isArray(b) ? b : [b]).some((x: any) => a.includes(x));
+    default: return true; // fts and the like: let the row through
+  }
+}
+
+const col = (row: Row, name: string) => {
+  const [base, ...path] = name.split(/->>?/);
+  let v = row[base];
+  for (const p of path) v = v == null ? undefined : v[p.replace(/'/g, '')];
+  return v;
+};
+
+function orMatch(row: Row, expr: string): boolean {
+  // "a.eq.1,b.is.null" (no nested and/or groups; the stores do not nest them).
+  return expr.split(',').some((part) => {
+    const [name, op, ...rest] = part.split('.');
+    const raw = rest.join('.');
+    const v = raw === 'null' ? null : raw;
+    return op === 'not' ? !cmp(rest[0], col(row, name), rest.slice(1).join('.')) : cmp(op, col(row, name), v);
+  });
+}
+
+function applyFilters(rows: Row[], ops: Op[]): Row[] {
+  return rows.filter((row) =>
+    ops.every(([op, a, b, c]) => {
+      if (op === 'or') return orMatch(row, a);
+      if (op === 'not') return !cmp(b, col(row, a), c);
+      if (op === 'filter') return cmp(b, col(row, a), typeof c === 'string' && /^\(.*\)$/.test(c) ? c : c);
+      if (op === 'match') return Object.entries(a).every(([k, v]) => cmp('eq', row[k], v));
+      if (['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'is', 'in', 'contains', 'overlaps'].includes(op)) return cmp(op, col(row, a), b);
+      return true;
+    }),
+  );
+}
+
+export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } = {}): FakeSupabase {
+  const tables = new Map<string, Row[]>();
+  const calls: string[] = [];
+  const rows = (t: string) => {
+    if (!tables.has(t)) tables.set(t, []);
+    return tables.get(t)!;
+  };
+
+  const charge = (what: string) => {
+    calls.push(what);
+    try {
+      currentBudget()?.take(1);
+    } catch (err) {
+      // supabase-js turns a thrown fetch into { error: { message: `${name}: ${message}` } }.
+      if (err instanceof BudgetExhausted) return { message: `BudgetExhausted: ${err.message}` };
+      throw err;
+    }
+    return null;
+  };
+
+  function run(table: string, ops: Op[]) {
+    const kind = (ops.find(([o]) => ['insert', 'upsert', 'update', 'delete'].includes(o))?.[0] ?? 'select') as string;
+    const err = charge(`${kind} ${table}`);
+    if (err) return { data: null, error: err, count: null };
+    const all = rows(table);
+    const filters = ops.filter(([o]) => !['select', 'order', 'range', 'limit', 'single', 'maybeSingle', 'insert', 'upsert', 'update', 'delete'].includes(o));
+    const wantsRows = ops.some(([o]) => o === 'select');
+    let data: any = null;
+    if (kind === 'insert' || kind === 'upsert') {
+      const payload = ops.find(([o]) => o === kind)![1];
+      const list = (Array.isArray(payload) ? payload : [payload]).map((r: Row) => ({ ...r }));
+      const conflict = String(ops.find(([o]) => o === kind)![2]?.onConflict ?? 'id').split(',');
+      for (const r of list) {
+        const at = kind === 'upsert' ? all.findIndex((x) => conflict.every((k) => x[k] === r[k])) : -1;
+        if (at >= 0) all[at] = { ...all[at], ...r };
+        else all.push(r);
+      }
+      data = wantsRows ? list : null;
+    } else if (kind === 'update') {
+      const patch = ops.find(([o]) => o === 'update')![1];
+      const hit = applyFilters(all, filters);
+      for (const r of hit) Object.assign(r, patch);
+      data = wantsRows ? hit : null;
+    } else if (kind === 'delete') {
+      const hit = new Set(applyFilters(all, filters));
+      tables.set(table, all.filter((r) => !hit.has(r)));
+      data = wantsRows ? [...hit] : null;
+    } else {
+      let out = applyFilters(all, filters);
+      for (const [, name, o] of ops.filter(([x]) => x === 'order').reverse()) {
+        const asc = o?.ascending !== false;
+        out = [...out].sort((a, b) => (a[name] === b[name] ? 0 : (a[name] ?? '') < (b[name] ?? '') ? (asc ? -1 : 1) : asc ? 1 : -1));
+      }
+      const count = out.length;
+      const range = ops.find(([o]) => o === 'range');
+      const limit = ops.find(([o]) => o === 'limit');
+      if (range) out = out.slice(range[1], range[2] + 1);
+      else if (limit) out = out.slice(0, limit[1]);
+      const head = ops.find(([o]) => o === 'select')?.[2]?.head;
+      if (head) return { data: null, error: null, count };
+      data = out;
+      if (ops.some(([o]) => o === 'maybeSingle')) data = out[0] ?? null;
+      if (ops.some(([o]) => o === 'single')) {
+        if (!out[0]) return { data: null, error: { message: 'JSON object requested, multiple (or no) rows returned' }, count: null };
+        data = out[0];
+      }
+      return { data, error: null, count };
+    }
+    if (ops.some(([o]) => o === 'maybeSingle' || o === 'single')) data = Array.isArray(data) ? data[0] ?? null : data;
+    return { data, error: null, count: null };
+  }
+
+  function builder(table: string, ops: Op[]): any {
+    return new Proxy(
+      {},
+      {
+        get(_t, prop: string) {
+          if (prop === 'then') return (res: any, rej: any) => Promise.resolve().then(() => run(table, ops)).then(res, rej);
+          return (...args: any[]) => builder(table, [...ops, [prop, ...args]]);
+        },
+      },
+    );
+  }
+
+  const db = {
+    from: (table: string) => builder(table, []),
+    schema: () => db,
+    rpc(fn: string, args: any) {
+      const ops: Op[] = [];
+      const exec = () => {
+        const err = charge(`rpc ${fn}`);
+        if (err) return { data: null, error: err };
+        let data = opts.rpc?.[fn] ? opts.rpc[fn](args) : null;
+        const range = ops.find(([o]) => o === 'range');
+        if (Array.isArray(data) && range) data = data.slice(range[1], range[2] + 1);
+        if (ops.some(([o]) => o === 'maybeSingle' || o === 'single') && Array.isArray(data)) data = data[0] ?? null;
+        return { data, error: null };
+      };
+      const p: any = new Proxy(
+        {},
+        {
+          get(_t, prop: string) {
+            if (prop === 'then') return (res: any, rej: any) => Promise.resolve().then(exec).then(res, rej);
+            return (...a: any[]) => (ops.push([prop, ...a]), p);
+          },
+        },
+      );
+      return p;
+    },
+  };
+
+  return { db, tables, calls, seed: (t, r) => rows(t).push(...r) };
+}
+
+// Runs fn inside a Workers Free sized budget (SUBREQUEST_LIMIT 45) and reports what it spent.
+export async function inWorkerBudget<T>(
+  fn: () => Promise<T>,
+  limit = 45,
+): Promise<{ value?: T; error?: unknown; used: number; cpuMs: number }> {
+  const { makeBudget, runWithBudget } = await import('../../src/server/lineup/budget.ts');
+  const budget = makeBudget();
+  budget.limit = limit;
+  const start = process.cpuUsage();
+  try {
+    const value = await runWithBudget(budget, fn);
+    const c = process.cpuUsage(start);
+    return { value, used: budget.used, cpuMs: (c.user + c.system) / 1000 };
+  } catch (error) {
+    const c = process.cpuUsage(start);
+    return { error, used: budget.used, cpuMs: (c.user + c.system) / 1000 };
+  }
+}
