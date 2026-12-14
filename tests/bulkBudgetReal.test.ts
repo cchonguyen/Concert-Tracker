@@ -19,7 +19,7 @@ test('genres CSV preview and apply of 2,300 rows fit one request each', async ()
   for (const step of ['preview', 'apply'] as const) {
     const fake = prodSupabase({ rpc: { artist_genres_write: () => [], seen_act_names: () => [] } });
     const store = new SupabaseLineupStore(fake.db as any);
-    const run = await inWorkerBudget(() => (step === 'preview' ? previewGenresCsv(store, { rows: genreRows }) : applyGenresCsv(store, { rows: genreRows }, NOW)));
+    const run = await inWorkerBudget<unknown>(() => (step === 'preview' ? previewGenresCsv(store, { rows: genreRows }) : applyGenresCsv(store, { rows: genreRows }, NOW)));
     report(`genres CSV ${step}`, run, fake.rowsRead.n);
     assert.equal(run.error, undefined, String(run.error));
     assert.ok(run.used <= 41, `${run.used} subrequests`);
