@@ -41,6 +41,23 @@ test('festivals save of one row on the real stores fits one Workers Free request
   console.log(`festivals one row (real store): ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read; ${fake.calls.join(', ')}`);
   assert.equal(run.error, undefined, String(run.error));
   assert.ok(run.used <= 41, `${run.used} subrequests`);
+  // 66.4: festival series without the summary function's edition counts, and organizations only.
+  assert.ok(!fake.calls.includes('rpc list_canonical_series_summary'), 'no series summary (edition counts) on save');
+  assert.ok(fake.rowsRead.n < 1914, `${fake.rowsRead.n} rows read (1,914 before 66.4)`);
+});
+
+test('festivals catalog read keeps organizations only and festival series', async () => {
+  const { fake, store, brands } = stores();
+  // A festival named like a tour series is new: tours never match a festival row.
+  const csv = [HEADER, 'Festival 0000,,Artist 0001,2027-05-01,,Nova Park,Los Angeles,CA,US,,Record 0000,',
+    'Festival 0001,,Artist 0001,2027-05-02,,Nova Park,Los Angeles,CA,US,,Record 0001,'].join('\n');
+  const dry = await dryRunFestivals(store, brands, csv, { organizations: store });
+  const byName = new Map(dry.groups.map((g) => [g.festivalName, g] as const));
+  assert.equal(byName.get('Festival 0000')?.series?.kind, 'new', 'fest-0000 is a tour in the seed');
+  assert.deepEqual(byName.get('Festival 0001')?.series, { kind: 'existing', slug: 'fest-0001' });
+  assert.equal(byName.get('Festival 0000')?.organizerMatches[0]?.kind, 'existing', 'Record 0000 is an organization');
+  assert.notEqual(byName.get('Festival 0001')?.organizerMatches[0]?.kind, 'existing', 'Record 0001 is a venue, not an organizer');
+  assert.ok(!fake.calls.includes('rpc list_canonical_series_summary'));
 });
 
 // Tour import: an 86-night tour file (the size of the Max Styler 2026 file), through the routes, as the owner.

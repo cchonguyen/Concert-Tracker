@@ -219,7 +219,7 @@ export async function undoFestivalsBatch(input: FestivalUndoInput): Promise<Fest
     }
 
     if (c.tableName === 'entities') {
-      const exists = (await store.listEntities()).some((e) => e.id === key);
+      const exists = (await store.listEntities({ kind: 'organization' })).some((e) => e.id === key);
       if (!exists) {
         await done(c);
         continue;

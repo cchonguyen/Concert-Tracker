@@ -38,7 +38,7 @@ import type { LineupFacts } from '../../events/scale';
 import { EmailImport } from '../../events/email/types';
 import type { ArtistGenres, GenreChange } from '../../events/genres';
 import type { GenreVocabChange, GenreVocabOperation, GenreVocabulary, VocabGenre } from '../../events/genreTypes';
-import { ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityLink, HistoryEntry } from '../../entities/types';
+import { ArtistEditionRow, CANONICAL_OPERATIONS, Entity, EntityAlias, EntityKind, EntityLink, HistoryEntry } from '../../entities/types';
 import type { ShareLink } from '../../share/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CachedResponse } from '../responseCache';
@@ -402,6 +402,9 @@ export interface LineupStore {
   getSeries(slug: string): Promise<SeriesRecord | null>;
   upsertSeries(series: SeriesRecord): Promise<void>;
   listSeries(opts?: { query?: string; brand?: string; limit?: number }): Promise<SeriesSummary[]>;
+  // Festival series (every kind but tour) with only the fields the festivals import matches on: one read with no
+  // edition counts, for a save request on the free plan. Stores without it fall back to listSeries.
+  listFestivalSeries?(): Promise<SeriesRecord[]>;
   mergeSeries(keepSlug: string, dropSlug: string): Promise<MergeSummary>;
 
   getEditionByKey(key: string): Promise<Edition | null>;
@@ -559,10 +562,11 @@ export interface LineupStore {
   // Records with permanent IDs (0014, src/server/entities/). Optional until
   // the Manage tab: createStore only links events when the tables exist.
   // Both stores enforce entities/integrity.ts.
-  listEntities(): Promise<Entity[]>;
+  // `kind` reads only that kind (a save request reads organizations, not every record).
+  listEntities(opts?: { kind?: EntityKind }): Promise<Entity[]>;
   // Adds records; an ID already stored is left as it is.
   addEntities(entities: Entity[]): Promise<void>;
-  listEntityAliases(): Promise<EntityAlias[]>;
+  listEntityAliases(opts?: { kind?: EntityKind }): Promise<EntityAlias[]>;
   // Adds aliases; one already held by the same record is left as it is.
   addEntityAliases(aliases: EntityAlias[]): Promise<void>;
   listEntityLinks(): Promise<EntityLink[]>;
