@@ -65,3 +65,10 @@ test('no clue means no guess', () => {
   assert.equal(guessFormat({ name: 'Kaskade' }), null);
   assert.equal(guessFormat({ name: '' }), null);
 });
+
+test('only code guesses count as an inferred Format', async () => {
+  const { isGuessedFormat } = await import('../src/services/format.ts');
+  for (const by of ['name', 'scale', 'venue-label']) assert.equal(isGuessedFormat({ by }), true, by);
+  for (const by of ['owner', 'member', 'quote']) assert.equal(isGuessedFormat({ by }), false, by);
+  assert.equal(isGuessedFormat(null), false);
+});

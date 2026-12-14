@@ -34,6 +34,11 @@ export function whenLabel(e: Pick<LoggedEvent, 'startDate' | 'endDate' | 'year' 
 export function formatOf(e: { editionFormat?: string }): string | undefined {
   return formatLabel(e.editionFormat);
 }
+// A Format the app guessed from the name, the event's size or the venue's label (Fill Formats), not one a
+// person picked or a page quoted. It is shown with the "Inferred" label and its reason (AGENTS.md: inferred values).
+export function isGuessedFormat(reason?: { by?: string } | null): boolean {
+  return reason?.by === 'name' || reason?.by === 'scale' || reason?.by === 'venue-label';
+}
 export function settingLabelOf(e: { editionFormat?: string }): string | undefined {
   const s = settingOf(e.editionFormat);
   return s ? SETTING_LABELS[s] : undefined;
