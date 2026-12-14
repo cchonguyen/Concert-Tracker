@@ -3,7 +3,7 @@
 Finished slices move to `.spec/archive/HISTORY.md`, `.spec/archive/HISTORY-2026-11.md` and `.spec/archive/HISTORY-2026-12.md`. Specs are listed in `docs/README.md`.
 
 ## Bug fixes
-- [ ] **Slice 72.1: Allow 7-day MusicBrainz TTL in source_response_cache_ttl** [IN_PROGRESS] [CORE / DATA] Relax check constraint for source_type = 'musicbrainz' to 7 days, log putCachedResponse errors, and add migration test. Target files: supabase/migrations/0083_musicbrainz_cache_ttl.sql, src/server/lineup/store/supabaseStore.ts, tests/responseCache.test.ts | Verify: npm run typecheck --silent && npm run lint --silent && npm test --silent
+- [x] **Slice 72.1: Allow 7-day MusicBrainz TTL in source_response_cache_ttl** [CORE / DATA] Relax check constraint for source_type = 'musicbrainz' to 7 days, log putCachedResponse errors, and add migration test. Target files: supabase/migrations/0083_musicbrainz_cache_ttl.sql, src/server/lineup/store/supabaseStore.ts, tests/responseCache.test.ts | Verify: npm run typecheck --silent && npm run lint --silent && npm test --silent
 
 ## Manage consolidation (spec: docs/specs/manage-consolidation.md, plan .spec/plans/manage-consolidation.md, approved by Charlie 2026-12-09)
 - [x] **Slice 67.1: List kit** [CORE / DATA] Pure sort, page (50), letter groups and letter jump helpers; ManageToolbar, ManageList and ManagePanel components, not wired yet. Issue: #1478. Target files: src/services/manageList.ts, tests/manageList.test.ts, src/components/manage/ManageToolbar.tsx, src/components/manage/ManageList.tsx, src/components/manage/ManagePanel.tsx, docs/design-system/design-system.json | Verify: npm run lint --silent && npm test --silent

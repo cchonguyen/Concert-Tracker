@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
@@ -73,4 +73,11 @@ test('cache: musicbrainz.org 200 responses are cached for 7 days', async () => {
   const hit = await f.get(mbUrl);
   assert.equal(calls.length, 1);
   assert.equal(hit.headers['x-cache'], 'hit');
+});
+
+test('migration 0083 allows 7-day TTL for musicbrainz and keeps 24-hour cap for other sources', async () => {
+  const sql = await readFile(path.resolve('supabase/migrations/0083_musicbrainz_cache_ttl.sql'), 'utf8');
+  assert.match(sql, /drop constraint if exists source_response_cache_ttl/i);
+  assert.match(sql, /source_type\s*=\s*'musicbrainz'\s+and\s+expires_at\s*<=\s*fetched_at\s*\+\s*interval\s*'7 days'/i);
+  assert.match(sql, /source_type\s*<>\s*'musicbrainz'\s+and\s+expires_at\s*<=\s*fetched_at\s*\+\s*interval\s*'24 hours'/i);
 });
