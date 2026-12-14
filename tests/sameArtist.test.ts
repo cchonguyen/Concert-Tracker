@@ -205,3 +205,21 @@ test('a guarded cleanup refuses a different-ID merge and still runs the rest', a
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('migration 0082 splits the €URO TRA$H set out of YELLOW CLAW through one logged change, and only when nothing moved', async () => {
+  const { readFileSync } = await import('node:fs');
+  const sql = readFileSync(new URL('../supabase/migrations/0082_euro_trash_alter_ego.sql', import.meta.url), 'utf8');
+  // One owner history entry, written before the rows change, so Manage can undo it.
+  assert.match(sql, /insert into public\.user_entity_history[\s\S]*perform public\.canonical_artist_write\(v_entry, 'before', 'after', v_uid\)/);
+  // The same state check canonical_apply_artist_change makes; a drifted catalog writes nothing.
+  assert.match(sql, /canonical_artist_state\(v_entry, 'db', v_uid\) is distinct from public\.canonical_artist_state\(v_entry, 'before', v_uid\)/);
+  assert.equal((sql.match(/nothing written/g) ?? []).length, 2);
+  // Keyed by the merged spelling, with no artist records on either side: no artist row is deleted and re-inserted.
+  assert.match(sql, /'key', 'uro tra h'/);
+  assert.match(sql, /'artists', jsonb_build_object\('before', '\[\]'::jsonb, 'after', '\[\]'::jsonb\)/);
+  // The set keeps its verbatim source, the alias moves, and the alter-ego link is set.
+  assert.match(sql, /'name', '€URO TRA\$H'/);
+  assert.match(sql, /'alias', 'uro tra h', 'name', 'Euro Tra\$h'/);
+  assert.match(sql, /set alter_ego_of = 'yellow claw' where key = 'euro tra h'/);
+  assert.doesNotMatch(sql, /delete from public\.canonical_artists/);
+});
