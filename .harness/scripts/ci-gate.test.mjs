@@ -86,14 +86,13 @@ test('checkPullRequest passes with one warning when the PR has no slice line but
   assert.equal(warnings.length, 1);
 });
 
-test('checkPullRequest fails when the head commit has no Referee trailer', () => {
+test('checkPullRequest passes a slice commit with no Referee trailer (trailers retired)', () => {
   const dir = makeRepo();
   fs.writeFileSync(path.join(dir, '.spec', 'PROGRESS.md'), '- [x] **Slice 1.1: First**\n');
   fs.writeFileSync(path.join(dir, 'app.txt'), 'v2\n');
   sh(dir, ['add', '-A']);
   sh(dir, ['commit', '-q', '-m', 'Hand edit']);
-  const { problems } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  assert.deepEqual(checkPullRequest({ base: 'main', head: 'feature', cwd: dir }), { problems: [], warnings: [], notes: [] });
 });
 
 test('checkPullRequest passes a docs-only PR with no Referee trailer', () => {
@@ -106,27 +105,27 @@ test('checkPullRequest passes a docs-only PR with no Referee trailer', () => {
   sh(dir, ['add', '-A']);
   sh(dir, ['commit', '-q', '-m', 'Plan only']);
   const r = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.deepEqual(r, { problems: [], warnings: [], notes: ['Docs-only PR: no slice or Referee trailer needed.'] });
+  assert.deepEqual(r, { problems: [], warnings: [], notes: ['Docs-only PR: no slice needed.'] });
 });
 
-test('checkPullRequest still fails docs plus a source file with no Referee trailer', () => {
+test('checkPullRequest passes docs plus a source file, warning only that no slice is attached', () => {
   const dir = makeRepo();
   fs.writeFileSync(path.join(dir, 'README.md'), '# Readme\n');
   fs.writeFileSync(path.join(dir, 'app.txt'), 'v2\n');
   sh(dir, ['add', '-A']);
   sh(dir, ['commit', '-q', '-m', 'Docs and code']);
-  const { problems } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  const { problems, warnings } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
+  assert.deepEqual(problems, []);
+  assert.match(warnings[0], /Not in a slice/);
 });
 
-test('checkPullRequest fails when the commit changed after its verdict', () => {
+test('checkPullRequest ignores a stale Referee-Tree now that trailers are retired', () => {
   const dir = makeRepo();
   fs.writeFileSync(path.join(dir, 'app.txt'), 'v2\n');
   fs.writeFileSync(path.join(dir, '.spec', 'PROGRESS.md'), '- [x] **Slice 1.1: First**\n');
   commitWithTrailers(dir, 'Finish Slice 1.1', { tree: 'b'.repeat(40) });
   const { problems } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.equal(problems.length, 1);
-  assert.match(problems[0], /Stale verdict/);
+  assert.deepEqual(problems, []);
 });
 
 test('commitsMissingTrailer lists only the pushed commits without a verdict', () => {
@@ -150,11 +149,11 @@ test('commitsMissingTrailer on a new branch checks only the tip commit', () => {
   assert.equal(missing.length, 1);
 });
 
-test('push mode exits 2, not 1, when git cannot scan the range', () => {
+test('push mode always passes now that the Referee watch is retired', () => {
   const dir = makeRepo();
   const res = spawnSync(process.execPath, [path.join(import.meta.dirname, 'ci-gate.mjs'), 'push', 'f'.repeat(40), sh(dir, ['rev-parse', 'HEAD'])], { cwd: dir, encoding: 'utf8' });
-  assert.equal(res.status, 2);
-  assert.match(res.stdout, /could not run/);
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /Referee watch retired/);
 });
 
 test('isBookkeepingCommit skips spec-only, engine-only, mixed, sync and empty commits', () => {
@@ -202,25 +201,29 @@ test('checkPullRequest passes an engine-only PR with a template-copy workflow an
   commitPlain(dir);
   const r = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
   assert.deepEqual(r.problems, []);
-  assert.deepEqual(r.notes, ['Engine sync PR: no slice or Referee trailer needed.']);
+  assert.deepEqual(r.notes, ['Engine sync PR: no slice needed.']);
 });
 
-test('checkPullRequest still fails an engine PR that also changes a source file without a trailer', () => {
+test('checkPullRequest treats an engine PR that also changes a source file as a normal PR', () => {
   const dir = makeRepo();
   writeEngine(dir, 'name: labels\n');
   fs.mkdirSync(path.join(dir, 'src'));
   fs.writeFileSync(path.join(dir, 'src', 'app.ts'), 'export {};\n');
   commitPlain(dir);
-  const { problems } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  const { problems, notes, warnings } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, []);
+  assert.match(warnings[0], /Not in a slice/);
 });
 
 test('checkPullRequest treats a workflow that differs from its template as a real file', () => {
   const dir = makeRepo();
   writeEngine(dir, 'name: changed\n');
   commitPlain(dir);
-  const { problems } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  const { problems, notes, warnings } = checkPullRequest({ base: 'main', head: 'feature', cwd: dir });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, []);
+  assert.match(warnings[0], /Not in a slice/);
 });
 
 function writePkg(dir, obj) {
@@ -248,21 +251,25 @@ test('checkPullRequest passes engine files plus a version-only package.json bump
   assert.equal(r.notes.length, 2);
 });
 
-test('checkPullRequest still fails engine files plus a package.json dependency change', () => {
+test('checkPullRequest treats engine files plus a package.json dependency change as a normal PR', () => {
   const dir = makePkgRepo();
   writeEngine(dir, 'name: labels\n');
   writePkg(dir, { name: 'x', version: '0.2.1', dependencies: { a: '2.0.0' } });
   commitPlain(dir);
-  const { problems } = checkPullRequest({ base: 'main', head: 'sync', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  const { problems, notes, warnings } = checkPullRequest({ base: 'main', head: 'sync', cwd: dir });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, []);
+  assert.match(warnings[0], /Not in a slice/);
 });
 
-test('checkPullRequest still fails a package.json version bump alone', () => {
+test('checkPullRequest treats a package.json version bump alone as a normal PR', () => {
   const dir = makePkgRepo();
   writePkg(dir, { name: 'x', version: '0.2.1', dependencies: { a: '1.0.0' } });
   commitPlain(dir);
-  const { problems } = checkPullRequest({ base: 'main', head: 'sync', cwd: dir });
-  assert.ok(problems.some((p) => /No Referee trailer/.test(p)));
+  const { problems, notes, warnings } = checkPullRequest({ base: 'main', head: 'sync', cwd: dir });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(notes, []);
+  assert.match(warnings[0], /Not in a slice/);
 });
 
 test('findIssueLink reads closing keywords case-insensitively', () => {

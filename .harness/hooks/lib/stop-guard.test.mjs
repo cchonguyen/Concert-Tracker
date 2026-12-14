@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { stopDecision, hasInProgressSlice, unwatchedPrs, stalledPlan, parkedOnDecision } from '../stop-guard.mjs';
+import { stopDecision, hasInProgressSlice, unwatchedPrs, stalledPlan, parkedOnDecision, unverifiedMerge, prNumberFromResult, mergedByBash } from '../stop-guard.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'stop-guard.mjs');
 
@@ -540,4 +540,72 @@ test("stalledPlan: a stated step in a later turn is not covered by an earlier tu
   assert.match(reason, /I'll check|Next I'll check/);
   assert.equal(stalledPlan(transcript(...earlierTurn)), '');
   assert.equal(stalledPlan(transcript(...earlierTurn, ...laterTurn, toolUse('s', 'mcp__claude-code-remote__send_later', { delay_minutes: 10 }))), '');
+});
+
+// Slice 21.261: gh api opens and merges, and the merge-without-live-check block.
+const bash = (id, command) => toolUse(id, 'Bash', { command });
+const ghOpen = (id, n, result = String(n)) => [
+  bash(id, `gh api repos/acme/app/pulls -f title="T" -f head=b -f base=main --jq .number`),
+  toolResult(id, [{ type: 'text', text: result }]),
+];
+const ghMerge = (id, n) => bash(id, `gh api -X PUT repos/acme/app/pulls/${n}/merge -f merge_method=squash`);
+
+test('prNumberFromResult reads a URL, a number field or a bare number', () => {
+  assert.equal(prNumberFromResult('https://github.com/acme/app/pull/12'), 12);
+  assert.equal(prNumberFromResult('{"number": 44, "x": 1}'), 44);
+  assert.equal(prNumberFromResult('  268\n'), 268);
+  assert.ok(Number.isNaN(prNumberFromResult('no number here')));
+});
+
+test('mergedByBash reads gh api and gh pr merge forms only', () => {
+  assert.equal(mergedByBash('gh api -X PUT repos/acme/app/pulls/9/merge -f merge_method=squash'), 9);
+  assert.equal(mergedByBash('gh pr merge 5 --squash'), 5);
+  assert.ok(Number.isNaN(mergedByBash('gh api repos/acme/app/pulls/9')));
+});
+
+test('unwatchedPrs: a PR opened with gh api and never watched is flagged', () => {
+  assert.deepEqual(unwatchedPrs(transcript(...ghOpen('a', 31))), [31]);
+  assert.deepEqual(unwatchedPrs(transcript(...ghOpen('a', 32, '{"html_url":"https://github.com/acme/app/pull/32"}'))), [32]);
+});
+
+test('unwatchedPrs: a gh api open then subscribe or a gh api merge is settled', () => {
+  assert.deepEqual(unwatchedPrs(transcript(...ghOpen('a', 31), toolUse('b', 'subscribe_pr_activity', { pullNumber: 31 }))), []);
+  assert.deepEqual(unwatchedPrs(transcript(...ghOpen('a', 31), ghMerge('b', 31))), []);
+});
+
+test('unwatchedPrs: a gh api GET of pulls is not an open', () => {
+  const text = transcript(bash('a', 'gh api repos/acme/app/pulls?state=open --jq ".[].number"'), toolResult('a', '7'));
+  assert.deepEqual(unwatchedPrs(text), []);
+});
+
+test('unverifiedMerge: a merge with nothing after it returns the PR number', () => {
+  assert.equal(unverifiedMerge(transcript(ghMerge('a', 12))), 12);
+  assert.equal(unverifiedMerge(transcript(toolUse('a', 'mcp__github__merge_pull_request', { pullNumber: 13 }))), 13);
+});
+
+test('unverifiedMerge: send_later, a deploy check or a Live report after the merge settles it', () => {
+  assert.ok(Number.isNaN(unverifiedMerge(transcript(ghMerge('a', 12), toolUse('b', 'send_later', { delay_minutes: 15 })))));
+  assert.ok(Number.isNaN(unverifiedMerge(transcript(ghMerge('a', 12), bash('b', 'gh api repos/acme/app/actions/runs?branch=main')))));
+  assert.ok(Number.isNaN(unverifiedMerge(transcript(ghMerge('a', 12), bash('b', 'curl -sI https://app.example.com')))));
+  assert.ok(Number.isNaN(unverifiedMerge(transcript(ghMerge('a', 12), toolUse('b', 'mcp__hearthbot__post_message', { text: 'Live? yes, deploy run succeeded.' })))));
+});
+
+test('unverifiedMerge: a post without a live statement, or a check before the merge, does not settle it', () => {
+  assert.equal(unverifiedMerge(transcript(ghMerge('a', 12), toolUse('b', 'mcp__hearthbot__post_message', { text: 'Merged.' }))), 12);
+  assert.equal(unverifiedMerge(transcript(toolUse('b', 'send_later', {}), ghMerge('a', 12))), 12);
+  assert.ok(Number.isNaN(unverifiedMerge(transcript(bash('a', 'git status')))));
+  assert.ok(Number.isNaN(unverifiedMerge('')));
+});
+
+test('stopDecision: an unverified merge blocks and names the PR; the escapes allow it', () => {
+  const root = makeRoot(DONE_ONLY);
+  const transcriptPath = path.join(root, 'session.jsonl');
+  try {
+    fs.writeFileSync(transcriptPath, transcript(ghMerge('a', 12)));
+    assert.match(stopDecision({ root, env: {}, payload: { transcript_path: transcriptPath } }), /PR #12 was merged/);
+    assert.equal(stopDecision({ root, env: { CLAUDE_WAKE_SCHEDULED: '1' }, payload: { transcript_path: transcriptPath } }), '');
+    assert.equal(stopDecision({ root, env: {}, payload: { transcript_path: transcriptPath, stop_hook_active: true } }), '');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

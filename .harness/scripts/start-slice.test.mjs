@@ -223,7 +223,7 @@ test('adhoc: written line parses back and the anchor carries both trailers and a
 
 test('adhoc: refuses bad issue numbers and newline or pipe values', () => {
   const dir = makeRepo();
-  for (const issue of ['0', '-3', 'abc', '1.5', '']) assertAdhocRefused(dir, { issue }, /--issue must be a positive integer/);
+  for (const issue of ['0', '-3', 'abc', '1.5']) assertAdhocRefused(dir, { issue }, /--issue must be a positive integer/);
   assertAdhocRefused(dir, { title: 'a|b' }, /one line/);
   assertAdhocRefused(dir, { reason: 'a\nb' }, /one line/);
   assertAdhocRefused(dir, { verify: 'x | y' }, /one line/);
@@ -245,11 +245,10 @@ test('adhoc: refuses empty, 5 or more, absolute, parent and PROGRESS.md targets'
   assertAdhocRefused(dir, { targets: 'src/a.mjs, .spec/PROGRESS.md' }, /PROGRESS\.md/);
 });
 
-test('adhoc: refuses a Red tripwire target', () => {
+test('adhoc: refuses an owner tripwire target only', () => {
   const dir = makeRepo();
-  assertAdhocRefused(dir, { targets: 'package.json' }, /Red tripwire/);
-  assertAdhocRefused(dir, { targets: 'AGENTS.md' }, /Red tripwire/);
-  assertAdhocRefused(dir, { targets: 'src/auth.ts' }, /Red tripwire/);
+  assertAdhocRefused(dir, { targets: 'src/auth.ts' }, /owner tripwire/);
+  assertAdhocRefused(dir, { targets: 'db/schema.sql' }, /owner tripwire/);
 });
 
 test('adhoc: engine-locked targets are refused in a spoke but allowed in the hub', () => {
@@ -269,4 +268,21 @@ test('adhoc: restores PROGRESS.md when the commit fails', () => {
   fs.mkdirSync(path.join(dir, '.git', 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   assertAdhocRefused(dir, {}, /git commit failed/);
+});
+
+test('adhoc: --issue is optional; the line has no Issue field and the id is the next free minor', () => {
+  const dir = makeRepo({ progress: `${BASE_PROGRESS}- [x] **Slice 2.7: Done** Target files: p\n` });
+  const res = startAdhoc(dir, { ...ADHOC, issue: undefined });
+  assert.equal(res.issue, null);
+  assert.equal(res.sliceId, '2.8');
+  const line = progressText(dir).split('\n').find((l) => /Slice 2\.8:/.test(l));
+  assert.doesNotMatch(line, /Issue:/);
+  assert.equal(parseSliceLine(line).verify, 'node --test src/a.test.mjs');
+  const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
+  assert.match(body, /^Spec-Bypass: on-the-fly slice \(issue opened from the PR\)$/m);
+});
+
+test('adhoc: a non-owner tripwire target (package.json, AGENTS.md) is allowed', () => {
+  const dir = makeRepo();
+  assert.equal(startAdhoc(dir, { ...ADHOC, targets: 'package.json,AGENTS.md' }).success, true);
 });

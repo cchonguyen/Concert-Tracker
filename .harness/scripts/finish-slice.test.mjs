@@ -4,10 +4,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { finishSlice, restampSlice, parseActiveTargets, bootstrapException, ciVerification, CI_VERIFIED_REASON } from './finish-slice.mjs';
+import { finishSlice, parseActiveTargets, ciVerification, CI_VERIFIED_REASON } from './finish-slice.mjs';
 import { startSlice, startFromScope, startAdhoc } from './start-slice.mjs';
-import { verifyHeadTrust } from './referee.mjs';
-import { appendCall, readCalls } from './lib/telemetry.mjs';
+import { appendCall } from './lib/telemetry.mjs';
 
 // Repo with committed harness stubs, a scope doc under .spec/, and a PROGRESS.md holding `progressBody`.
 function makeScopeRepo(progressBody) {
@@ -33,7 +32,7 @@ test('a scope-bypass anchor copies Spec-Bypass trailers onto the finish commit',
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
   assert.match(body, /^Spec-Bypass: \.spec\/scope\.md$/m);
   assert.match(body, /^Spec-Bypass-Reason: settled in review$/m);
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
 });
 
 test('an on-the-fly anchor copies Spec-Bypass trailers onto the finish commit and closes the line', () => {
@@ -61,21 +60,7 @@ test('a normal anchor produces no Spec-Bypass trailers on the finish commit', ()
 
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
   assert.doesNotMatch(body, /Spec-Bypass/);
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
-});
-
-test('bootstrap exception is allowed only for slices 10.2 and 5.1 with a stated reason', () => {
-  assert.deepEqual(bootstrapException('10.2', 'telemetry hook not yet live'), {
-    allowed: true, reason: 'telemetry hook not yet live'
-  });
-  assert.deepEqual(bootstrapException('5.1', 'stamp of a merged slice; dispatch telemetry not recorded in cloud session'), {
-    allowed: true, reason: 'stamp of a merged slice; dispatch telemetry not recorded in cloud session'
-  });
-  assert.equal(bootstrapException('5.1', '   ').allowed, false);
-  assert.equal(bootstrapException('10.2', undefined).allowed, false);
-  assert.equal(bootstrapException('5.2', 'any reason').allowed, false);
-  assert.equal(bootstrapException('10.3', 'any reason').allowed, false);
-  assert.equal(bootstrapException('9.9', 'any reason').allowed, false);
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
 });
 
 // Records one subagent dispatch for the slice, as the PostToolUse telemetry hook would.
@@ -94,7 +79,7 @@ function makeRepo() {
   return dir;
 }
 
-test('finishSlice updates PROGRESS.md, commits with Referee trailers, and verifyHeadTrust passes', () => {
+test('finishSlice updates PROGRESS.md and commits with no Referee trailers', () => {
   const dir = makeRepo();
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
@@ -125,10 +110,8 @@ test('finishSlice updates PROGRESS.md, commits with Referee trailers, and verify
   assert.match(progressText, /- \[x\] \*\*Slice 1\*\*/);
   assert.doesNotMatch(progressText, /\[IN_PROGRESS\]/);
 
-  // Check trailers via verifyHeadTrust
-  const trust = verifyHeadTrust(dir, path.join(dir, '.harness', 'scripts', 'referee.mjs'));
-  assert.equal(trust.trusted, true);
-  assert.equal(trust.verdict, 'VERIFIED');
+  const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -158,7 +141,7 @@ test('finishSlice warns and records Scope-Widened when a file outside Target fil
   finishSlice(dir, 'feat: finish slice 1', { skipChecks: true, verify: () => ({ ran: false, reason: 'test' }) });
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
   assert.match(body, /^Scope-Widened: unrelated\.txt$/m);
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
   assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }).trim(), '');
 
   fs.rmSync(dir, { recursive: true, force: true });
@@ -440,45 +423,24 @@ function makeFinishableRepo() {
   return dir;
 }
 
-test('finishSlice logs that the dispatch gate is disabled when no subagent dispatch is recorded', () => {
-  const dir = makeFinishableRepo();
-  const logged = [];
-  const originalLog = console.log;
-  console.log = (...args) => { logged.push(args.join(' ')); };
-  try {
-    finishSlice(dir, 'feat: finish slice 1', { skipChecks: true });
-  } finally {
-    console.log = originalLog;
-  }
-  assert.ok(
-    logged.some((line) => line.includes('Telemetry dispatch gate disabled (owner decision 2026-11-06). See .spec/post-mortems/dispatch-telemetry-2026-11-06.md')),
-    `expected disabled-gate message, got: ${logged.join(' | ')}`
-  );
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('finishSlice warns and stamps Main-Thread-Writes when the main thread wrote a source file', () => {
+test('finishSlice stamps no Main-Thread-Writes trailer when the main thread wrote a source file', () => {
   const dir = makeFinishableRepo();
   seedDispatch(dir);
   appendCall(dir, { ts: new Date().toISOString(), tool: 'Edit', agentType: '', role: 'coordinator', filePath: 'test.txt', slice: '1' });
   const res = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true, verify: () => ({ ran: false, reason: 'test' }) });
   assert.equal(res.success, true);
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
-  assert.match(body, /^Main-Thread-Writes: 1 \(test\.txt\)$/m);
-  assert.match(body, /^Telemetry-Main-Source-Writes: 1$/m);
+  assert.doesNotMatch(body, /Main-Thread-Writes|Telemetry-/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('finishSlice passes with one dispatch and no main writes, and stamps telemetry trailers', () => {
+test('finishSlice passes with one dispatch and stamps no telemetry trailers', () => {
   const dir = makeFinishableRepo();
   seedDispatch(dir);
   const res = finishSlice(dir, 'feat: finish slice 1', { skipChecks: true });
   assert.equal(res.success, true);
-  assert.equal(readCalls(dir).length, 1);
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
-  assert.match(body, /^Telemetry-Dispatches: 1$/m);
-  assert.match(body, /^Telemetry-Main-Source-Writes: 0$/m);
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -508,7 +470,7 @@ test('finishSlice records CI-verified by default and does not fail', () => {
   assert.equal(result.verification.verifier, 'ci');
   assert.equal(result.verification.reason, CI_VERIFIED_REASON);
   const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
+  assert.doesNotMatch(body, /Referee-|Telemetry-/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -535,36 +497,3 @@ test('finishSlice writes - [x] before **Slice when the active line has no checkb
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('--restamp re-stamps HEAD after an unstamped commit, and verifyHeadTrust passes', () => {
-  const dir = makeScopeRepo('- [ ] **Slice 5: Normal** Target files: test.txt\n');
-  startSlice(dir, '5');
-  fs.writeFileSync(path.join(dir, 'test.txt'), 'changed');
-  finishSlice(dir, 'feat: finish Slice 5', { skipChecks: true, verify: () => ({ ran: false, reason: 'test' }) });
-  // An unstamped commit on top (like a merge of main) invalidates the stamp
-  fs.writeFileSync(path.join(dir, 'other.txt'), 'from main');
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-q', '-m', 'merge main'], { cwd: dir, stdio: 'ignore' });
-  const referee = path.join(dir, '.harness', 'scripts', 'referee.mjs');
-  assert.equal(verifyHeadTrust(dir, referee).trusted, false);
-
-  const res = restampSlice(dir, { skipChecks: true });
-  assert.equal(res.sliceId, '5');
-  const body = execFileSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
-  assert.match(body, /^Referee-Verdict: VERIFIED$/m);
-  assert.equal(verifyHeadTrust(dir, referee).trusted, true);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('--restamp refuses and adds no commit when tests fail', () => {
-  const dir = makeScopeRepo('- [ ] **Slice 5: Normal** Target files: test.txt\n');
-  startSlice(dir, '5');
-  fs.writeFileSync(path.join(dir, 'test.txt'), 'changed');
-  finishSlice(dir, 'feat: finish Slice 5', { skipChecks: true, verify: () => ({ ran: false, reason: 'test' }) });
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'exit 1' } }));
-  execFileSync('git', ['add', '-A'], { cwd: dir, stdio: 'ignore' });
-  execFileSync('git', ['commit', '-q', '-m', 'add failing test'], { cwd: dir, stdio: 'ignore' });
-  const before = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' });
-  assert.throws(() => restampSlice(dir), /Verification tests failed/);
-  assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }), before);
-  fs.rmSync(dir, { recursive: true, force: true });
-});

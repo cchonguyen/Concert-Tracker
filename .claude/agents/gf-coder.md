@@ -28,5 +28,5 @@ You are a hyper-focused micro-executor. You do not browse broadly, redesign arch
 - Close (run only after your `Verify:` command passes):
   1. Run the slice's `Verify:` command with quiet flags and report the exact output. If it exits non-zero, apply the strike rules in section 2.
   2. If you made a non-trivial design choice, name it and the trade-off in one line of your receipt. Do not invent one.
-  3. Leave the marker `[IN_PROGRESS]`. The main thread runs `node .harness/scripts/finish-slice.mjs`, which marks the slice `[x]` and stamps the Referee trailers; it fails if the line is already `[x]`.
+  3. Leave the marker `[IN_PROGRESS]`. The main thread runs `node .harness/scripts/finish-slice.mjs`, which marks the slice `[x]` and commits it; it fails if the line is already `[x]`.
   4. Do not commit, push, or open a pull request. The main thread does that.

@@ -10,12 +10,13 @@
 // Third block (slice 19.201): a stop with checklist steps still open, or a stated next step ("Next is slice 3"),
 // and nothing after it that wakes the thread, is blocked too (see stalledPlan). Same escapes apply.
 // Fourth block (slice 19.203): a turn that posts a decision card and then only ends (see parkedOnDecision).
+// Fifth (slice 21.261): PRs opened or merged with `gh api` in Bash count like the MCP tools, and a stop after
+// a merge is blocked until the thread schedules a check-in or reports whether the change is live (see unverifiedMerge).
 // Output: {"decision":"block","reason":"..."} on stdout when blocking; nothing and exit 0 when allowing.
 // Never throws. Malformed stdin fails open (allows stop). A repeat stop (stop_hook_active) is allowed,
 // so the hook blocks at most once per stop attempt and cannot loop.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolveRoot } from './lib/vibe.mjs';
 
@@ -54,6 +55,23 @@ const resultText = (content) => {
 const CLOSED_EVENT = /pull_request\.closed[\s\S]{0,400}?#(\d+)/g;
 const READ_TOOLS = ['pull_request_read', 'list_pull_requests'];
 const MAX_DEPTH = 6;
+
+// Bash `gh api` shapes (slice 21.261). An open is a POST to repos/<o>/<r>/pulls with a title or head field;
+// a merge is a PUT to repos/<o>/<r>/pulls/<n>/merge.
+const GH_PR_OPEN = /\bgh\s+api\b[^\n]*\brepos\/[^/\s]+\/[^/\s]+\/pulls(?![\w/])[^\n]*(?:\btitle=|\bhead=)|\bgh\s+pr\s+create\b/;
+const GH_PR_MERGE = /\bgh\s+api\b[^\n]*\brepos\/[^/\s]+\/[^/\s]+\/pulls\/(\d+)\/merge\b|\bgh\s+pr\s+merge\s+(\d+)/;
+const commandOf = (name, input) => (name === 'Bash' && typeof input.command === 'string' ? input.command : '');
+// The PR number in a gh api open result: a /pull/<n> URL, a "number": n field, or a bare number (--jq .number).
+export function prNumberFromResult(text) {
+  const t = String(text || '');
+  const m = /\/pull\/(\d+)/.exec(t) || /"number"\s*:\s*(\d+)/.exec(t) || /^\s*(\d+)\s*$/m.exec(t);
+  return m ? Number(m[1]) : NaN;
+}
+// The PR number a Bash command merges with gh, or NaN.
+export function mergedByBash(command) {
+  const m = GH_PR_MERGE.exec(String(command || ''));
+  return m ? Number(m[1] || m[2]) : NaN;
+}
 
 // Adds the PR numbers in a parsed GitHub result that show closed or merged. An object with no numeric number
 // that shows closed takes the pullNumber the read was called with (fallback). Depth-limited. Never throws.
@@ -101,8 +119,13 @@ export function unwatchedPrs(transcriptText) {
         if (block.type === 'tool_use') {
           const name = block.name;
           const input = block.input && typeof block.input === 'object' ? block.input : {};
-          if (endsWithTool(name, 'create_pull_request')) {
+          const command = commandOf(name, input);
+          if (endsWithTool(name, 'create_pull_request') || (command && GH_PR_OPEN.test(command))) {
             if (block.id) pendingOpens.add(block.id);
+            const merged = mergedByBash(command);
+            if (Number.isFinite(merged)) watchedAny.add(merged);
+          } else if (command && Number.isFinite(mergedByBash(command))) {
+            watchedAny.add(mergedByBash(command));
           } else if (endsWithTool(name, 'subscribe_pr_activity') || endsWithTool(name, 'merge_pull_request')) {
             const n = Number(input.pullNumber);
             watchedAny.add(n);
@@ -120,11 +143,8 @@ export function unwatchedPrs(transcriptText) {
         } else if (block.type === 'tool_result') {
           if (pendingOpens.has(block.tool_use_id)) {
             pendingOpens.delete(block.tool_use_id);
-            const match = /\/pull\/(\d+)/.exec(resultText(block.content));
-            if (match) {
-              const n = Number(match[1]);
-              if (!opened.has(n)) opened.set(n, timerCovered.has(block.tool_use_id));
-            }
+            const n = prNumberFromResult(resultText(block.content));
+            if (Number.isFinite(n) && !opened.has(n)) opened.set(n, timerCovered.has(block.tool_use_id));
           } else if (pendingReads.has(block.tool_use_id)) {
             const input = pendingReads.get(block.tool_use_id);
             pendingReads.delete(block.tool_use_id);
@@ -305,6 +325,53 @@ const unwatchedPrReason = (transcriptPath) => {
   }
 };
 
+// Merge without a live check (slice 21.261). Finds the last merge in the transcript (merge_pull_request, or a
+// gh api PUT .../pulls/<n>/merge in Bash). The stop is allowed when something after it settles the deploy
+// question: send_later, create_trigger or ScheduleWakeup; a Bash call that reads Actions runs or deployments, or
+// fetches a URL (curl); WebFetch; or a post_message that says whether the change is live ("Live"). Returns the
+// merged PR number, or NaN when there is no unsettled merge. Never throws.
+const DEPLOY_CHECK = /actions\/runs|\/deployments\b|\bcurl\s|wrangler\s+deployments/;
+export function unverifiedMerge(transcriptText) {
+  try {
+    if (typeof transcriptText !== 'string' || !transcriptText) return NaN;
+    const events = transcriptEvents(transcriptText);
+    let mergeAt = -1;
+    let merged = NaN;
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const ev = events[i];
+      if (ev.kind !== 'tool') continue;
+      if (endsWithTool(ev.name, 'merge_pull_request')) { mergeAt = i; merged = Number(ev.input.pullNumber); break; }
+      const n = mergedByBash(commandOf(ev.name, ev.input));
+      if (Number.isFinite(n)) { mergeAt = i; merged = n; break; }
+    }
+    if (mergeAt < 0) return NaN;
+    const settled = events.slice(mergeAt + 1).some((ev) => {
+      if (ev.kind !== 'tool') return false;
+      if (endsWithTool(ev.name, 'send_later') || endsWithTool(ev.name, 'create_trigger') || endsWithTool(ev.name, 'ScheduleWakeup')) return true;
+      if (ev.name === 'WebFetch' || endsWithTool(ev.name, 'watch_url')) return true;
+      if (DEPLOY_CHECK.test(commandOf(ev.name, ev.input))) return true;
+      if (endsWithTool(ev.name, 'post_message') && typeof ev.input.text === 'string' && /\blive\b/i.test(ev.input.text)) return true;
+      return false;
+    });
+    return settled ? NaN : (Number.isFinite(merged) ? merged : 0);
+  } catch {
+    return NaN;
+  }
+}
+
+const unverifiedMergeReason = (transcriptPath) => {
+  try {
+    if (!transcriptPath) return '';
+    fs.accessSync(transcriptPath, fs.constants.R_OK);
+    const n = unverifiedMerge(fs.readFileSync(transcriptPath, 'utf8'));
+    if (!Number.isFinite(n)) return '';
+    const label = n > 0 ? `PR #${n}` : 'A pull request';
+    return `${label} was merged, but nothing says whether the change is live. Check the deploy (the Actions run or the live URL) and report "Live? yes" or "Live? no deploy for this repo", or call send_later to check the deploy in about 15 minutes.`;
+  } catch {
+    return '';
+  }
+};
+
 // Returns a block reason string, or '' to allow the stop.
 export function stopDecision({ root, env = {}, payload = {} } = {}) {
   try {
@@ -317,41 +384,7 @@ export function stopDecision({ root, env = {}, payload = {} } = {}) {
     }
     if (escapeReason(env)) return '';
     const transcriptPath = typeof payload.transcript_path === 'string' ? payload.transcript_path : '';
-    return unwatchedPrReason(transcriptPath) || stalledPlanReason(transcriptPath) || parkedOnDecisionReason(transcriptPath);
-  } catch {
-    return '';
-  }
-}
-
-// Baseline telemetry (slice 19.3): writes <root>/.spec/.events/receipt-<sessionId>.json from the session
-// transcript. Never throws and never changes the stop decision or stdout. Returns the file path, or ''.
-export async function writeStopReceipt({ root, payload = {} } = {}) {
-  try {
-    const transcriptPath = typeof payload.transcript_path === 'string' ? payload.transcript_path : '';
-    if (!transcriptPath) return '';
-    fs.accessSync(transcriptPath, fs.constants.R_OK);
-    const { buildReceipt } = await import('../scripts/receipt.mjs');
-    const transcript = fs.readFileSync(transcriptPath, 'utf8');
-    const git = (args) => {
-      try {
-        return execFileSync('git', args, { cwd: String(root || ''), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-      } catch {
-        return '';
-      }
-    };
-    let progress = '';
-    try { progress = fs.readFileSync(path.join(String(root || ''), '.spec', 'PROGRESS.md'), 'utf8'); } catch { progress = ''; }
-    const sessionId = String(payload.session_id || '').replace(/[^A-Za-z0-9_-]/g, '') || 'unknown';
-    const receipt = buildReceipt(transcript, {
-      slice: inProgressSliceId(progress),
-      branch: git(['rev-parse', '--abbrev-ref', 'HEAD']),
-      head: git(['rev-parse', 'HEAD']),
-    });
-    const dir = path.join(String(root || ''), '.spec', '.events');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `receipt-${sessionId}.json`);
-    fs.writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
-    return file;
+    return unwatchedPrReason(transcriptPath) || unverifiedMergeReason(transcriptPath) || stalledPlanReason(transcriptPath) || parkedOnDecisionReason(transcriptPath);
   } catch {
     return '';
   }
@@ -362,7 +395,6 @@ const main = async () => {
   try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { return; }
   if (!payload || typeof payload !== 'object') return;
   const root = (typeof payload.cwd === 'string' && payload.cwd) || process.env.CLAUDE_PROJECT_DIR || resolveRoot();
-  await writeStopReceipt({ root, payload });
   const reason = stopDecision({ root, env: process.env, payload });
   if (reason) process.stdout.write(JSON.stringify({ decision: 'block', reason }) + '\n');
 };

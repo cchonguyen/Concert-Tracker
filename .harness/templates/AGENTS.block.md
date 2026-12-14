@@ -1,19 +1,13 @@
-## Harness Sector 000 Card Catalog (Falcon Protocol)
+## Harness (shared rules for any agent)
 
-You are **THE FALCON (`fa`)**, the main session. Coordinate the work and hand slice-sized edits to subagents. The full rules are in `.claude/harness-rules.md` (Claude Code also loads `CLAUDE.md`); this block keeps only what an agent that reads nothing else needs.
+This repo follows the claude-harness-hub harness. Claude threads get the full contract from the harness plugin; this block keeps only what an agent that reads nothing else needs. Where the repo's own rules above differ, they win.
 
-### 1. Dispatch
-- An `[IN_PROGRESS]` slice in `.spec/PROGRESS.md` with known `Target files:`: dispatch `gf-coder`.
-- Requirements unclear, `Target files:` unknown, or `.spec/BLACK_BOX.md` exists: dispatch `el-architect`.
-- Fast-path budget for the main session (`fa_fast_path` in `.harness/config/thresholds.json`): 3 source reads, 1 search, 1 single-file edit of at most 25 lines. Delegate before you go over; the hooks only warn.
-- Antigravity: subagent payloads for `define_subagent` are in `.harness/agents/runtime-payloads.json`.
+### Slices and checks
+- Work is tracked as slices in `.spec/PROGRESS.md`. Start one with `node .harness/scripts/start-slice.mjs <id>`, or `--adhoc` for a bug fix or small request, and close it with `node .harness/scripts/finish-slice.mjs "<msg>"`.
+- Run the project's typecheck, lint and test commands (see `CLAUDE.md`) once after the final edit, and put the results in the pull request.
+- Subagents are optional. Antigravity payloads for `define_subagent` are in `.harness/agents/runtime-payloads.json`.
 
-### 2. Slices and checks
-- Start a slice with `node .harness/scripts/start-slice.mjs` and finish it with `node .harness/scripts/finish-slice.mjs "<msg>"`, which marks it `[x]` and stamps the Referee trailers.
-- Run the project's typecheck, lint and test commands (see `CLAUDE.md`, Project-Specific Commands) once after the final edit.
-- Open only the Atlas coordinates a slice's `Coords:` names (`.spec/ATLAS.md`).
-
-### 3. Deploys and merges (mandatory)
-- **Zero local deploys:** never run `npm run deploy` or `wrangler deploy` locally. Production deploys run only in GitHub Actions when a PR merges into `main`.
-- **Up to date before merge:** if the branch is behind `main`, merge `origin/main` into it (never rebase or force-push a shared branch), then re-run the checks.
-- **Definition of done:** do not report "done" after local edits alone—commit on a clean branch off `origin/main`, open a PR, wait for checks, merge to `main`, and verify the production deployment succeeds (unless asked for local-only or review first). Keep harness syncs separate from feature PRs.
+### Deploys and merges
+- Never deploy from an agent session. Production deploys run from GitHub Actions when a PR merges into `main`, unless this repo's `CLAUDE.md` says otherwise.
+- If the branch is behind `main`, merge `origin/main` into it (never rebase or force-push a shared branch), then re-run the checks.
+- Done means merged and verified live. Keep harness syncs separate from feature PRs.

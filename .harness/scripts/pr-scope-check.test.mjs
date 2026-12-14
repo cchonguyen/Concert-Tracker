@@ -45,22 +45,24 @@ test('a clean CORE / DATA slice with a new assertion passes', () => {
   assert.equal(r.sliceType, 'CORE / DATA');
 });
 
-test('CORE / DATA slice with no test file changed is a problem', () => {
+test('CORE / DATA slice with no test file changed gets a note, not a problem', () => {
   const r = analyze({
     changed: ['src/foo.js'],
     diff: new Map(),
     progress: ACTIVE('CORE / DATA', 'src/'),
   });
-  assert.ok(r.problems.some((p) => p.includes('needs a test file change')));
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.notes.some((n) => n.includes('no test file change')));
 });
 
-test('CORE / DATA slice with a test file but no assertion added is a problem', () => {
+test('CORE / DATA slice with a test file but no assertion added gets a note', () => {
   const r = analyze({
     changed: ['src/foo.test.js'],
     diff: testDiff('src/foo.test.js', ['// todo']),
     progress: ACTIVE('CORE / DATA', 'src/'),
   });
-  assert.ok(r.problems.some((p) => p.includes('no assertion line was added')));
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.notes.some((n) => n.includes('no assertion line was added')));
 });
 
 test('UI / VISUAL slice does not need a test file', () => {
@@ -68,12 +70,13 @@ test('UI / VISUAL slice does not need a test file', () => {
   assert.deepEqual(r.problems, []);
 });
 
-test('removing an assertion without a replacement is flagged as Yellow', () => {
+test('removing an assertion without a replacement gets a note', () => {
   const r = analyze({
     changed: ['src/foo.test.js'],
     diff: testDiff('src/foo.test.js', ['// keep'], ['  expect(x).toEqual(3);']),
   });
-  assert.ok(r.problems.some((p) => p.startsWith('Yellow:')));
+  assert.deepEqual(r.problems, []);
+  assert.ok(r.notes.some((n) => n.includes('assertion line(s) removed')));
 });
 
 test('a changed assertion (remove one, add one) is not flagged', () => {
@@ -106,14 +109,15 @@ test('a skip inside a string is not a skipped test, a real skip line is', () => 
   assert.ok(real.problems.some((p) => p.includes('skipped or focused')));
 });
 
-test('each Red tripwire fires and marks the slice Red', () => {
-  const files = [
-    'package.json', 'requirements.txt', 'db/migrations/001.sql', 'src/schema.ts',
-    'src/auth/login.js', '.env.local', 'AGENTS.md', '.github/workflows/ci.yml',
-  ];
-  const r = analyze({ changed: files, progress: '' });
+test('owner tripwires print Needs owner; the other tripwires are notes; none is a problem', () => {
+  const owner = ['db/migrations/001.sql', 'src/schema.ts', 'src/auth/login.js', '.env.local'];
+  const info = ['package.json', 'requirements.txt', 'AGENTS.md', '.github/workflows/ci.yml'];
+  const r = analyze({ changed: [...owner, ...info], progress: '' });
   assert.equal(r.tripwireFired, true);
-  for (const f of files) assert.ok(r.problems.some((p) => p.includes(f)), `missing tripwire for ${f}`);
+  assert.deepEqual(r.problems, []);
+  for (const f of owner) assert.ok(r.notes.some((n) => n.startsWith('Needs owner') && n.includes(f)), `missing owner note for ${f}`);
+  for (const f of info) assert.ok(r.notes.some((n) => n.startsWith('Changed (') && n.includes(f)), `missing note for ${f}`);
+  assert.equal(analyze({ changed: info, progress: '' }).tripwireFired, false);
 });
 
 test('package.json with only a version bump does not trip the dependency manifest wire', () => {
@@ -126,8 +130,8 @@ test('package.json with only a version bump does not trip the dependency manifes
 test('package.json with dependency changes trips the dependency manifest wire', () => {
   const diff = testDiff('package.json', ['  "lodash": "^4.17.21"'], []);
   const r = analyze({ changed: ['package.json'], diff, progress: '' });
-  assert.equal(r.tripwireFired, true);
-  assert.ok(r.problems.some((p) => p.includes('package.json')));
+  assert.equal(r.tripwireFired, false);
+  assert.ok(r.notes.some((n) => n.includes('dependency manifest') && n.includes('package.json')));
 });
 
 test('package.json with only a version bump is allowed outside active slice Target files', () => {
@@ -158,9 +162,11 @@ test('isPackageJsonVersionOnly identifies pure version bumps vs dependencies', (
   }), false);
 });
 
-test('a deleted file is a Red tripwire', () => {
+test('a deleted file is a note', () => {
   const r = analyze({ changed: ['src/a.js'], deleted: ['src/old.js'], progress: '' });
-  assert.ok(r.problems.some((p) => p.includes('(file deleted): src/old.js')));
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.tripwireFired, false);
+  assert.ok(r.notes.includes('Deleted: src/old.js'));
 });
 
 test('author.md does not trip the auth wire', () => {
@@ -182,10 +188,10 @@ test('spoke-owned project-rules.md is not an engine file', () => {
   assert.deepEqual(spoke.problems, []);
 });
 
-test('two IN_PROGRESS slices is a problem', () => {
+test('two IN_PROGRESS slices get a note', () => {
   const progress = ACTIVE('CORE / DATA', 'src/') + ACTIVE('UI / VISUAL', 'src/');
   const r = analyze({ changed: ['src/a.test.js'], diff: testDiff('src/a.test.js', ['expect(1).toBe(1);']), progress });
-  assert.ok(r.problems.some((p) => p.includes('2 slices are [IN_PROGRESS]')));
+  assert.ok(r.notes.some((n) => n.includes('2 slices are [IN_PROGRESS]')));
 });
 
 test('a slice PR that marks its slice [x] still gets the scope and test checks', () => {
@@ -194,8 +200,9 @@ test('a slice PR that marks its slice [x] still gets the scope and test checks',
   const diff = new Map([['.spec/PROGRESS.md', { added: [doneLine], removed: [] }]]);
   const outside = analyze({ changed: ['.spec/PROGRESS.md', 'src/bar.js'], diff, progress: doneLine });
   assert.equal(outside.sliceType, 'CORE / DATA');
-  assert.ok(outside.problems.some((p) => p.includes("Outside the slice's Target files: src/bar.js")));
-  assert.ok(outside.problems.some((p) => p.includes('needs a test file change')));
+  assert.deepEqual(outside.problems, []);
+  assert.ok(outside.notes.some((n) => n.includes("Outside the slice's Target files: src/bar.js")));
+  assert.ok(outside.notes.some((n) => n.includes('no test file change')));
 
   const inside = analyze({
     changed: ['.spec/PROGRESS.md', 'src/foo.js', 'src/foo.test.js'],
@@ -209,10 +216,10 @@ test('a deletion-only PR is not "empty" and deleted engine files are still caugh
   const r = analyze({ changed: [], deleted: ['.harness/hooks/old.mjs'], progress: '', strict: true });
   assert.ok(!r.problems.some((p) => p.includes('diff is empty')));
   assert.ok(r.problems.some((p) => p.includes('engine file')));
-  assert.ok(r.problems.some((p) => p.includes('(file deleted): .harness/hooks/old.mjs')));
+  assert.ok(r.notes.includes('Deleted: .harness/hooks/old.mjs'));
 });
 
-test('strict CLI exits 1 on a deletion, advisory CLI exits 0 for the same diff', () => {
+test('strict CLI exits 0 on a plain deletion and prints it as a note', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scope-cli-'));
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
   git('init', '-q', '-b', 'main');
@@ -230,9 +237,9 @@ test('strict CLI exits 1 on a deletion, advisory CLI exits 0 for the same diff',
     cwd: dir, encoding: 'utf8',
   });
   const strict = run('--strict');
-  assert.equal(strict.status, 1);
-  assert.match(strict.stdout, /PR SCOPE: PROBLEMS/);
-  assert.match(strict.stdout, /Red tripwire \(file deleted\)/);
+  assert.equal(strict.status, 0);
+  assert.match(strict.stdout, /PR SCOPE: CLEAN/);
+  assert.match(strict.stdout, /Deleted: gone\.js/);
 
   const advisory = run(null);
   assert.equal(advisory.status, 0);
@@ -405,13 +412,13 @@ test('comment lines containing assert do not count as added assertions', () => {
     ]),
     progress: ACTIVE('CORE / DATA', 'src/'),
   });
-  assert.ok(r.problems.some((p) => p.includes('no assertion line was added')));
+  assert.ok(r.notes.some((n) => n.includes('no assertion line was added')));
 
   const r2 = analyze({
     changed: ['src/foo.test.js'],
     diff: testDiff('src/foo.test.js', ['// assert(replacement)'], ['assert(original);']),
   });
-  assert.ok(r2.problems.some((p) => p.startsWith('Yellow: 1 assertion line(s) removed')));
+  assert.ok(r2.notes.some((n) => n.startsWith('1 assertion line(s) removed')));
 });
 
 test('comment lines with test.skip or skip marks are not flagged as skipped tests', () => {
@@ -513,9 +520,9 @@ test('strict: the four sync-delivered gate files raise no tripwire or engine pro
   assert.ok(r.notes.some((n) => n.includes('.harness/scripts/ci-gate.mjs') && n.includes('not verified against the hub')));
 });
 
-test('strict: other workflow files still trip the CI workflow tripwire', () => {
+test('strict: other workflow files get a CI workflow note', () => {
   const r = analyze({ changed: ['.github/workflows/ci.yml'], strict: true, hubSync: false });
-  assert.ok(r.problems.some((p) => p.includes('Red tripwire (CI workflow): .github/workflows/ci.yml')));
+  assert.ok(r.notes.includes('Changed (CI workflow): .github/workflows/ci.yml'));
 });
 
 test('strict: other engine files still count as spoke changes to the hub-owned engine', () => {
@@ -555,14 +562,14 @@ test('a placeholder that lists .spec/PROGRESS.md is not taken as touched by a do
   assert.ok(!r.problems.some((p) => p.includes("Outside the slice's Target files")), r.problems.join('; '));
 });
 
-test('an [IN_PROGRESS] slice whose targets this PR changes still blocks out-of-scope files', () => {
+test('an [IN_PROGRESS] slice whose targets this PR changes still notes out-of-scope files', () => {
   const activeLine = '- [ ] **Slice 10** [IN_PROGRESS] `[GREEN][CORE / DATA]`: next — Target files: `src/next/x.js`';
   const r = analyze({
     changed: ['src/next/x.js', 'src/other.js'],
     diff: new Map([['src/next/x.js', { added: ['expect(1).toBe(1);'], removed: [] }], ['src/other.js', { added: [], removed: [] }]]),
     progress: activeLine + '\n',
   });
-  assert.ok(r.problems.some((p) => p.includes("Outside the slice's Target files: src/other.js")));
+  assert.ok(r.notes.some((n) => n.includes("Outside the slice's Target files: src/other.js")));
 });
 
 test('a verified hub sync is not flagged as outside an [IN_PROGRESS] slice targets', () => {
@@ -588,7 +595,7 @@ test('a hub-sync PR that also changes a non-engine file is still flagged outside
     strict: true,
     hubSync: true,
   });
-  assert.ok(r.problems.some((p) => p.includes("Outside the slice's Target files: src/other.js")));
+  assert.ok(r.notes.some((n) => n.includes("Outside the slice's Target files: src/other.js")));
 });
 
 test('isTemplateCopy is true only for a workflow identical to its hub template', () => {
@@ -609,7 +616,7 @@ test('analyze: template-copy workflow is not a tripwire; a differing workflow is
   const same = run('a');
   assert.equal(same.tripwireFired, false);
   assert.ok(same.notes.some((n) => n.includes('Sync-delivered harness file')));
-  assert.equal(run('b').tripwireFired, true);
+  assert.ok(run('b').notes.includes(`Changed (CI workflow): ${WF}`));
 });
 
 test('parseActiveTargets reads the "| Target files:" and "— Target files:" forms', () => {
@@ -624,11 +631,13 @@ test('Approved-Tripwire trailer: a listed path is approved, an unlisted one stil
   const msg = 'fix thing\n\nApproved-Tripwire: AGENTS.md\n';
   const ok = analyze({ changed: ['AGENTS.md'], headMessage: msg });
   assert.equal(ok.tripwireFired, false);
-  assert.ok(!ok.problems.some((p) => p.includes('Red tripwire')));
   assert.ok(ok.notes.includes('Approved tripwire (AGENTS.md): AGENTS.md — approved by Approved-Tripwire trailer'));
   const bad = analyze({ changed: ['AGENTS.md', 'db/schema.sql'], headMessage: msg });
   assert.equal(bad.tripwireFired, true);
-  assert.ok(bad.problems.includes('Red tripwire (schema file): db/schema.sql'));
+  assert.deepEqual(bad.problems, []);
+  assert.ok(bad.notes.includes('Needs owner (schema file): db/schema.sql'));
+  const approved = analyze({ changed: ['db/schema.sql'], headMessage: 'x\n\nApproved-Tripwire: db/schema.sql\n' });
+  assert.equal(approved.tripwireFired, false);
 });
 
 test('Approved-Tripwire trailer: multiple trailers and deleted files', () => {
@@ -636,7 +645,7 @@ test('Approved-Tripwire trailer: multiple trailers and deleted files', () => {
   const r = analyze({ changed: ['AGENTS.md'], deleted: ['old/auth.js'], headMessage: msg });
   assert.equal(r.tripwireFired, false);
   assert.equal(r.notes.filter((n) => n.startsWith('Approved tripwire')).length, 2);
-  assert.equal(analyze({ changed: ['AGENTS.md'], deleted: ['other.js'], headMessage: msg }).tripwireFired, true);
+  assert.ok(analyze({ changed: ['AGENTS.md'], deleted: ['other.js'], headMessage: msg }).notes.includes('Deleted: other.js'));
 });
 
 test('AGENTS.md line cap ignores the harness block; spoke-owned lines still count', () => {
@@ -647,9 +656,10 @@ test('AGENTS.md line cap ignores the harness block; spoke-owned lines still coun
   const fits = build(27, 40);
   assert.equal(fits.split('\n').length - 1, 67);
   const ok = analyze({ changed: ['AGENTS.md'], agentsBlockOnly: false, thresholds, fileContents: { 'AGENTS.md': fits }, headMessage: 'Approved-Tripwire: AGENTS.md' });
-  assert.ok(!ok.problems.some((p) => p.includes('Line budget')));
+  assert.ok(!ok.notes.some((n) => n.includes('Long file')));
   const over = analyze({ changed: ['AGENTS.md'], thresholds, fileContents: { 'AGENTS.md': build(45, 40) }, headMessage: 'Approved-Tripwire: AGENTS.md' });
-  assert.ok(over.problems.some((p) => p.includes('AGENTS.md has 45 lines')));
+  assert.deepEqual(over.problems, []);
+  assert.ok(over.notes.some((n) => n.includes('AGENTS.md has 45 lines')));
 });
 
 test('sliceKey ignores the slice number so a renumbered line keeps its key', () => {
@@ -671,7 +681,7 @@ test('a PR that only renumbers a done CORE / DATA line does not trigger the CORE
   assert.ok(!r.problems.some((p) => p.includes('needs a test file change')), r.problems.join('; '));
 });
 
-test('a PR that turns a pending CORE / DATA slice into [x] with no test change is still a problem', () => {
+test('a PR that turns a pending CORE / DATA slice into [x] with no test change still gets the test note', () => {
   const activeLine = '- [ ] **Slice 5: A** [IN_PROGRESS] `[CORE / DATA]`: thing — Target files: `src/foo.js`';
   const doneLine = '- [x] **Slice 5: A** `[CORE / DATA]`: thing — Target files: `src/foo.js`';
   const diff = new Map([['.spec/PROGRESS.md', { added: [doneLine], removed: [activeLine] }]]);
@@ -681,10 +691,10 @@ test('a PR that turns a pending CORE / DATA slice into [x] with no test change i
     progress: doneLine + '\n',
   });
   assert.equal(r.sliceType, 'CORE / DATA');
-  assert.ok(r.problems.some((p) => p.includes('needs a test file change')), r.problems.join('; '));
+  assert.ok(r.notes.some((n) => n.includes('no test file change')), r.notes.join('; '));
 });
 
-test('a docs .md file outside Target files is allowed with a note; AGENTS.md is not', () => {
+test('a docs .md file outside Target files, AGENTS.md included, is allowed with a note', () => {
   const activeLine = '- [ ] **Slice 6** [IN_PROGRESS] `[UI / VISUAL]`: thing — Target files: `src/foo.js`';
   const docs = analyze({
     changed: ['src/foo.js', 'docs/architecture/02-stage-1-capture-and-details.md'],
@@ -697,8 +707,8 @@ test('a docs .md file outside Target files is allowed with a note; AGENTS.md is 
     changed: ['src/foo.js', 'AGENTS.md'],
     progress: activeLine + '\n',
   });
-  assert.ok(agents.problems.some((p) => p.includes("Outside the slice's Target files: AGENTS.md")));
-  assert.ok(!agents.notes.some((n) => n.includes('Docs file outside Target files (allowed): AGENTS.md')));
+  assert.deepEqual(agents.problems, []);
+  assert.ok(agents.notes.includes('Docs file outside Target files (allowed): AGENTS.md'));
 });
 
 test('a test file outside Target files is allowed with a note', () => {
@@ -740,5 +750,5 @@ test('CLI finds Approved-Tripwire on the PR head when HEAD is a CI merge commit'
   g('merge', '-q', '--no-ff', '-m', 'Merge pr into main', 'pr');
   const res = spawnSync('node', [SCRIPT, 'main', 'HEAD', '--strict'], { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   assert.match(res.stdout, /Approved tripwire \(file deleted\): docs\/old\.md/);
-  assert.doesNotMatch(res.stdout, /Red tripwire/);
+  assert.doesNotMatch(res.stdout, /NEEDS OWNER/);
 });
