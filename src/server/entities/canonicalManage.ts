@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { mergeGuests } from '../lineup/guests';
 import type { ArtistIdentity, ArtistPortrait, Edition, EditionArtistRef, EditionHeader, EditionPerformance, EditionWeekend, SeriesKind, SeriesRecord } from '../lineup/types';
 import { runReserved } from '../lineup/budget';
 import { normalizeName } from '../lineup/text';
@@ -303,7 +304,12 @@ async function writeScope(store: LineupStore, current: Scope, target: Scope): Pr
 
 // Whether the stored state for these keys and AKA keys is exactly `expected`.
 async function holds(store: LineupStore, keys: string[], aliasKeys: string[], expected: Scope): Promise<boolean> {
-  const [artists, perfs, map] = await Promise.all([store.getArtists(keys), store.artistPerformances(keys), store.getAliases()]);
+  const [artists, own, map] = await Promise.all([store.getArtists(keys), store.artistPerformances(keys), store.getAliases()]);
+  // Rows of other acts the change touched because they list the artist as a surprise guest.
+  const hostKeys = [...new Set(expected.performances.map((p) => p.artistKey))].filter((k) => !keys.includes(k));
+  const wanted = new Set(expected.performances.map((p) => `${p.editionId}|${p.artistKey}`));
+  const hosts = hostKeys.length ? (await store.artistPerformances(hostKeys)).filter((r) => wanted.has(`${r.editionId}|${r.artistKey}`)) : [];
+  const perfs = [...own, ...hosts];
   return (
     stable(sortBy(artists, (a) => a.key)) === stable(sortBy(expected.artists, (a) => a.key)) &&
     stable(sortBy(perfs, perfKey)) === stable(sortBy(expected.performances, perfKey)) &&
@@ -553,6 +559,22 @@ const performanceImage = (r: PlanRow): SqlPerformanceImage => ({
   guests: r.guests ?? [],
 });
 
+// Other acts' rows that list one of these artists as a surprise guest, minus rows the plan already holds.
+async function guestHostRows(store: LineupStore, keys: string[], have: PlanRow[]): Promise<PlanRow[]> {
+  if (!store.guestPerformances) return [];
+  const held = new Set(have.map((r) => `${r.editionId}|${r.artistKey}`));
+  return (await store.guestPerformances(keys)).filter((r) => !held.has(`${r.editionId}|${r.artistKey}`));
+}
+
+// The row with each guest among `from` renamed to the target; a guest that is now the host itself is dropped.
+function remapGuests(row: PlanRow, from: string[], toKey: string, toName: string): PlanRow {
+  if (!row.guests?.some((g) => from.includes(g.artistKey))) return row;
+  const moved = row.guests.map((g) => (from.includes(g.artistKey) ? { ...g, artistKey: toKey, name: toName } : g));
+  const guests = mergeGuests(moved, undefined, row.artistKey);
+  const { guests: _old, ...rest } = row;
+  return guests ? { ...rest, guests } : rest;
+}
+
 const entityImage = (e: Entity): SqlEntityImage => ({
   id: e.id,
   kind: e.kind,
@@ -650,7 +672,9 @@ async function draftRename(
   }
   if (aliases[newKey] !== undefined && normalizeName(aliases[newKey]) === key) delete next[newKey];
   if (newKey !== key) next[key] = name;
-  const performances: PlanRow[] = await store.artistPerformances([key]);
+  const own: PlanRow[] = await store.artistPerformances([key]);
+  const hosts = await guestHostRows(store, [key], own);
+  const performances: PlanRow[] = [...own, ...hosts];
   const mine = personalIn(entities, key);
   const personal = mine && mine.name !== name ? await planEntityRename(store, mine.id, name, at) : undefined;
   const kept = newKey !== key ? ` (“${artist.name}” kept as an AKA)` : '';
@@ -659,7 +683,10 @@ async function draftRename(
     summary: `Renamed artist "${artist.name}" to "${name}"${kept}${personal ? ', and your own record' : ''}`,
     keys: [...new Set([key, newKey])],
     artists: { before: [artist], after: [{ ...artist, key: newKey, name }] },
-    performances: { before: performances, after: performances.map((p) => ({ ...p, artistKey: newKey })) },
+    performances: {
+      before: performances,
+      after: [...own.map((p) => ({ ...p, artistKey: newKey })), ...hosts.map((p) => remapGuests(p, [key], newKey, name))],
+    },
     aliases: aliasDiff(aliases, next, touched),
     nextAliases: next,
     movedFrom: newKey !== key ? key : undefined,
@@ -707,10 +734,16 @@ async function draftMerge(
   for (const { source: s, target: t } of byEdition.values()) {
     if (t && s) {
       const sources = [...t.sources, ...s.sources.filter((x) => !t.sources.some((y) => stable(y) === stable(x)))];
-      after.push({ ...t, billing: t.billing ?? s.billing, sources });
+      const guests = mergeGuests(t.guests, s.guests, targetKey);
+      after.push({ ...t, billing: t.billing ?? s.billing, sources, ...(guests ? { guests } : {}) });
     } else if (t) after.push(t);
     else if (s) after.push({ ...s, artistKey: targetKey });
   }
+  // A guest spot of the source, on its own rows or other acts' sets, now names the target.
+  const hosts = await guestHostRows(store, [sourceKey], rows);
+  rows.push(...hosts);
+  for (let i = 0; i < after.length; i++) after[i] = remapGuests(after[i], [sourceKey], targetKey, target.name);
+  after.push(...hosts.map((h) => remapGuests(h, [sourceKey], targetKey, target.name)));
 
   // AKAs of the source (and the source's own name) now name the target.
   const next = { ...aliases };

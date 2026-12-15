@@ -1894,6 +1894,19 @@ export class SupabaseLineupStore implements LineupStore {
     return out;
   }
 
+  // One containment query per key (jsonb @>), so the guests column needs no index for these rare owner edits.
+  async guestPerformances(keys: string[]): Promise<ArtistPerformanceRow[]> {
+    const out = new Map<string, ArtistPerformanceRow>();
+    for (const key of [...new Set(keys)]) {
+      const rows = this.check(
+        await this.db.from('performances').select('*').filter('guests', 'cs', JSON.stringify([{ artistKey: key }])),
+        'guestPerformances',
+      );
+      for (const r of (rows ?? []) as any[]) out.set(r.id, { id: r.id, editionId: r.edition_id, ...this.toPerformance(r) });
+    }
+    return [...out.values()];
+  }
+
   // Canonical artist apply and Undo (migration 0037). The RPCs check the owner, the fingerprint and the
   // current state themselves, under row locks. This side sends named parameters and maps the error codes.
   // A member scope is refused here too, because a service-role call skips the SQL owner check.
