@@ -171,3 +171,23 @@ test('a guest appearance never counts as seen, and guest-only artists are listed
   assert.equal(sortArtists(all, 'recent').at(-1)!.key, 'mother mother');
   assert.equal(groupArtists(all, 'most').at(-1)!.label, 'Guest appearances only');
 });
+
+// ---- 76.9: ticket stub and CSV -------------------------------------------
+import { ticketLines } from '../src/services/ticket.ts';
+import { eventRows } from '../src/services/format.ts';
+
+test('the stub lists guests after the acts, marked as guests', () => {
+  const lines = ticketLines('Madeon Live', [
+    { name: 'Madeon', role: 'headliner', guests: ['Porter Robinson', 'Madeon'] },
+    { name: 'San Holo', role: 'support' },
+  ]);
+  assert.deepEqual(lines.big, ['Madeon']);
+  assert.deepEqual(lines.small, ['San Holo', 'Porter Robinson (guest)']);
+});
+
+test('the CSV has a Guests column per host act, and Saw leaves guests out', () => {
+  const { header, rows } = eventRows([night('b', [{ ...madeon, guests: [guestOf('Porter Robinson'), guestOf('Mother Mother')] }])]);
+  const col = (h: string) => rows[0][header.indexOf(h)];
+  assert.equal(col('Guests'), 'Madeon: Porter Robinson, Mother Mother');
+  assert.equal(col('Saw'), 'Madeon');
+});

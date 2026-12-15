@@ -63,7 +63,10 @@ export function PosterHeader({ title, dateLine, placeLine, kind, event, state, s
   const photo = photoUrl && !photoFailed ? photoUrl : undefined;
   const lines = ticketLines(
     title,
-    seen.map((s): TicketAct => (s.role ? { name: s.name, role: s.role } : { name: s.name, role: inferredBilling[s.key]?.role, inferred: Boolean(inferredBilling[s.key]) })),
+    seen.map((s): TicketAct => ({
+      ...(s.role ? { name: s.name, role: s.role } : { name: s.name, role: inferredBilling[s.key]?.role, inferred: Boolean(inferredBilling[s.key]) }),
+      ...(s.guests?.length ? { guests: s.guests.map((g) => g.name) } : {}),
+    })),
   );
   const year = event.startDate?.match(/^\d{4}/)?.[0] ?? (event.year !== undefined ? String(event.year) : undefined);
   const kicker = [kind ? KIND_LABELS[kind] : '', year ?? ''].filter(Boolean);
