@@ -591,6 +591,7 @@ export class SupabaseLineupStore implements LineupStore {
       verification: (p.verification as EditionPerformance['verification']) ?? 'verified',
       confidence: Number(p.confidence),
       sources: p.sources ?? [],
+      ...(Array.isArray(p.guests) && p.guests.length ? { guests: p.guests } : {}),
     };
   }
 
@@ -611,6 +612,7 @@ export class SupabaseLineupStore implements LineupStore {
     if (p.alias) row.alias = p.alias;
     if (p.set) row.set = p.set;
     if (p.b2b?.length) row.b2b = p.b2b;
+    if (p.guests?.length) row.guests = p.guests;
     return row;
   }
 
