@@ -18,6 +18,7 @@ import { eventSeriesSlug } from '../events/routes';
 import { BudgetExhausted, currentBudget, runReserved } from '../lineup/budget';
 import { recordWhoISawTicks, TICK_VERIFY_THRESHOLD, verifyByMemberTicks } from './memberTick';
 import { writeEdition } from './editions';
+import { venuesClose } from './venueResolve';
 import type { Edition } from '../lineup/types';
 import { NOTICE_SETTING, NOTICE_VERSION } from '../auth/routes';
 import { ensureDraftEdition } from './draftEdition';
@@ -73,10 +74,12 @@ function sameName(event: LoggedEvent, e: EditionHeader): boolean {
   return Boolean(slug) && subjectOf(e) === slug;
 }
 
+// Spellings of one place agree: "The Shrine Expo Hall" and "Shrine Expo Hall", or "Kia Forum, Inglewood" and
+// "Kia Forum" (one name is the other with words added). Name and date must still match, and only one edition may.
 function venuesAgree(event: LoggedEvent, e: EditionHeader): boolean {
   const a = normalizeName(event.venue ?? '');
   const b = normalizeName(e.venue ?? '');
-  return !a || !b || a === b;
+  return !a || !b || a === b || venuesClose(a, b);
 }
 
 // The one edition an event links to on its own, or null (none, or two or more).
