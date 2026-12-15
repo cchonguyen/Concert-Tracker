@@ -16,6 +16,9 @@ export interface ArtistSummary {
   firstYear?: number;
   lastYear?: number;
   cities: string[]; // most visited first
+  // Surprise guest appearances (docs/specs/surprise-guests.md): events where
+  // they came out during another act's set. Newest first. Never counted as seen.
+  guestAt: Array<{ event: LoggedEvent; host: string }>;
 }
 
 export type ArtistSort = 'most' | 'az' | 'recent' | 'first';
@@ -33,7 +36,9 @@ const fold = (s: string) => s.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerC
 const when = (e: LoggedEvent) =>
   e.startDate ?? (e.year ? (e.month ? `${e.year}-${String(e.month).padStart(2, '0')}` : String(e.year)) : '');
 
-export function artistSummaries(events: LoggedEvent[]): ArtistSummary[] {
+// opts.guests: also list artists you only saw as a surprise guest (the Artists
+// view). Elsewhere (share cards) only acts you saw are listed.
+export function artistSummaries(events: LoggedEvent[], opts: { guests?: boolean } = {}): ArtistSummary[] {
   const newestFirst = [...events].sort((a, b) => when(b).localeCompare(when(a)) || b.createdAt.localeCompare(a.createdAt));
   const map = new Map<
     string,
@@ -58,6 +63,7 @@ export function artistSummaries(events: LoggedEvent[]): ArtistSummary[] {
           supported: 0,
           favourites: 0,
           cities: [],
+          guestAt: [],
           cityCounts: new Map(),
           eventIds: new Set(),
           favouriteEvents: new Set(),
@@ -95,6 +101,37 @@ export function artistSummaries(events: LoggedEvent[]): ArtistSummary[] {
       }
     }
   }
+  for (const e of newestFirst) {
+    const done = new Set<string>();
+    for (const host of e.seen) {
+      for (const g of host.guests ?? []) {
+        if (done.has(g.key)) continue;
+        let a = map.get(g.key);
+        if (!a) {
+          if (!opts.guests) continue;
+          a = {
+            key: g.key,
+            name: g.name,
+            events: [],
+            sets: 0,
+            headlined: 0,
+            supported: 0,
+            favourites: 0,
+            cities: [],
+            guestAt: [],
+            cityCounts: new Map(),
+            eventIds: new Set(),
+            favouriteEvents: new Set(),
+            headlinedEvents: new Set(),
+            supportedEvents: new Set(),
+          };
+          map.set(g.key, a);
+        }
+        done.add(g.key);
+        a.guestAt.push({ event: e, host: host.name });
+      }
+    }
+  }
   return [...map.values()].map(({ cityCounts, eventIds, favouriteEvents, headlinedEvents, supportedEvents, ...a }) => ({
     ...a,
     cities: [...cityCounts.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name)).map((c) => c.name),
@@ -104,23 +141,29 @@ export function artistSummaries(events: LoggedEvent[]): ArtistSummary[] {
 // "The Chemical Brothers" files under C.
 const sortName = (name: string) => fold(name).replace(/^the\s+/, '');
 const byName = (a: ArtistSummary, b: ArtistSummary) => sortName(a.name).localeCompare(sortName(b.name));
-const latest = (a: ArtistSummary) => (a.events[0] ? when(a.events[0]) : '');
-const earliest = (a: ArtistSummary) => a.events.map(when).filter(Boolean).sort()[0] ?? '';
+// A guest-only artist is placed by their guest appearances.
+const datedBy = (a: ArtistSummary) => (a.events.length ? a.events : a.guestAt.map((g) => g.event));
+const latest = (a: ArtistSummary) => (datedBy(a)[0] ? when(datedBy(a)[0]) : '');
+const earliest = (a: ArtistSummary) => datedBy(a).map(when).filter(Boolean).sort()[0] ?? '';
 
 // Undated artists go last in the date orders, since there is nothing to place them by.
 export function sortArtists(list: ArtistSummary[], sort: ArtistSort): ArtistSummary[] {
   const out = [...list];
   if (sort === 'az') return out.sort(byName);
-  if (sort === 'most') return out.sort((a, b) => b.events.length - a.events.length || byName(a, b));
+  if (sort === 'most')
+    return out.sort((a, b) => b.events.length - a.events.length || b.guestAt.length - a.guestAt.length || byName(a, b));
+  // Artists you only saw as a guest come after everyone you saw play.
+  const guestOnly = (a: ArtistSummary) => (a.events.length ? 0 : 1);
   if (sort === 'recent')
-    return out.sort((a, b) => (!latest(a) ? 1 : 0) - (!latest(b) ? 1 : 0) || latest(b).localeCompare(latest(a)) || byName(a, b));
-  return out.sort((a, b) => (!earliest(a) ? 1 : 0) - (!earliest(b) ? 1 : 0) || earliest(a).localeCompare(earliest(b)) || byName(a, b));
+    return out.sort((a, b) => guestOnly(a) - guestOnly(b) || (!latest(a) ? 1 : 0) - (!latest(b) ? 1 : 0) || latest(b).localeCompare(latest(a)) || byName(a, b));
+  return out.sort((a, b) => guestOnly(a) - guestOnly(b) || (!earliest(a) ? 1 : 0) - (!earliest(b) ? 1 : 0) || earliest(a).localeCompare(earliest(b)) || byName(a, b));
 }
 
 const letter = (name: string) => {
   const c = sortName(name).charAt(0).toUpperCase();
   return /[A-Z]/.test(c) ? c : '#';
 };
+export const GUEST_ONLY = 'Guest appearances only';
 const timesLabel = (n: number) => (n === 1 ? 'Seen once' : n === 2 ? 'Seen twice' : `Seen ${n} times`);
 
 // Sorted artists in headed groups: by letter, by how many times, or by the
@@ -128,6 +171,7 @@ const timesLabel = (n: number) => (n === 1 ? 'Seen once' : n === 2 ? 'Seen twice
 export function groupArtists(list: ArtistSummary[], sort: ArtistSort): Array<{ label: string; artists: ArtistSummary[] }> {
   const label = (a: ArtistSummary) => {
     if (sort === 'az') return letter(a.name);
+    if (!a.events.length) return GUEST_ONLY;
     if (sort === 'most') return timesLabel(a.events.length);
     const y = sort === 'recent' ? a.lastYear : a.firstYear;
     return y === undefined ? 'Date unknown' : String(y);
@@ -153,5 +197,5 @@ export function jumpTargets(groups: Array<{ label: string }>, sort: ArtistSort):
   const have = new Set(groups.map((g) => g.label));
   if (sort === 'az') return ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => ({ label: l, group: have.has(l) ? l : undefined }));
   if (sort === 'most') return [];
-  return groups.map((g) => ({ label: g.label === 'Date unknown' ? '?' : g.label, group: g.label }));
+  return groups.map((g) => ({ label: g.label === 'Date unknown' ? '?' : g.label === GUEST_ONLY ? 'Guests' : g.label, group: g.label }));
 }

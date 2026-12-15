@@ -85,7 +85,7 @@ export function ArtistPage({ artist: a, portraits, onOpenEvent, onClose, extras 
           <PhotoBanner src={urlLg} minHeight={360}>
             <h2 className="poster-head m-0 break-words text-[clamp(52px,11vw,128px)] leading-[0.95]">{a.name}</h2>
             <p className="mt-1 text-sm opacity-80">
-              {cities > 0 ? `Seen in ${cities} ${cities === 1 ? 'city' : 'cities'}` : `Seen ${times} ${times === 1 ? 'time' : 'times'}`}
+              {times === 0 && a.guestAt.length > 0 ? 'Surprise guest appearances only' : cities > 0 ? `Seen in ${cities} ${cities === 1 ? 'city' : 'cities'}` : `Seen ${times} ${times === 1 ? 'time' : 'times'}`}
             </p>
           </PhotoBanner>
           <button
@@ -104,12 +104,37 @@ export function ArtistPage({ artist: a, portraits, onOpenEvent, onClose, extras 
               <div className="font-mono text-xs">Times seen</div>
               <div className="poster-head mt-1 text-4xl leading-none tabular-nums">{times}</div>
               {special > 0 && <div className="mt-1 text-xs">{special} special {special === 1 ? 'set' : 'sets'}</div>}
+              {a.guestAt.length > 0 && (
+                <div className="mt-1 text-xs">
+                  {a.guestAt.length} guest {a.guestAt.length === 1 ? 'appearance' : 'appearances'}
+                </div>
+              )}
             </PostIt>
             <ShowNote label="First show" event={first} tilt={1} tone="second" />
             <ShowNote label="Latest show" event={latest} tilt={-0.75} tone="accent" />
           </div>
 
           {extras}
+
+          {a.guestAt.length > 0 && (
+            <section aria-label={`${a.name} as a surprise guest`} className="space-y-2">
+              <h3 className="font-mono text-xs uppercase tracking-wide text-text-muted">Surprise guest appearances</h3>
+              <ul className="divide-y divide-line">
+                {a.guestAt.map(({ event: e, host }) => (
+                  <li key={`${e.id}:${host}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenEvent(e.id)}
+                      className="flex w-full items-baseline gap-3 py-2.5 text-left row-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm text-text">{e.name}</span>
+                      <span className="shrink-0 text-xs text-text-muted">during {host}'s set</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section aria-label={`Shows with ${a.name}`}>
             <ul className="divide-y divide-line">
