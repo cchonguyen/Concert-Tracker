@@ -12,9 +12,12 @@ The single entry point and registry for this repo's `.spec/` artifacts. Definiti
 
 ## Sector 100 Work Dispatch
 - `110` [.spec/PROGRESS.md](PROGRESS.md) — Active slice queue & lock
-- `120` [.spec/archive/HISTORY.md](archive/HISTORY.md), [HISTORY-2026-11.md](archive/HISTORY-2026-11.md) and [HISTORY-2026-12.md](archive/HISTORY-2026-12.md) — Completed slice archive
+- `120` [.spec/archive/HISTORY.md](archive/HISTORY.md) — Completed slice archive (oldest)
+- `121` [.spec/archive/HISTORY-2026-11.md](archive/HISTORY-2026-11.md) — Completed slices, November 2026
+- `122` [.spec/archive/HISTORY-2026-12.md](archive/HISTORY-2026-12.md) — Completed slices, December 2026
 - `130` `.spec/BLACK_BOX.md` — flight-recorder dump on 2-strike failure (only after a failure)
 - `140` [.spec/SESSION_HANDOFF.md](SESSION_HANDOFF.md) — Session handoff state
+- `150` [.spec/SCOUT.md](SCOUT.md) — Latest triage scout notes (files touched, contract change)
 
 ## Sector 200 Boundaries
 - `210` [.spec/boundaries/locks.md](boundaries/locks.md) — File lock invariants & boundaries
@@ -33,9 +36,25 @@ The single entry point and registry for this repo's `.spec/` artifacts. Definiti
 - `410` [.spec/DECISIONS.md](DECISIONS.md) — Architecture Decision Records
 - `420` [.spec/OVERVIEW.md](OVERVIEW.md) — Project overview & build status
 - `430` [.spec/AI_STUDIO_RULES.md](AI_STUDIO_RULES.md) — AI Studio rules alias
+- `440` [.spec/CANON_REVIEW_SCOPE.md](CANON_REVIEW_SCOPE.md) — Member entry review scope (built, Slices 12.1 to 12.5)
+- `450` [.spec/spotlight-gemini-handoff.md](spotlight-gemini-handoff.md) — Spotlight panel handoff (completed 2026-12-07)
 
 ## Sector 500 Architecture & Design
 - `510` [docs/design-system/design-system.json](../docs/design-system/design-system.json) — Machine-readable tokens & UI component catalogue
 - `520` [docs/architecture/12-data-model.md](../docs/architecture/12-data-model.md) — Database schema, migrations & data model
 - `530` [docs/architecture/13-api.md](../docs/architecture/13-api.md) — HTTP endpoints & route contracts
 - `540` [docs/architecture/15-shared-ui.md](../docs/architecture/15-shared-ui.md) — Shared UI primitives, ticket stubs & LiveArchive 3.0 look
+
+## Sector 600 Plans
+- `601` [.spec/plans/artist-data-hygiene.md](plans/artist-data-hygiene.md) — Artist data hygiene (built)
+- `602` [.spec/plans/artist-photo-showcase.md](plans/artist-photo-showcase.md) — Artist photo showcase (built)
+- `603` [.spec/plans/data-hygiene.md](plans/data-hygiene.md) — Data hygiene: venues, cancelled editions (73.8 open)
+- `604` [.spec/plans/festival-import-v1.md](plans/festival-import-v1.md) — Festival upload through the tour import (built)
+- `605` [.spec/plans/festivals-import.md](plans/festivals-import.md) — Festivals CSV import (built)
+- `606` [.spec/plans/format-and-badges.md](plans/format-and-badges.md) — Format and badges (built)
+- `607` [.spec/plans/global-editions-admin.md](plans/global-editions-admin.md) — Global Editions admin (Slice 5 not planned)
+- `608` [.spec/plans/import-request-budget.md](plans/import-request-budget.md) — Import request budget (built; 66.5 only if needed)
+- `609` [.spec/plans/manage-consolidation.md](plans/manage-consolidation.md) — Manage consolidation (built)
+- `610` [.spec/plans/special-set-types.md](plans/special-set-types.md) — Special set types (built)
+- `611` [.spec/plans/tour-ingestion-v1.md](plans/tour-ingestion-v1.md) — Tour ingestion v1 (built)
+- `612` [.spec/plans/tour-names.md](plans/tour-names.md) — Tour names (77.5 open)
