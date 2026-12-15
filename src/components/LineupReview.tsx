@@ -4,7 +4,7 @@ import { Equalizer } from './ui/Equalizer';
 import type { RejectReason } from '../server/lineup/learning';
 import { lineupApi, collaborationsApi, type CollaborationItem, LoggedEvent, LookupJob, SOURCE_LABELS } from '../services/lineupApi';
 import { EventTitle } from './EventTitle';
-import { filterOptions, groupReviewSlots, pendingReplacement, splitAddedActs, startRows, type ReviewSubject } from '../services/reviewRows';
+import { filterOptions, groupReviewSlots, pendingReplacement, splitAddedActs, startGuests, startRows, type ReviewSubject } from '../services/reviewRows';
 import { hasUnambiguousB2bMark, readActName } from '../server/lineup/actName';
 import { normalizeName } from '../server/lineup/text';
 import { normalizeSet } from '../server/events/seen';
@@ -87,7 +87,10 @@ export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, ed
         b2b: r.b2b,
         name: r.name,
         oneAct: r.oneAct,
-        ...(r.guests?.length ? { guests: r.guests.map((g) => ({ name: g.name, candidate: g.verification === 'candidate' })) } : {}),
+        ...(() => {
+          const { guests, fresh } = startGuests(r);
+          return guests.length ? { guests, ...(fresh ? { guestsEdited: true } : {}) } : {};
+        })(),
         originalName: r.candidate?.name,
         accepted: r.accepted,
         rejectReason: r.cancelled ? 'cancelled' : 'not_an_act',

@@ -401,3 +401,18 @@ export const splitAddedActs = (raw: string): string[] =>
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+// The guests a review row starts with: the act's stored guests, then any a source found (setlist.fm) that it lacks,
+// by name. fresh says the source added some, so an owner review sends them on save (docs/specs/surprise-guests.md).
+export function startGuests(row: Pick<StartRow, 'guests' | 'candidate'>): { guests: Array<{ name: string; candidate?: boolean }>; fresh: boolean } {
+  const guests: Array<{ name: string; candidate?: boolean }> = (row.guests ?? []).map((g) => ({ name: g.name, ...(g.verification === 'candidate' ? { candidate: true } : {}) }));
+  const have = new Set((row.guests ?? []).map((g) => g.artistKey));
+  let fresh = false;
+  for (const g of row.candidate?.guests ?? []) {
+    if (have.has(g.artistKey)) continue;
+    have.add(g.artistKey);
+    guests.push({ name: g.name });
+    fresh = true;
+  }
+  return { guests, fresh };
+}
