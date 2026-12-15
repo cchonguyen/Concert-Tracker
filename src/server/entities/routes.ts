@@ -46,6 +46,7 @@ import { addEditionAct, ownerVerifyEdition, writeEdition } from '../canon/editio
 import { venueLocation } from '../canon/venueLocation';
 import { suggestVenueNames } from '../canon/venueSuggest';
 import { applyVenueFill, inferVenuePlaces, planVenueFill } from '../canon/venueFill';
+import { applyVenueMerge, planVenueMerges, VenueMergeError } from '../canon/venueMerge';
 import { confirmInference, rejectReviewedInference } from '../canon/inferenceReview';
 import { lineupProposalPayload, matchEditionName, offersForEditions, prepareCatalog } from '../canon/nameArtists';
 import { normalizeName } from '../lineup/normalizeName';
@@ -934,6 +935,31 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
       }
       res.json({ ...result, inferred });
     } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Duplicate shared venues (plan 73.2, venueMerge.ts): the groups, then a merge of one group per request. Each
+  // edition move goes through writeEdition, so it is logged and can be undone. `left` > 0 means ask again.
+  router.get('/manage/canonical/venue-merges', ownerOnly as any, async (_req, res) => {
+    try {
+      res.json({ groups: await planVenueMerges(store) });
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/manage/canonical/venue-merges', ownerOnly as any, async (req, res) => {
+    try {
+      const body = (req.body ?? {}) as { keepId?: unknown; dropIds?: unknown };
+      const keepId = typeof body.keepId === 'string' ? body.keepId : '';
+      const dropIds = Array.isArray(body.dropIds) ? body.dropIds.filter((x): x is string => typeof x === 'string').slice(0, 20) : [];
+      if (!keepId) return res.status(400).json({ error: 'keepId is required.' });
+      res.json(await applyVenueMerge(store, { keepId, dropIds }));
+    } catch (err) {
+      if (err instanceof VenueMergeError) return res.status(400).json({ error: err.message });
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
     }
