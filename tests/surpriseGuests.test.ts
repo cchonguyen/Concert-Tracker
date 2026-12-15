@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SeenAct } from '../src/server/events/types.ts';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { LoggedEvent, SeenAct } from '../src/server/events/types.ts';
+import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
+import { withEntityLinks } from '../src/server/entities/linkingStore.ts';
+import { entityIdFor } from '../src/server/entities/link.ts';
+import { mergeEntity, renameEntity, undoEntry } from '../src/server/entities/manage.ts';
 import { addGuest, cleanGuests, guestAppearances, MAX_GUESTS, removeGuest, toSeenInput } from '../src/server/events/seen.ts';
 import { applyPatch, newEvent } from '../src/server/events/service.ts';
 
@@ -63,4 +70,72 @@ test('guest appearances list each guest with its host', () => {
     guestAppearances(seen).map(({ host, guest }) => `${guest.name} during ${host.name}`),
     ['Porter Robinson during Madeon', 'Mother Mother during Madeon'],
   );
+});
+
+// ---- 76.2: guests link to artist records ----------------------------------
+
+const AT = '2026-10-28T00:00:00.000Z';
+const night = (id: string, seen: SeenAct[]): LoggedEvent => ({
+  id,
+  input: '',
+  name: `Night ${id}`,
+  sources: {},
+  details: { status: 'resolved', candidates: [], notes: [] },
+  seen,
+  daysAttended: [],
+  companions: [],
+  createdAt: AT,
+  updatedAt: AT,
+});
+const guestOf = (name: string) => ({ key: name.toLowerCase(), name, from: 'you' as const });
+
+async function linkedStore(events: LoggedEvent[]) {
+  const store = withEntityLinks(new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'guests-'))));
+  await store.putEvents(events);
+  return store;
+}
+
+test('a guest points at the same artist record as that artist seen as an act', async () => {
+  const store = await linkedStore([
+    night('a', [{ key: 'porter robinson', name: 'Porter Robinson', from: 'you' }]),
+    night('b', [{ ...madeon, guests: [guestOf('Porter Robinson')] }]),
+  ]);
+  const a = (await store.getEvent('a'))!;
+  const b = (await store.getEvent('b'))!;
+  const porter = entityIdFor('artist', 'porter robinson');
+  assert.equal(a.seen[0].artistId, porter);
+  assert.equal(b.seen[0].guests?.[0].artistId, porter);
+  assert.equal(b.seen.length, 1);
+});
+
+test('renaming an artist renames them where they were a guest, and undo puts it back', async () => {
+  const store = await linkedStore([night('b', [{ ...madeon, guests: [guestOf('Porter Robinsn')] }])]);
+  const entry = await renameEntity(store, entityIdFor('artist', 'porter robinsn'), 'Porter Robinson', '2026-10-29T00:00:00.000Z');
+  assert.equal((await store.getEvent('b'))!.seen[0].guests?.[0].name, 'Porter Robinson');
+  await undoEntry(store, entry.id, '2026-10-30T00:00:00.000Z');
+  assert.equal((await store.getEvent('b'))!.seen[0].guests?.[0].name, 'Porter Robinsn');
+});
+
+test('merging two spellings of a guest keeps one guest on the act', async () => {
+  const store = await linkedStore([
+    night('b', [{ ...madeon, guests: [guestOf('Porter Robinson'), guestOf('Porter Robinsn')] }]),
+  ]);
+  await mergeEntity(store, entityIdFor('artist', 'porter robinsn'), entityIdFor('artist', 'porter robinson'), '2026-10-29T00:00:00.000Z');
+  assert.deepEqual(
+    (await store.getEvent('b'))!.seen[0].guests?.map((g) => g.name),
+    ['Porter Robinson'],
+  );
+});
+
+test('merging a host act keeps its guests', async () => {
+  const store = await linkedStore([
+    night('b', [
+      { key: 'madeon', name: 'Madeon', from: 'you', guests: [guestOf('Porter Robinson')] },
+      { key: 'madeon dj', name: 'Madeon DJ', from: 'you', guests: [guestOf('San Holo')] },
+    ]),
+  ]);
+  await mergeEntity(store, entityIdFor('artist', 'madeon dj'), entityIdFor('artist', 'madeon'), '2026-10-29T00:00:00.000Z');
+  const seen = (await store.getEvent('b'))!.seen;
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0].guests?.map((g) => g.name).sort(), ['Porter Robinson', 'San Holo']);
 });
