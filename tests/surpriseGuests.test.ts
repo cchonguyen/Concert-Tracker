@@ -294,3 +294,54 @@ test('owner confirm: guests added are verified and real artists; absent keeps; [
   const rows = startRows([], { ...ed, performances: [{ ...ed.performances[0], guests: g }] });
   assert.deepEqual(rows[0].guests?.map((x) => x.name), ['Porter Robinson'], 'the editor starts from stored guests');
 });
+
+// Slice 76.7: members' guests roll up to the shared edition; two members verify; the owner's are verified.
+import { contributeBack, tallyTicks } from '../src/server/canon/autoLink.ts';
+import { verifyGuestByMemberTicks } from '../src/server/canon/memberTick.ts';
+import { undoEditionChange } from '../src/server/canon/editions.ts';
+
+test('roll-up: member guest is a candidate, two members verify, owner verifies, undo takes each back', async () => {
+  const s = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'guests-rollup-')));
+  await confirmCanonicalEdition(s, parseCanonicalInput({ name: 'Second Sky', year: 2024, startDate: '2024-10-05', apply: true, performers: [{ name: 'Madeon' }] }));
+  const ed = (await s.getEditionByKey('second-sky/2024-10-05'))!;
+  const ev = (id: string, guests: string[], host = 'madeon'): LoggedEvent =>
+    ({
+      id, name: 'Second Sky', year: 2024, companions: [], editionId: ed.id, updatedAt: '2026-12-15T00:00:00.000Z',
+      seen: [{ key: host, name: host, from: 'lineup', guests: guests.map((n) => ({ key: n.toLowerCase(), name: n, from: 'you' })) }],
+    }) as any;
+  const report = { events: 0, acts: 0, filled: 0 };
+  const now = new Date('2026-12-15T00:00:00Z');
+
+  await contributeBack(s, ev('a', ['Porter Robinson']), false, now, report);
+  await contributeBack(s, ev('x', ['Nobody'], 'not on lineup'), false, now, report);
+  let host = (await s.getEdition(ed.id))!.performances[0];
+  assert.deepEqual(host.guests?.map((g) => [g.artistKey, g.verification, g.sources[0].extractor]), [['porter robinson', 'candidate', 'your entry']]);
+  assert.equal((await s.getArtist('porter robinson'))?.name, 'Porter Robinson');
+  assert.equal((await s.getEdition(ed.id))!.performances.length, 1, 'a guest on an act the edition lacks adds nothing');
+
+  // Two members' events with the same guest: the tally lifts it to verified.
+  const tally = new Map<string, Set<string>>();
+  tallyTicks(tally, ev('a', ['Porter Robinson']), 'm1');
+  tallyTicks(tally, ev('b', ['Porter Robinson']), 'm2');
+  const key = [...tally.keys()].find((k) => k.split('\u0000').length === 3)!;
+  assert.equal(tally.get(key)!.size, 2);
+  assert.equal(await verifyGuestByMemberTicks(s, ed.id, 'madeon', 'porter robinson'), true);
+  host = (await s.getEdition(ed.id))!.performances[0];
+  assert.equal(host.guests?.[0].verification, 'verified');
+
+  // Undo the verify: back to candidate, and the tally never lifts it again.
+  const changes = await s.listEditionChanges(ed.id);
+  const verifyChange = changes.find((c) => (c.after as any)?.guestChange?.op === 'verified')!;
+  assert.equal((await undoEditionChange(s, ed.id, verifyChange.id, 'owner')).ok, true);
+  assert.equal((await s.getEdition(ed.id))!.performances[0].guests?.[0].verification, 'candidate');
+  assert.equal(await verifyGuestByMemberTicks(s, ed.id, 'madeon', 'porter robinson'), false);
+
+  // Undo the add: the guest is gone.
+  const addChange = changes.find((c) => (c.after as any)?.guestChange?.op === 'added')!;
+  assert.equal((await undoEditionChange(s, ed.id, addChange.id, 'owner')).ok, true);
+  assert.equal((await s.getEdition(ed.id))!.performances[0].guests, undefined);
+
+  // The owner's own guest is verified straight away.
+  await contributeBack(s, ev('o', ['Mother Mother']), true, now, report);
+  assert.deepEqual((await s.getEdition(ed.id))!.performances[0].guests?.map((g) => g.verification), ['verified']);
+});

@@ -257,6 +257,8 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
   if (typeof addedAct === 'string') return undoLineupAct(store, edition, change, addedAct, actor);
   const actSet = (change.after as Snapshot | null)?.[ACT_SET_KEY];
   if (actSet && typeof actSet === 'object') return undoActSet(store, edition, change, actor);
+  const guestChange = (change.after as Snapshot | null)?.[GUEST_CHANGE_KEY] as GuestChange | undefined;
+  if (guestChange && typeof guestChange === 'object' && typeof guestChange.host === 'string') return undoGuestChange(store, edition, change, guestChange, actor);
   const tickAct = (change.after as Snapshot | null)?.[MEMBER_TICK_KEY];
   if (typeof tickAct === 'string') return undoMemberTick(store, edition, change, tickAct, actor);
   const rawVerifiedActs = (change.after as Snapshot | null)?.[OWNER_VERIFIED_ACTS_KEY];
@@ -407,6 +409,35 @@ async function undoActSet(store: LineupStore, edition: Edition, change: EditionC
 // Member tick: undo removes only a candidate act still sourced from a single "your entry" tick.
 // An act that an owner or a source has since changed is left alone.
 export const MEMBER_TICK_KEY = 'memberTickAct';
+
+// Surprise guests added from members' events, or lifted to verified by two members (docs/specs/surprise-guests.md).
+// One change holds one guest on one host act; its undo takes back exactly that, and refuses when it changed since.
+export const GUEST_CHANGE_KEY = 'guestChange';
+export interface GuestChange {
+  host: string;
+  guest: string;
+  op: 'added' | 'verified';
+}
+
+async function undoGuestChange(store: LineupStore, edition: Edition, change: EditionChange, g: GuestChange, actor: string): Promise<UndoResult> {
+  const host = edition.performances.find((p) => p.artistKey === g.host);
+  const guest = host?.guests?.find((x) => x.artistKey === g.guest);
+  if (!host || !guest) return { ok: false, reason: 'stale' };
+  if (g.op === 'verified' && guest.verification !== 'verified') return { ok: false, reason: 'stale' };
+  if (g.op === 'added' && guest.sources.length !== 1) return { ok: false, reason: 'stale' };
+  const guests =
+    g.op === 'added'
+      ? host.guests!.filter((x) => x.artistKey !== g.guest)
+      : host.guests!.map((x) => (x.artistKey === g.guest ? { ...x, verification: 'candidate' as const } : x));
+  const performances = edition.performances.map((p) => {
+    if (p !== host) return p;
+    const { guests: _old, ...rest } = p;
+    return guests.length ? { ...rest, guests } : rest;
+  });
+  const written = await writeEdition(store, { edition: { ...edition, performances, updatedAt: new Date().toISOString() }, actor, reason: `undo of ${change.id}` });
+  await store.markChangeUndone(change.id);
+  return { ok: true, change: written.change ?? change };
+}
 
 async function undoMemberTick(store: LineupStore, edition: Edition, change: EditionChange, artistKey: string, actor: string): Promise<UndoResult> {
   const idx = edition.performances.findIndex((p) => p.artistKey === artistKey);

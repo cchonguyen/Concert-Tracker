@@ -3,7 +3,7 @@
 - **Last Active Platform:** Claude Code (cloud)
 - **Active Slice:** none
 - **Active Branch / State:** `main`; no feature branch open. Docs hygiene went in on `claude/project-thread-5n7xch`.
-- **Verification Status:** Verified via finish-slice.mjs (Slice 76.11)
+- **Verification Status:** Verified via finish-slice.mjs (Slice 76.7)
 - **Immediate Next Step:** Surprise guests slices 76.12 and 76.11, then 76.7 and 76.8.
 - **Last updated:** 2026-12-15, documentation hygiene pass (finished slices moved to `.spec/archive/HISTORY-2026-12.md`, every `.spec/` file indexed in `.spec/ATLAS.md`, spec statuses in `docs/README.md` checked, migrations 0082 to 0085 written into `docs/architecture/12-data-model.md`).
 

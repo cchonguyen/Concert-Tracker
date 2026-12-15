@@ -67,11 +67,12 @@ Numbered 76.1 to 76.9. Each is its own PR, built and verified before the next.
 4. **76.4 Guests in the Artists list and artist page** [UI / VISUAL] guest-only artists listed after everyone seen, "Guest N×" on rows and cards, a "Surprise guest appearances" list on the artist page; never in times seen or stats. Tests.
 5. **76.5 Migration 0085** [CORE / DATA] `performances.guests` and the 0037 function updates. Held until Charlie says yes; applies on merge.
 6. **76.6 Shared guests in the store** [CORE / DATA] `EditionPerformance.guests` read and write; artist change images carry them so undo restores guests. Split on 2026-12-15 into 76.6, 76.10, 76.11 and 76.12.
-7. **76.7 Roll-up from members** [CORE / DATA] `contributeBack` adds member guests as candidates; two members verify; owner verified; linked events show edition guests. Tests.
+7. **76.7 Roll-up from members** [CORE / DATA] `contributeBack` adds member guests to listed acts as candidates (one logged, undoable change per guest); two members verify; owner verified. Showing edition guests on linked events is 76.13.
 8. **76.8 setlist.fm guests** [CORE / DATA] read `song.with`, store verified guests on the edition, offer "X came out?" on events. Tests.
 9. **76.9 Guests on the ticket stub and in CSV** [CORE / DATA] stub "with X" after the host act; CSV Guests column. Tests.
 10. **76.10 Guests survive lineup re-checks** [CORE / DATA] `src/server/lineup/guests.ts`; lineup confirm, owner confirm and edition merge keep guests.
 11. **76.11 Guests in Global Editions** [UI / VISUAL] add, remove and verify guests on an act, through `writeEdition`.
 12. **76.12 Rename and merge carry guest spots** [CORE / DATA] `guestPerformances` store lookup (jsonb containment); plans rewrite other acts' guest keys; a guest equal to its host is dropped; undo restores them.
+13. **76.13 Linked events show edition guests** [UI / VISUAL] event detail lists the edition's verified guests under the act, unless the person removed them on their own event; one tap adds them to your own act.
 
 Docs in the same changes: REQUIREMENTS.md (new R3.12), ARCHITECTURE.md, docs/README.md.
