@@ -1,5 +1,6 @@
 import type { Billing } from '../lineup/billing';
-import type { SeenAct, SetKind } from './types';
+import type { SeenAct, SeenGuest, SetKind } from './types';
+import { normalizeName } from '../lineup/normalizeName';
 
 // Your marks on the acts you saw: DJ set or live set, and B2B pairs. They are
 // yours only: no lineup, source or rule sets them. An act in a B2B stays its
@@ -56,12 +57,60 @@ export interface SeenInput {
   b2b?: string[]; // keys of the other acts in the B2B
   solo?: boolean;
   soloSet?: SetKind | null;
+  guests?: Array<{ name: string; from?: SeenGuest['from'] }>;
 }
+
+// Most guests one act can carry; more is a paste gone wrong.
+export const MAX_GUESTS = 12;
+
+const GUEST_PLACEHOLDER =
+  /^\s*\(?\s*(?:(?:(?:very\s+)?special|secret|surprise|mystery|unannounced)?\s*guests?\s*(?:tba|tbd|tbc)?|tba|tbd|tbc|surprise)\s*\)?\s*$/i;
+
+// The guests of one act as saved: trimmed, one per artist, never the host
+// itself, never a placeholder ("Special guest", "Secret guest", "TBA").
+export function cleanGuests(hostKey: string, raw: unknown): SeenGuest[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = new Map<string, SeenGuest>();
+  for (const g of raw) {
+    const name = typeof g?.name === 'string' ? g.name.trim().replace(/\s+/g, ' ') : '';
+    if (!name || GUEST_PLACEHOLDER.test(name)) continue;
+    const key = normalizeName(name);
+    if (!key || key === hostKey || out.has(key)) continue;
+    out.set(key, { key, name, from: g.from === 'lineup' ? 'lineup' : 'you' });
+    if (out.size >= MAX_GUESTS) break;
+  }
+  return out.size ? [...out.values()] : undefined;
+}
+
+// Adds a guest to one act (by id, else key). Unchanged when the act is not
+// there or the guest is the host, a placeholder or already listed.
+export function addGuest(seen: SeenAct[], keyOrId: string, name: string): SeenAct[] {
+  return seen.map((s) => {
+    if ((s.id ?? s.key) !== keyOrId && s.key !== keyOrId) return s;
+    const guests = cleanGuests(s.key, [...(s.guests ?? []), { name, from: 'you' }]);
+    return guests ? { ...s, guests } : s;
+  });
+}
+
+export function removeGuest(seen: SeenAct[], keyOrId: string, guestKey: string): SeenAct[] {
+  return seen.map((s) => {
+    if ((s.id ?? s.key) !== keyOrId && s.key !== keyOrId) return s;
+    const guests = (s.guests ?? []).filter((g) => g.key !== guestKey);
+    const next = { ...s };
+    if (guests.length) next.guests = guests;
+    else delete next.guests;
+    return next;
+  });
+}
+
+// Every guest appearance on an event, with the act it was during.
+export const guestAppearances = (seen: SeenAct[]): Array<{ host: SeenAct; guest: SeenGuest }> =>
+  seen.flatMap((host) => (host.guests ?? []).map((guest) => ({ host, guest })));
 
 // The whole seen list as a patch, keeping every mark, so a change to one act
 // never drops another's.
 export const toSeenInput = (seen: SeenAct[]): SeenInput[] =>
-  seen.map(({ id, slotId, alias, name, from, role, roleFrom, favourite, set, b2b, solo, soloSet }) => {
+  seen.map(({ id, slotId, alias, name, from, role, roleFrom, favourite, set, b2b, solo, soloSet, guests }) => {
     const out: SeenInput = { name, from };
     if (id) out.id = id;
     if (slotId) out.slotId = slotId;
@@ -72,6 +121,7 @@ export const toSeenInput = (seen: SeenAct[]): SeenInput[] =>
     if (b2b?.length) out.b2b = b2b;
     if (solo) out.solo = true;
     if (soloSet) out.soloSet = soloSet;
+    if (guests?.length) out.guests = guests.map((g) => ({ name: g.name, from: g.from }));
     return out;
   });
 

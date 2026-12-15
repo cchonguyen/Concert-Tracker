@@ -37,7 +37,8 @@ import {
 interface ListImportProps {
   events: LoggedEvent[];
   imports: EmailImport[];
-  onDone: () => void;
+  // Called once the rows are written, with how many new events were created (for the confirmation toast).
+  onDone: (created: number) => void;
   onClose: () => void;
 }
 
@@ -191,7 +192,7 @@ export const ListImport: React.FC<ListImportProps> = ({ events, imports, onDone,
         leaveOut,
         names,
       );
-      onDone();
+      onDone(res.created);
       setResult(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

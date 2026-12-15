@@ -108,3 +108,15 @@ test('needsVenueTie: new shows, changed venue text, never an explicit new record
   assert.equal(needsVenueTie({ ...old, venue: 'Y' }, old), true);
   assert.equal(needsVenueTie({ ...old, venue: 'Y', venueId: 'v2' }, old), false);
 });
+
+test('with create, the named shows get a new venue record and a second show with that name joins it', async () => {
+  const s = await fresh();
+  await s.upsertEdition(ed('a', { venue: 'Tacoma Dome', city: 'Tacoma', region: 'WA' }));
+  await s.upsertEdition(ed('b', { startDate: '2026-11-14', venue: 'Tacoma Dome', city: 'Tacoma', region: 'WA' }));
+  await s.upsertEdition(ed('c', { venue: 'WAMU Theatre', city: 'Seattle' }));
+  const r = await tieUntiedEditions(s, { create: true, ids: ['a', 'b'] });
+  assert.deepEqual(r.tied.map((t) => t.editionId).sort(), ['a', 'b']);
+  assert.equal(r.tied[0].venueId, r.tied[1].venueId);
+  assert.equal((await s.listCanonicalVenues()).length, 1);
+  assert.equal((await s.getEdition('c'))?.venueId, undefined);
+});

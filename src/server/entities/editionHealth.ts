@@ -3,7 +3,7 @@
 // record, or close spellings of one venue name). Nothing changes here; each group is offered to the edition merge.
 import type { EditionHeader } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
-import { onlyInUse, pickVenue, venuesClose } from '../canon/venueResolve';
+import { cleanVenuePlace, onlyInUse, pickVenue, venuesClose } from '../canon/venueResolve';
 import { writeEdition } from '../canon/editions';
 import { WRITE_COST } from '../canon/venueFill';
 import { currentBudget } from '../lineup/budget';
@@ -74,6 +74,8 @@ export const VENUE_TIE_ACTOR = 'system:venue-tie';
 // Per tie: one edition read, the same-show check, and its logged write (WRITE_COST). The venue lookups are done once
 // for the whole list up front, so a name with no record costs nothing and never blocks the ones after it.
 const TIE_EDITION_COST = 2 + WRITE_COST;
+// A new venue record and its spelling.
+const NEW_VENUE_COST = 2;
 
 export interface VenueTieResult {
   tied: Array<{ editionId: string; venueId: string; changeId: string | null }>;
@@ -93,28 +95,38 @@ const budgetLeft = () => {
 // instead, since it is often a spelling of one that exists. Each tie goes through writeEdition (logged, undoable).
 // A tie that would make the show a second copy of another show on that date and venue is skipped and listed.
 // Store calls: headers 1, alias lookup 2, in-use check 1, then TIE_EDITION_COST per tie.
-export async function tieUntiedEditions(store: LineupStore): Promise<VenueTieResult> {
+// With create, a show whose venue has no record gets a new one (the owner checked it is a new venue), and later shows
+// in the same run with that name join it. With ids, only those shows are handled.
+export async function tieUntiedEditions(store: LineupStore, opts: { create?: boolean; ids?: string[] } = {}): Promise<VenueTieResult> {
   const result: VenueTieResult = { tied: [], noMatch: [], left: 0 };
   const headers = await store.listEditionHeaders({ limit: 1000 });
-  const untied = headers.filter((e) => !e.venueId && Boolean(e.venue?.trim()) && e.status !== 'draft');
+  const only = opts.ids ? new Set(opts.ids) : null;
+  const untied = headers.filter((e) => !e.venueId && Boolean(e.venue?.trim()) && e.status !== 'draft' && (!only || only.has(e.id)));
   const listed = new Map(findUntiedEditions(untied).map((u) => [u.id, u]));
   const keys = [...new Set(untied.map((e) => normalizeName(e.venue!.trim())))];
   const byAlias = store.listVenuesByAliases
     ? await store.listVenuesByAliases(keys)
     : new Map(await Promise.all(keys.map(async (k) => [k, await store.listVenuesByAlias(k)] as const)));
   const allIds = [...new Set([...byAlias.values()].flat().map((v) => v.id))];
-  const inUse = store.venueIdsInUse && allIds.length ? await store.venueIdsInUse(allIds) : new Set<string>();
+  const inUse = new Set<string>(store.venueIdsInUse && allIds.length ? await store.venueIdsInUse(allIds) : []);
   for (const header of untied) {
     const item = listed.get(header.id)!;
     const candidates = onlyInUse(byAlias.get(normalizeName(item.venue)) ?? [], inUse);
-    const venue = pickVenue({ name: item.venue, city: header.city, region: header.region, country: header.country }, candidates);
-    if (!venue) {
+    const input = { name: item.venue, city: header.city, region: header.region, country: header.country };
+    let venue = pickVenue(input, candidates);
+    if (!venue && !opts.create) {
       result.noMatch.push(item);
       continue;
     }
-    if (budgetLeft() < TIE_EDITION_COST) {
+    if (budgetLeft() < TIE_EDITION_COST + (venue ? 0 : NEW_VENUE_COST)) {
       result.left++;
       continue;
+    }
+    if (!venue) {
+      venue = await store.upsertVenue(cleanVenuePlace(input));
+      const key = normalizeName(item.venue);
+      byAlias.set(key, [...(byAlias.get(key) ?? []), venue]);
+      inUse.add(venue.id);
     }
     const full = await store.getEdition(header.id);
     if (!full || full.venueId) continue;
