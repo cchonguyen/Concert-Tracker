@@ -1,12 +1,10 @@
-# Scout: festivals CSV import, many festivals in one file (2026-12-09)
+# Scout: special set types (2026-12-15)
 
-Files-Touched: 11
-Contract-Change: yes
+Files-Touched: 7
+Contract-Change: no
 Cross-Module: yes
 
-- Reuse: festival upload (src/server/tours/csv.ts, dryRun.ts, commit.ts, routes.ts; TourImport.tsx; services/tourPrompt.ts). Today it handles one series per request, needs a headliner per row (csv.ts:215), 10-row chunks under a subrequest budget.
-- Brands: src/server/brands/store.ts (rename, organization, merge with brand_history undo); brand creation via findOrCreateBrandId is unlogged.
-- Organizers: shared `entities` kind organization, createEntity in src/server/entities/manage.ts (logged).
-- Series: upsertSeries / POST /manage/canonical/series, unlogged, no undo.
-- Placement: CanonicalArchive.tsx series section (Import a festival at ~1258).
-- Possible migration (next free 0078) only if whole-import undo is wanted.
+- Stored: performances.set (0030) and logged_events.seen[].set, free text; normalizeSet in src/server/events/seen.ts.
+- Extraction: readActName in src/server/lineup/actName.ts (SET_KEYWORDS list); review rows in src/components/LineupReview.tsx.
+- UI: EventDetail.tsx act row and Set editor (DJ Set / Live buttons only).
+- Badges: src/services/badges.ts (b2b, sunrise); new mapping file src/services/setTypes.ts; artist page count.
