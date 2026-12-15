@@ -21,7 +21,7 @@ export function findDuplicateEditions(headers: EditionHeader[]): EditionDuplicat
   const byDate = new Map<string, EditionHeader[]>();
   for (const e of headers) {
     // A cancelled edition (0084) is not a night, so it is never a duplicate.
-    if (!e.startDate || e.status === 'draft' || (e as { cancelled?: boolean | null }).cancelled) continue;
+    if (!e.startDate || e.status === 'draft' || e.cancelled) continue;
     byDate.set(e.startDate, [...(byDate.get(e.startDate) ?? []), e]);
   }
   const groups: EditionDuplicateGroup[] = [];
