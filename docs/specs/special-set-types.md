@@ -35,7 +35,7 @@ Every act has one free-text Set (`performances.set`, migration 0030; `logged_eve
 A wording that matches no type and does not follow "presents" is not a set type. Left out because the data has none: Debut, Farewell, Orchestral, Secret set.
 
 ## Not set types
-About a third of stored values: band credits ("Jaret Ray Reddick (Bowling For Soup)", "Nineteen85 of dvsn", "Desert Hearts Crew"), "with MC Dino", "& Friends", Warped Tour causes ("PETA2", "Keep A Breast"), "Set 2", one B2B pair and "?". They show as plain text with no special flag. An owner list in Data health (Manage > Tools > Data health, "Set notes that aren't set types") groups them by their words: Clear removes the note, Named show keeps it as `presents <name>`. Both go through `setActSet` and `writeEdition` (logged, undoable).
+About a third of stored values: band credits ("Jaret Ray Reddick (Bowling For Soup)", "Nineteen85 of dvsn", "Desert Hearts Crew"), "with MC Dino", "& Friends", Warped Tour causes ("PETA2", "Keep A Breast"), "Set 2", one B2B pair and "?". They show as plain text with no special flag. An owner list in Data health (Manage > Needs you > Data health, "Set notes that aren't set types") groups them by their words: Clear removes the note, Named show keeps it as `presents <name>`. Both go through `setActSet` and `writeEdition` (logged, undoable).
 
 A named show is stored as `presents <name>` when picked or fixed; a lineup's own "X presents HOLO" keeps `HOLO` and is typed from its quote.
 
