@@ -3,12 +3,12 @@
 - **Last Active Platform:** Claude Code (cloud)
 - **Active Slice:** none
 - **Active Branch / State:** `main`; no feature branch open. Docs hygiene went in on `claude/project-thread-5n7xch`.
-- **Verification Status:** typecheck and unit tests pass on the docs hygiene branch; navigator check passes.
-- **Immediate Next Step:** Surprise guests slice 76.6 once migration 0085 is live; then 76.7 and 76.8. Tour names 77.5 waits on Charlie.
+- **Verification Status:** Verified via finish-slice.mjs (Slice 76.6); typecheck and unit tests pass on the docs hygiene branch; navigator check passes.
+- **Immediate Next Step:** Surprise guests slices 76.10 and 76.11, then 76.7 and 76.8. Tour names 77.5 waits on Charlie.
 - **Last updated:** 2026-12-15, documentation hygiene pass (finished slices moved to `.spec/archive/HISTORY-2026-12.md`, every `.spec/` file indexed in `.spec/ATLAS.md`, spec statuses in `docs/README.md` checked, migrations 0082 to 0085 written into `docs/architecture/12-data-model.md`).
 
 ## Open work
-- **Surprise guests (spec `docs/specs/surprise-guests.md`):** 76.1 to 76.5 and 76.9 built (personal guests, artist links, event detail, Artists list, ticket stub and CSV, migration 0085 `performances.guests`). Open: 76.6 shared guests in the store and editor (needs 0085 live), 76.7 members' guests roll up to the edition, 76.8 setlist.fm guest offers.
+- **Surprise guests (spec `docs/specs/surprise-guests.md`):** 76.1 to 76.6 and 76.9 built (personal guests, artist links, event detail, Artists list, ticket stub and CSV, migration 0085 `performances.guests`, shared lineup stores guests in PR #1636). Open: 76.10 guests survive lineup rebuilds and artist renames, 76.11 guests in Global Editions, 76.7 members' guests roll up to the edition, 76.8 setlist.fm guest offers.
 - **Tour names (spec `docs/specs/tour-names.md`, PR #1622):** 77.1 to 77.4 built (nights named "<tour> – <city>", Manage > Tools > Tour names). 77.5 waits on Charlie: tap Rename, then upload `/mnt/project-files/tour-names/tour-list.csv` (67 sourced nights; review in `review.md`). Ninajirachi's 2025 to April 2026 nights move to a new "I Love My Computer" series; only the two Fonda nights stay in "I Love My Computer and It Loves Me".
 - **Muse Ember trial:** `READER_PROVIDER` is `muse` in `wrangler.jsonc`; the reader returns to Gemini by itself at 8 PM Pacific on 2026-12-15 (`docs/specs/muse-free-week.md`). Afterwards the setting can go back to Gemini in a small PR.
 - **Waiting on Charlie in the app:** 62 Format suggestions in Manage > Needs you > Format suggestions and 15 old notes in Manage > Tools > Fill Formats; four set notes in Data health (Emotional Havoc, Life Of The Party, RUSH HOUR!, SEVENTEEN).
