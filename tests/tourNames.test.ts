@@ -69,3 +69,16 @@ test('a short budget renames nothing it cannot finish and reports what is left',
   assert.equal(r.renamed.length, 0);
   assert.equal(r.left, 2);
 });
+
+test('artist-only series keep their night names; a brandless tour still renames', async () => {
+  const s = await fresh();
+  await s.upsertSeries({ slug: 'martin-garrix', name: 'Martin Garrix', kind: 'tour', brand: 'Martin Garrix' });
+  await s.upsertSeries({ slug: 'hardwell', name: 'Hardwell', kind: 'tour' });
+  await s.upsertSeries({ slug: 'john-summit', name: 'CTRL ESCAPE', kind: 'tour' });
+  await save(s, ed('g', { seriesSlug: 'martin-garrix', name: 'Martin Garrix at OMNIA Nightclub', venue: 'OMNIA Nightclub', city: 'Las Vegas' }));
+  await save(s, ed('h', { seriesSlug: 'hardwell', name: 'Hardwell at Echostage', venue: 'Echostage', city: 'Washington' }));
+  await save(s, ed('j', { seriesSlug: 'john-summit', name: 'John Summit at TD Garden', venue: 'TD Garden', city: 'Boston' }));
+  const plan = planTourNightRenames(await s.listSeries({ limit: 100 }), await s.listEditionHeaders({ limit: 100 }));
+  assert.deepEqual(plan.renames.map((r) => [r.id, r.to]), [['j', 'CTRL ESCAPE – Boston']]);
+  assert.deepEqual(plan.kept, []);
+});

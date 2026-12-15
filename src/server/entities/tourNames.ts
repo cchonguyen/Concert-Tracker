@@ -6,6 +6,7 @@ import { writeEdition } from '../canon/editions';
 import { WRITE_COST } from '../canon/venueFill';
 import { currentBudget } from '../lineup/budget';
 import { isMadeNightName, tourNightName } from '../tours/nightName';
+import { normalizeName } from '../lineup/normalizeName';
 
 export const TOUR_RENAME_ACTOR = 'system:tour-names';
 
@@ -24,8 +25,27 @@ export interface TourNightPlan {
   kept: TourNightRename[];
 }
 
+// A tour series that names only the artist ("Martin Garrix", "Hardwell") has no tour words to give its nights:
+// "Martin Garrix – Las Vegas" would only lose the venue. Such a series has a brand and no qualifier, or no brand
+// and a night named "<series name> at <venue>" (the tour import's "<artist> at <venue>"). CTRL ESCAPE, whose
+// nights read "John Summit at …", is a tour.
+export function artistOnlySlugs(series: SeriesRecord[], headers: EditionHeader[]): Set<string> {
+  const out = new Set<string>();
+  for (const s of series) {
+    if (s.kind !== 'tour' || s.qualifier?.trim()) continue;
+    if (s.brand?.trim()) {
+      out.add(s.slug);
+      continue;
+    }
+    const name = normalizeName(s.name);
+    if (name && headers.some((h) => h.seriesSlug === s.slug && normalizeName(h.name ?? '').startsWith(`${name} at `))) out.add(s.slug);
+  }
+  return out;
+}
+
 export function planTourNightRenames(series: SeriesRecord[], headers: EditionHeader[]): TourNightPlan {
-  const tours = new Map(series.filter((s) => s.kind === 'tour').map((s) => [s.slug, s]));
+  const artistOnly = artistOnlySlugs(series, headers);
+  const tours = new Map(series.filter((s) => s.kind === 'tour' && !artistOnly.has(s.slug)).map((s) => [s.slug, s]));
   const plan: TourNightPlan = { renames: [], kept: [] };
   for (const h of headers) {
     const s = h.seriesSlug ? tours.get(h.seriesSlug) : undefined;
