@@ -48,6 +48,15 @@ test('an event links to the one verified edition with its date, name and venue',
   assert.equal(autoLinkEdition(ev({ venue: undefined }), [ed()])?.id, 'ed1');
 });
 
+test('spellings of one venue still link', () => {
+  const shrine = ed({ venue: 'Shrine Expo Hall' });
+  assert.equal(autoLinkEdition(ev({ venue: 'The Shrine Expo Hall' }), [shrine])?.id, 'ed1');
+  assert.equal(autoLinkEdition(ev({ venue: 'Crypto.com Arena, Los Angeles' }), [ed()])?.id, 'ed1');
+  assert.equal(autoLinkEdition(ev({ venue: 'Exposition Park' }), [ed({ venue: 'Exposition Park South Lawn' })])?.id, 'ed1');
+  // A shared word alone is not the same place.
+  assert.equal(autoLinkEdition(ev({ venue: 'Crypto.com Theater' }), [ed()]), null);
+});
+
 test('nothing links on a different venue, date or name, a draft, or two candidates', () => {
   assert.equal(autoLinkEdition(ev({ venue: 'The Forum' }), [ed()]), null);
   assert.equal(autoLinkEdition(ev({ startDate: '2025-05-03' }), [ed()]), null);
