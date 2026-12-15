@@ -1021,6 +1021,9 @@ export const canonicalApi = {
   // Series health (owner only): issues with one offer each, and the tap that applies one.
   seriesHealth: () => request<{ issues: SeriesHealthIssue[] }>('/api/manage/canonical/series-health'),
   // Owner only: editions that start on the same day at the same venue, for the edition merge.
+  setNotes: () => request<{ notes: import('../server/entities/setHealth').SetNote[] }>('/api/manage/canonical/set-notes'),
+  fixSetNote: (body: { editionId: string; artistKey: string; slotId?: string; fix: 'clear' | 'show' }) =>
+    request<{ ok: true }>('/api/manage/canonical/set-notes/fix', post(body)),
   editionDuplicates: () => request<{ groups: import('../server/entities/editionHealth').EditionDuplicateGroup[] }>('/api/manage/canonical/edition-duplicates'),
   // Owner only: shows not tied to their venue record, and the tap that ties those an existing venue matches.
   untiedEditions: () => request<{ editions: import('../server/entities/editionHealth').UntiedEdition[] }>('/api/manage/canonical/venue-ties'),
