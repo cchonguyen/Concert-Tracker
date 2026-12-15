@@ -28,6 +28,7 @@ import { AppHeaderMenu } from './components/AppHeaderMenu';
 import { SharePage } from './components/SharePage';
 import { QuickAdd, QuickAddButton, QuickAddFab } from './components/QuickAdd';
 import { useToast } from './components/ui/Toast';
+import { addedManyMessage, addedOneMessage } from './services/addedToast';
 import { AboutDialog } from './components/AboutDialog';
 import { LegalDialog } from './components/LegalDialog';
 import type { LegalKind } from './services/legalPage';
@@ -285,10 +286,14 @@ export default function App({ initialMe }: { initialMe?: Me }) {
     setJustAdded((ids) => [event.id, ...ids.filter((id) => id !== event.id)]);
     // Saved from a canonical edition: its facts are already matched, so no research runs. Open it with its lineup.
     if (event.editionId && event.details.status === 'matched') {
+      // The event opens on its own, so the toast only confirms the save.
+      toast({ message: addedOneMessage(event.name) });
       openEvent(event.id);
       void refresh();
       return;
     }
+    // Every single add (Home capture box or the + button) is confirmed the same way.
+    toast({ message: addedOneMessage(event.name), action: { label: 'Open', onClick: () => openEvent(event.id) } });
     setResearching((s) => new Set(s).add(event.id));
     // The server queued research: show "Looking up details" and pick up the result by polling.
     const outcome = takeResearchOutcome(event.id);
@@ -772,7 +777,6 @@ export default function App({ initialMe }: { initialMe?: Me }) {
         onReviewEmail={openReview}
         onCaptured={(event) => {
           setQuickAdd(false);
-          toast({ message: 'Saved', action: { label: 'Open', onClick: () => openEvent(event.id) } });
           void handleCaptured(event);
         }}
       />
@@ -781,7 +785,9 @@ export default function App({ initialMe }: { initialMe?: Me }) {
         <ListImport
           events={events}
           imports={imports}
-          onDone={() => {
+          onDone={(created) => {
+            const message = addedManyMessage(created);
+            if (message) toast({ message });
             void refresh();
             importsApi.list().then(setImports).catch(() => undefined);
           }}
@@ -798,6 +804,8 @@ export default function App({ initialMe }: { initialMe?: Me }) {
           onChange={setImports}
           onAdded={(added) => {
             added.forEach(upsert);
+            const message = addedManyMessage(added.length);
+            if (message) toast({ message });
             void refresh();
           }}
           onClose={() => setReviewing(false)}
