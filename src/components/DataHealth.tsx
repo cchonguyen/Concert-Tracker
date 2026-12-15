@@ -8,6 +8,7 @@ import { Equalizer } from './ui/Equalizer';
 import { Ledger } from './ui/Ledger';
 import { Notice } from './ui/Notice';
 import { SeriesHealth } from './SeriesHealth';
+import { EditionDuplicates } from './EditionDuplicates';
 import { useIsOwner } from './MeContext';
 
 // Data health in the Manage tab: what needs your call to keep records from
@@ -139,6 +140,8 @@ export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, on
       )}
 
       {isOwner && <SeriesHealth />}
+
+      {isOwner && <EditionDuplicates />}
 
       {isOwner && portraitHealth && (portraitHealth.failed > 0 || portraitHealth.unfetched > 0 || portraitHealth.missing > 0) && (
         <div className="space-y-2">
