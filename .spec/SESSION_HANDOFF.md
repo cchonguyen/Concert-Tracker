@@ -3,12 +3,12 @@
 - **Last Active Platform:** Claude Code (cloud)
 - **Active Slice:** none
 - **Active Branch / State:** `main`; no feature branch open. Docs hygiene went in on `claude/project-thread-5n7xch`.
-- **Verification Status:** Verified via finish-slice.mjs (Slice 76.14)
-- **Immediate Next Step:** Surprise guests slices 76.12 and 76.11, then 76.7 and 76.8.
+- **Verification Status:** Verified via finish-slice.mjs (Slice 76.13)
+- **Immediate Next Step:** Surprise guests is complete once 76.13 merges; nothing queued for it.
 - **Last updated:** 2026-12-15, documentation hygiene pass (finished slices moved to `.spec/archive/HISTORY-2026-12.md`, every `.spec/` file indexed in `.spec/ATLAS.md`, spec statuses in `docs/README.md` checked, migrations 0082 to 0085 written into `docs/architecture/12-data-model.md`).
 
 ## Open work
-- **Surprise guests (spec `docs/specs/surprise-guests.md`):** 76.1 to 76.6, 76.9 and 76.10 built (personal guests, artist links, event detail, Artists list, ticket stub and CSV, migration 0085 `performances.guests`, shared lineup stores guests in PR #1636). 76.10 keeps guests through lineup re-checks. Open: 76.12 artist rename and merge carry guests, 76.11 guests in Global Editions, 76.7 members' guests roll up to the edition, 76.8 setlist.fm guest offers.
+- **Surprise guests (spec `docs/specs/surprise-guests.md`):** all slices 76.1 to 76.14 built (personal guests, artist links, event detail, Artists list, stub and CSV, migration 0085 `performances.guests`, store, re-checks, rename/merge, Global Editions editor, member roll-up with two-member verify, setlist.fm guests, owner review shows them, linked events offer edition guests). Known gap: 0062's B2B split makes rows without guests.
 - **Tour names (spec `docs/specs/tour-names.md`, PR #1622):** 77.1 to 77.4 built (nights named "<tour> – <city>", Manage > Tools > Tour names). 77.5 and 77.6 done 2026-12-15: 67 sourced nights moved into 9 tour series (tour-list.csv), 58 tour nights renamed; artist-only series (brand and no qualifier, or nights "<series> at <venue>") are skipped (PR #1639). 8 hand-typed names kept. Emptied artist series fred-again, inzo, eli-brown left in place, not deleted.
 - **Muse Ember trial:** `READER_PROVIDER` is `muse` in `wrangler.jsonc`; the reader returns to Gemini by itself at 8 PM Pacific on 2026-12-15 (`docs/specs/muse-free-week.md`). Afterwards the setting can go back to Gemini in a small PR.
 - **Waiting on Charlie in the app:** 62 Format suggestions in Manage > Needs you > Format suggestions and 15 old notes in Manage > Tools > Fill Formats; four set notes in Data health (Emotional Havoc, Life Of The Party, RUSH HOUR!, SEVENTEEN).

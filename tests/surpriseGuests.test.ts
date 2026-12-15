@@ -359,3 +359,20 @@ test('startGuests: stored first (candidates marked), then setlist.fm finds, fres
   assert.equal(startGuests({ guests: stored }).fresh, false);
   assert.deepEqual(startGuests({}), { guests: [], fresh: false });
 });
+
+// Slice 76.13: a linked event offers the shared lineup's verified guests, one tap each.
+import { editionGuests, guestOffers } from '../src/services/editionGuests.ts';
+
+test('editionGuests offers verified guests per act, none from cancelled acts, minus ones you already added', () => {
+  const edition = {
+    performances: [
+      ep('madeon', { guests: [{ ...pg('porter robinson', 'verified'), name: 'Porter Robinson' }, pg('mother mother')] }),
+      ep('lane 8', { status: 'cancelled', guests: [pg('x', 'verified')] }),
+    ],
+  } as any;
+  const offers = editionGuests(edition);
+  assert.deepEqual(offers.get('madeon'), [{ key: 'porter robinson', name: 'Porter Robinson' }]);
+  assert.equal(offers.has('lane 8'), false);
+  assert.deepEqual(guestOffers(offers, { key: 'madeon', guests: [{ key: 'porter robinson' }] }), []);
+  assert.equal(editionGuests(null).size, 0);
+});
