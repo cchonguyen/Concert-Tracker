@@ -2213,6 +2213,22 @@ const EditionDetail: React.FC<{
   // The last verify or undo result, kept with its edition id so it never shows on another edition.
   const [verifyNote, setVerifyNote] = useState<{ editionId: string; text: string; changeId?: string; verifiedActs?: string[] } | null>(null);
   const verifyError = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
+  // Announced but not held (0084): the edition keeps its facts and is no longer offered as a match. Undo in History.
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelNote, setCancelNote] = useState<{ editionId: string; text: string } | null>(null);
+  const toggleCancelled = async () => {
+    const next = !edition.cancelled;
+    setCancelBusy(true);
+    try {
+      await canonicalApi.setEditionCancelled(edition.id, next);
+      setCancelNote({ editionId: edition.id, text: next ? 'Marked cancelled. It is no longer offered as a match. Undo in History.' : 'Cancelled mark cleared.' });
+      onFactsSaved({ ...edition, cancelled: next ? true : null });
+    } catch (e) {
+      setCancelNote({ editionId: edition.id, text: `Could not save. ${verifyError(e)}` });
+    } finally {
+      setCancelBusy(false);
+    }
+  };
   const verifyEdition = async () => {
     setVerifying(true);
     try {
@@ -2346,8 +2362,13 @@ const EditionDetail: React.FC<{
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="font-display text-xl font-normal text-text">{edition.name}</h3>
+          <h3 className="font-display text-xl font-normal text-text">
+            {edition.name} {edition.cancelled && <Pill tone="warn">Cancelled</Pill>}
+          </h3>
           <p className="text-xs text-text-muted">Catalog record. Your personal log is not changed.</p>
+          {cancelNote?.editionId === edition.id && (
+            <p className="text-xs text-text-muted" role="status">{cancelNote.text}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           {edition.status === 'provisional' && (
@@ -2368,6 +2389,9 @@ const EditionDetail: React.FC<{
             </Button>
           )}
           {onStartMerge && <Button onClick={onStartMerge}>Merge with…</Button>}
+          <Button onClick={() => void toggleCancelled()} disabled={cancelBusy}>
+            {cancelBusy && <Equalizer size="sm" />} {edition.cancelled ? 'Not cancelled' : 'Mark cancelled'}
+          </Button>
         </div>
       </div>
       {canFindLineup && (

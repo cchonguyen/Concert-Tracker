@@ -455,7 +455,7 @@ export class SupabaseLineupStore implements LineupStore {
   // Canonical -------------------------------------------------------------
 
   private static readonly EDITION_HEADER_COLUMNS =
-    'id, key, series_slug, year, name, start_date, end_date, venue, city, region, country, weekends, status, venue_id, subject_key, has_lineup, confirmed_at, updated_at, fact_source_note, subtitle, format, format_reason, house_rules, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
+    'id, key, series_slug, year, name, start_date, end_date, venue, city, region, country, weekends, status, venue_id, subject_key, has_lineup, confirmed_at, updated_at, fact_source_note, subtitle, format, format_reason, house_rules, cancelled, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
 
   private static readonly EDITION_SELECT_WITH_SERIES = '*, event_series(name, brand, qualifier, aliases, kind, city, region, country)';
 
@@ -650,6 +650,7 @@ export class SupabaseLineupStore implements LineupStore {
       ...(row.format != null ? { format: row.format } : {}),
       ...(row.format_reason != null ? { formatReason: row.format_reason } : {}),
       ...(Array.isArray(row.house_rules) && row.house_rules.length ? { houseRules: row.house_rules } : {}),
+      ...(row.cancelled === true ? { cancelled: true } : {}),
     };
   }
 
@@ -760,6 +761,7 @@ export class SupabaseLineupStore implements LineupStore {
       ...(e.format !== undefined ? { format: e.format } : {}),
       ...(e.formatReason !== undefined ? { format_reason: e.formatReason } : {}),
       ...(e.houseRules !== undefined ? { house_rules: e.houseRules && e.houseRules.length ? e.houseRules : null } : {}),
+      ...(e.cancelled !== undefined ? { cancelled: e.cancelled === true } : {}),
       updated_at: e.updatedAt,
     });
     // event_editions_occurrence_uidx: another edition already holds this date, venue and subject.

@@ -1064,6 +1064,12 @@ export const canonicalApi = {
       `/api/manage/canonical/editions/${encodeURIComponent(id)}/verify`,
       post({}),
     ),
+  // Owner only: mark an edition as announced but not held (or clear the mark). Logged; undo with inboxApi.undo(changeId, id).
+  setEditionCancelled: (id: string, cancelled: boolean) =>
+    request<{ ok: boolean; changed: boolean; changeId: string | null; cancelled: boolean }>(
+      `/api/manage/canonical/editions/${encodeURIComponent(id)}/cancelled`,
+      post({ cancelled }),
+    ),
   // Owner only: re-read the archive for the edition's place and dates. Logged in the edition history; undo there.
   refreshWeather: (id: string) =>
     request<{ changed: boolean; weather?: EventWeather; note?: string }>(

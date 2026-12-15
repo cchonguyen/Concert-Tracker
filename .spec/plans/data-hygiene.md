@@ -10,8 +10,9 @@ cleanup as you can then and then implement features to help keep good data hygie
 - 73.2 Venue merge. Owner-only, previewed, each edition move written through writeEdition (logged, undoable). Moves
   the source's names to the kept venue, fills its empty place fields, removes the emptied source row.
 - 73.3 Duplicate venues in Data health, with one-tap Merge (keeps the row with the fullest place).
-- 73.4 Cancelled editions. Migration 0084 allows status `cancelled`; owner marks one through writeEdition; cancelled
-  editions stay visible with a label and count in no stats or suggestions. Needs owner (migration).
+- 73.4 Cancelled editions. Migration 0084 adds a `cancelled` flag beside status (status and its checks stay as they
+  are); owner marks one through writeEdition (logged, undoable); cancelled editions keep a "Cancelled" label and are
+  never suggested or auto-linked. Needs owner (migration).
 - 73.5 One country form on save: writeEdition stores "United States" / "Canada" / "United Kingdom" for their codes
   and splits "City, ST".
 - 73.6 Hourly linker matches venue spellings loosely (drops "The", "Amphitheatre", "Nightclub", "Event Centre"...),

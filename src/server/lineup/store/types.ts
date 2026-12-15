@@ -184,10 +184,12 @@ function toEditionSuggestion(e: EditionHeader & { performances?: EditionPerforma
 }
 
 function canSuggestEdition(
-  e: Pick<EditionHeader, 'id' | 'weekends'>,
+  e: Pick<EditionHeader, 'id' | 'weekends' | 'cancelled'>,
   excluded: Set<string>,
   loggedWeekendsByEdition?: Record<string, Array<number | null>>,
 ): boolean {
+  // A cancelled edition (0084) is never offered: nobody attended it.
+  if (e.cancelled) return false;
   const isMultiWeekend = Boolean(e.weekends && e.weekends.length > 1);
   if (loggedWeekendsByEdition && Object.prototype.hasOwnProperty.call(loggedWeekendsByEdition, e.id)) {
     const logged = loggedWeekendsByEdition[e.id] ?? [];

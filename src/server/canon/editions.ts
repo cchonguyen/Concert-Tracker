@@ -61,7 +61,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 }
 
 // Fields where an edition without the key keeps the stored value and null clears it (0049, 0081).
-const KEEP_FIELDS = ['weather', 'format', 'formatReason', 'houseRules'] as const;
+const KEEP_FIELDS = ['weather', 'format', 'formatReason', 'houseRules', 'cancelled'] as const;
 type KeepField = (typeof KEEP_FIELDS)[number];
 const isKeepField = (k: string): k is KeepField => (KEEP_FIELDS as readonly string[]).includes(k);
 const normalizeRules = (r: string[] | null | undefined): string[] | null => (r && r.length ? [...new Set(r)].sort() : null);
@@ -74,7 +74,11 @@ function snapshot(e: Edition | null): Snapshot {
     else s[f] = (e?.[f] as string | boolean | undefined) ?? null;
   }
   s[SUMMARY] = e ? e.performances.length : null;
-  for (const k of KEEP_FIELDS) s[k] = k === 'houseRules' ? normalizeRules(e?.houseRules) : ((e?.[k] as unknown) ?? null);
+  for (const k of KEEP_FIELDS) {
+    if (k === 'houseRules') s[k] = normalizeRules(e?.houseRules);
+    else if (k === 'cancelled') s[k] = e?.cancelled ? true : null;
+    else s[k] = (e?.[k] as unknown) ?? null;
+  }
   return s;
 }
 
