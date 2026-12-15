@@ -2831,6 +2831,16 @@ export class SupabaseLineupStore implements LineupStore {
     return (rows ?? []).map(rowToVenue);
   }
 
+  async venueIdsInUse(ids: string[]): Promise<Set<string>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Set();
+    const rows = this.check(
+      await this.db.from('event_editions').select('venue_id').in('venue_id', unique).limit(5000),
+      'venueIdsInUse',
+    ) as any[] | null;
+    return new Set((rows ?? []).map((r) => r.venue_id as string));
+  }
+
   async listVenuesByAliases(aliasesNormalized: string[]): Promise<Map<string, CanonicalVenue[]>> {
     const out = new Map<string, CanonicalVenue[]>();
     const unique = [...new Set(aliasesNormalized.filter(Boolean))];

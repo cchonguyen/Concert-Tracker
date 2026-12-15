@@ -29,16 +29,17 @@ const put = (s: FileLineupStore, e: Edition) => writeEdition(s, { edition: e, ac
 
 async function seeded() {
   const s = await fresh();
+  // Editions saved before saves tied shows to venues: seeded straight into the store, untied.
   await s.upsertVenue({ name: 'Red Rocks Amphitheatre', city: 'Morrison', region: 'CO', country: 'United States' });
   await s.upsertVenue({ name: 'Red Rocks Amphitheatre' });
   await s.upsertVenue({ name: 'The Fillmore', city: 'San Francisco', country: 'United States' });
   await s.upsertVenue({ name: 'The Fillmore', city: 'Denver', country: 'United States' });
-  await put(s, ed('a', { venue: 'Red Rocks Amphitheatre' })); // all empty: filled from the venue
+  await s.upsertEdition(ed('a', { venue: 'Red Rocks Amphitheatre' })); // all empty: filled from the venue
   // A row saved before writeEdition tidied places: the state is still in the city box.
   await s.upsertEdition(ed('b', { venue: 'Somewhere', city: 'Austin, TX' })); // state split from the city
-  await put(s, ed('c', { venue: 'Red Rocks Amphitheatre', city: 'Denver' })); // another city: nothing filled
-  await put(s, ed('d', { venue: 'The Fillmore' })); // two places: a choice
-  await put(s, ed('e', { venue: 'Red Rocks Amphitheatre', city: 'Morrison', region: 'CO', country: 'United States' })); // full
+  await s.upsertEdition(ed('c', { venue: 'Red Rocks Amphitheatre', city: 'Denver' })); // another city: nothing filled
+  await s.upsertEdition(ed('d', { venue: 'The Fillmore' })); // two places: a choice
+  await s.upsertEdition(ed('e', { venue: 'Red Rocks Amphitheatre', city: 'Morrison', region: 'CO', country: 'United States' })); // full
   return s;
 }
 
