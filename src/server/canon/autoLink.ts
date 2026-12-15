@@ -86,6 +86,7 @@ export function autoLinkEdition(event: LoggedEvent, headers: EditionHeader[]): E
   const found = headers.filter(
     (e) =>
       isVerifiedStatus(e.status) &&
+      !e.cancelled &&
       !declined.has(e.id) &&
       editionCoversDate(e, event.startDate!).matched &&
       sameName(event, e) &&
@@ -279,7 +280,7 @@ export async function runAutoLink(service: LineupStore, members: AutoLinkMember[
   }
 
   const allEventsByUser = service.listAllActiveEventsByUser ? await service.listAllActiveEventsByUser() : null;
-  const headers = (await service.listEditionHeaders({ limit: SCAN_LIMIT, status: 'verified' })).filter((e) => isVerifiedStatus(e.status));
+  const headers = (await service.listEditionHeaders({ limit: SCAN_LIMIT, status: 'verified' })).filter((e) => isVerifiedStatus(e.status) && !e.cancelled);
   const series = withSeriesCache(service);
   const noticed = members.some((m) => m.role !== 'owner' && m.canDraft === undefined) ? await noticedUserIds(service) : null;
   // Who ticked which act on which edition, held in memory for this run only and never stored.

@@ -523,6 +523,21 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
+  // Marks an edition as announced but not held, or clears the mark (0084). Logged and undoable.
+  router.post('/manage/canonical/editions/:id/cancelled', ownerOnly as any, async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : null;
+      if (!body || typeof body.cancelled !== 'boolean') return res.status(400).json({ error: 'Send { cancelled: true } or { cancelled: false }.' });
+      const { setEditionCancelled } = await import('../canon/editionCancel');
+      const result = await setEditionCancelled(store, { editionId: String(req.params.id), cancelled: body.cancelled, actor: 'owner' });
+      if (!result.ok) return res.status(404).json({ error: 'Edition not found.' });
+      res.json({ ok: true, changed: result.changed, changeId: result.changeId, cancelled: !!result.edition.cancelled });
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.post('/manage/canonical/editions/:id/merge', ownerOnly as any, async (req, res) => {
     try {
       const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? (req.body as Record<string, unknown>) : null;

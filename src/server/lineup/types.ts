@@ -320,6 +320,8 @@ export interface Edition {
   format?: string | null;
   formatReason?: FormatReason | null;
   houseRules?: string[] | null;
+  // Announced but did not happen (0084). Same rule as weather: undefined keeps the stored value, null or false clears it.
+  cancelled?: boolean | null;
 }
 
 // How an edition's Format was filled: who or what, why, from which inputs, and the page quote when one stated it.
