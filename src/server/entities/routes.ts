@@ -877,7 +877,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   });
 
   // Shows that name a venue but are not tied to its venue record. GET lists them; POST ties each one that matches an
-  // existing venue (logged, undoable) and lists the rest. Never creates a venue.
+  // existing venue (logged, undoable) and lists the rest. With create, the named shows get new venue records.
   router.get('/manage/canonical/venue-ties', ownerOnly as any, async (_req, res) => {
     try {
       const { untiedEditions } = await import('./editionHealth');
@@ -888,10 +888,12 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
-  router.post('/manage/canonical/venue-ties', ownerOnly as any, async (_req, res) => {
+  router.post('/manage/canonical/venue-ties', ownerOnly as any, async (req, res) => {
     try {
       const { tieUntiedEditions } = await import('./editionHealth');
-      res.json(await tieUntiedEditions(store));
+      const body = (req.body ?? {}) as { create?: unknown; ids?: unknown };
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string').slice(0, 50) : undefined;
+      res.json(await tieUntiedEditions(store, { create: body.create === true, ...(ids ? { ids } : {}) }));
     } catch (err) {
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });

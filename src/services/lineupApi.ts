@@ -1022,7 +1022,8 @@ export const canonicalApi = {
   editionDuplicates: () => request<{ groups: import('../server/entities/editionHealth').EditionDuplicateGroup[] }>('/api/manage/canonical/edition-duplicates'),
   // Owner only: shows not tied to their venue record, and the tap that ties those an existing venue matches.
   untiedEditions: () => request<{ editions: import('../server/entities/editionHealth').UntiedEdition[] }>('/api/manage/canonical/venue-ties'),
-  tieVenues: () => request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post({})),
+  tieVenues: (opts: { create?: boolean; ids?: string[] } = {}) =>
+    request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post(opts)),
   fixSeriesIssue: (id: string) => request<{ results: CleanupResult[] }>('/api/manage/canonical/series-health/fix', post({ id })),
   venueFillPlan: () => request<VenueFillPlan>('/api/manage/canonical/venue-fill'),
   formatFillPlan: () => request<import('../server/events/formatFill').FormatFillPlan>('/api/manage/canonical/format-fill'),
