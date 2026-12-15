@@ -65,11 +65,14 @@ export function pickVenue(input: VenueInput, candidates: CanonicalVenue[]): Cano
 
 // Venues that still hold editions win over ones that hold none: a merge leaves the dropped venue rows in place (an
 // undo points editions back at them), and a show saved later must join the kept venue, not a merged-away copy.
-async function preferInUse(store: LineupStore, candidates: CanonicalVenue[]): Promise<CanonicalVenue[]> {
-  if (candidates.length < 2 || !store.venueIdsInUse) return candidates;
-  const inUse = await store.venueIdsInUse(candidates.map((c) => c.id));
+export function onlyInUse(candidates: CanonicalVenue[], inUse: ReadonlySet<string>): CanonicalVenue[] {
   const held = candidates.filter((c) => inUse.has(c.id));
   return held.length ? held : candidates;
+}
+
+async function preferInUse(store: LineupStore, candidates: CanonicalVenue[]): Promise<CanonicalVenue[]> {
+  if (candidates.length < 2 || !store.venueIdsInUse) return candidates;
+  return onlyInUse(candidates, await store.venueIdsInUse(candidates.map((c) => c.id)));
 }
 
 // The stored venue for this input, or null when none matches. Never creates one.
