@@ -1018,6 +1018,8 @@ export const canonicalApi = {
     request<{ total: number; results: CleanupResult[] }>('/api/manage/canonical/series-cleanup', post({ from, count })),
   // Series health (owner only): issues with one offer each, and the tap that applies one.
   seriesHealth: () => request<{ issues: SeriesHealthIssue[] }>('/api/manage/canonical/series-health'),
+  // Owner only: editions that start on the same day at the same venue, for the edition merge.
+  editionDuplicates: () => request<{ groups: import('../server/entities/editionHealth').EditionDuplicateGroup[] }>('/api/manage/canonical/edition-duplicates'),
   fixSeriesIssue: (id: string) => request<{ results: CleanupResult[] }>('/api/manage/canonical/series-health/fix', post({ id })),
   venueFillPlan: () => request<VenueFillPlan>('/api/manage/canonical/venue-fill'),
   formatFillPlan: () => request<import('../server/events/formatFill').FormatFillPlan>('/api/manage/canonical/format-fill'),

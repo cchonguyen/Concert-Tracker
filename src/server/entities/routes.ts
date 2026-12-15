@@ -850,6 +850,17 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   });
 
   // Series health (docs/specs/series-sync.md, Rule 2): issues with one offer each, read-only; a fix is the owner's tap.
+  // Editions that look like one night stored twice (same day, same venue). Read only; the merge is a separate tap.
+  router.get('/manage/canonical/edition-duplicates', ownerOnly as any, async (_req, res) => {
+    try {
+      const { editionDuplicates } = await import('./editionHealth');
+      res.json({ groups: await editionDuplicates(store) });
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.get('/manage/canonical/series-health', ownerOnly as any, async (_req, res) => {
     try {
       res.json({ issues: await seriesHealth(store) });
