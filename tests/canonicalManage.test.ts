@@ -619,3 +619,30 @@ test('rename keeps a host act\'s surprise guests, the SQL image carries them, an
   const [back] = await store.artistPerformances(['deadmau5']);
   assert.deepEqual(back.guests, [guest]);
 });
+
+// Slice 76.12: renaming or merging an artist also renames their guest spots on other acts' sets.
+test('rename and merge carry an artist\'s guest spots on other acts\' sets, and Undo puts them back', async () => {
+  const store: any = await freshStore();
+  await seeded(store);
+  const g = (artistKey: string, name: string) => ({ artistKey, name, verification: 'verified' as const, sources: [] });
+  const e2 = await store.getEdition('e2');
+  e2.performances = e2.performances.map((p: EditionPerformance) =>
+    p.artistKey === 'porter robinson' ? { ...p, guests: [g('deadmau5', 'deadmau5'), g('porter', 'Porter')] } : p,
+  );
+  await store.upsertEdition(e2);
+  const host = async () => (await store.getEdition('e2')).performances.find((p: EditionPerformance) => p.artistKey === 'porter robinson');
+
+  const plan = await planArtistChange(store, 'deadmau5', { op: 'rename', name: 'Joel Zimmerman' }, AT);
+  assert.equal(plan.impact.editionsAffected, 2, 'the host edition changes too');
+  const renamed = await asOwner(store, () => renameArtist(store, 'deadmau5', 'Joel Zimmerman', AT));
+  assert.deepEqual((await host()).guests.map((x: any) => [x.artistKey, x.name]), [['joel zimmerman', 'Joel Zimmerman'], ['porter', 'Porter']]);
+
+  // Porter merges into Porter Robinson: a guest on his own set is dropped, never counted as his own act.
+  const merged = await asOwner(store, () => mergeArtists(store, 'porter', 'porter robinson', AT));
+  assert.deepEqual((await host()).guests.map((x: any) => x.artistKey), ['joel zimmerman']);
+
+  await asOwner(store, () => undoHistory(store, merged.id, AT));
+  assert.deepEqual((await host()).guests.map((x: any) => x.artistKey), ['joel zimmerman', 'porter']);
+  await asOwner(store, () => undoHistory(store, renamed.id, AT));
+  assert.deepEqual((await host()).guests.map((x: any) => x.artistKey), ['deadmau5', 'porter']);
+});

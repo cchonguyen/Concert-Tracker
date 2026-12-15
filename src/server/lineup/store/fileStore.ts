@@ -1107,6 +1107,14 @@ export class FileLineupStore implements LineupStore {
     return out;
   }
 
+  async guestPerformances(keys: string[]) {
+    const out: ArtistEditionRow[] = [];
+    for (const e of Object.values((await this.load()).editions)) {
+      for (const p of e.performances) if (p.guests?.some((g) => keys.includes(g.artistKey))) out.push(clone({ ...p, editionId: e.id }));
+    }
+    return out;
+  }
+
   async putArtistPerformances(rows: ArtistEditionRow[]) {
     const state = await this.load();
     for (const { editionId, ...row } of rows) {

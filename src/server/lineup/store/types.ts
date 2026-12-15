@@ -524,6 +524,8 @@ export interface LineupStore {
   portraitHealthCounts(): Promise<PortraitHealthCounts>;
   // Performances (edition links) of these artists, each with its edition ID.
   artistPerformances(keys: string[]): Promise<ArtistPerformanceRow[]>;
+  // Performances that list any of these artists as a surprise guest (migration 0085), each with its edition ID.
+  guestPerformances?(keys: string[]): Promise<ArtistPerformanceRow[]>;
   // Writes performances as given, keyed by edition and artist (upsert).
   putArtistPerformances(rows: ArtistEditionRow[]): Promise<void>;
   deleteArtistPerformances(rows: Array<{ editionId: string; artistKey: string }>): Promise<void>;
