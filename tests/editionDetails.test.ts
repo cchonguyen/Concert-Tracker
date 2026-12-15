@@ -136,7 +136,7 @@ test('runs finders with stored edition values when body is empty, without touchi
   assert.equal(queries[0].startDate, '2024-09-28');
   assert.equal(queries[0].endDate, '2024-09-29');
   assert.equal(queries[0].venue, 'Pier 80');
-  assert.equal(queries[0].city, 'San Francisco, CA');
+  assert.equal(queries[0].city, 'San Francisco');
 
   // Verify database state: stored edition is unchanged and logged_events is empty
   const storedAgain = (await s.getEdition(edition.id))!;
@@ -233,7 +233,7 @@ test('partial draft values blend draft fields with stored edition fields', async
   assert.equal(queries[0].year, 2024, 'year preserved from stored edition');
   assert.equal(queries[0].startDate, '2024-09-28', 'startDate preserved from stored edition');
   assert.equal(queries[0].venue, 'Cow Palace', 'venue overridden by draft');
-  assert.equal(queries[0].city, 'San Francisco, CA', 'city preserved from stored edition');
+  assert.equal(queries[0].city, 'San Francisco', 'city preserved from stored edition');
 
   assert.deepEqual(await s.listEvents(), []);
 });

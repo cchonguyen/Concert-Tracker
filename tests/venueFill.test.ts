@@ -34,7 +34,8 @@ async function seeded() {
   await s.upsertVenue({ name: 'The Fillmore', city: 'San Francisco', country: 'United States' });
   await s.upsertVenue({ name: 'The Fillmore', city: 'Denver', country: 'United States' });
   await put(s, ed('a', { venue: 'Red Rocks Amphitheatre' })); // all empty: filled from the venue
-  await put(s, ed('b', { venue: 'Somewhere', city: 'Austin, TX' })); // state split from the city
+  // A row saved before writeEdition tidied places: the state is still in the city box.
+  await s.upsertEdition(ed('b', { venue: 'Somewhere', city: 'Austin, TX' })); // state split from the city
   await put(s, ed('c', { venue: 'Red Rocks Amphitheatre', city: 'Denver' })); // another city: nothing filled
   await put(s, ed('d', { venue: 'The Fillmore' })); // two places: a choice
   await put(s, ed('e', { venue: 'Red Rocks Amphitheatre', city: 'Morrison', region: 'CO', country: 'United States' })); // full

@@ -68,3 +68,16 @@ export async function resolveVenue(store: LineupStore, input: VenueInput): Promi
   if (existing) return existing;
   return store.upsertVenue(cleanVenuePlace({ ...input, name }));
 }
+
+// One venue name is the other with words added ("Exposition Park" in "Exposition Park South Lawn"), ignoring a
+// leading "the". Different places that share one word ("Park", "Hall") are not close.
+export function venuesClose(a: string, b: string): boolean {
+  const words = (v: string) => normalizeName(v).replace(/^the\s+/, '').split(' ').filter(Boolean);
+  const wa = words(a);
+  const wb = words(b);
+  if (wa.length === 0 || wb.length === 0) return false;
+  const [short, long] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
+  if (short.length === 1 && long.length > 1) return long[0] === short[0] && short[0].length >= 5;
+  const set = new Set(long);
+  return short.every((w) => set.has(w));
+}
