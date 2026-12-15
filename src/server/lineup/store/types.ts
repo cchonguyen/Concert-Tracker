@@ -548,6 +548,8 @@ export interface LineupStore {
 
   // Genres of acts you saw (0013), one row per act and source.
   listArtistGenres(): Promise<ArtistGenres[]>;
+  // Scoped genre lookup by artist keys: avoids scanning the full artist_genres table on single-artist or lineup reads.
+  listArtistGenresByKeys?(keys: string[]): Promise<ArtistGenres[]>;
   // Replaces the rows with the same act and source.
   putArtistGenres(rows: ArtistGenres[]): Promise<void>;
   deleteArtistGenres(key: string, source: ArtistGenres['source']): Promise<void>;

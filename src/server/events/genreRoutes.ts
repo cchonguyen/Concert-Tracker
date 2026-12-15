@@ -524,7 +524,9 @@ export function genresRouter(deps: PipelineDeps): Router {
     try {
       const key = req.params.key;
       const { restored } = await undoGenreChange(deps.store, key, deps.now());
-      const rows = (await deps.store.listArtistGenres()).filter((r) => r.key === key);
+      const rows = deps.store.listArtistGenresByKeys
+        ? await deps.store.listArtistGenresByKeys([key])
+        : (await deps.store.listArtistGenres()).filter((r) => r.key === key);
       res.json({ restored, rows });
     } catch (err) {
       if (err instanceof InputError && /^Changed since/.test(err.message)) return res.status(409).json({ error: err.message });
@@ -605,7 +607,11 @@ export function genresRouter(deps: PipelineDeps): Router {
       const edition = event.editionId ? await deps.store.getEdition(event.editionId) : null;
       const acts = lineupActs(event, job, edition);
       const keys = new Set(acts.map((a) => a.key));
-      const genres = keys.size ? (await deps.store.listArtistGenres()).filter((r) => keys.has(r.key)) : [];
+      const genres = keys.size
+        ? deps.store.listArtistGenresByKeys
+          ? await deps.store.listArtistGenresByKeys([...keys])
+          : (await deps.store.listArtistGenres()).filter((r) => keys.has(r.key))
+        : [];
       res.json({ acts, genres });
     } catch (err) {
       fail(res, err);

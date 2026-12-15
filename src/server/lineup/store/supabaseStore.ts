@@ -2183,6 +2183,33 @@ export class SupabaseLineupStore implements LineupStore {
     return [...shared, ...own];
   }
 
+  async listArtistGenresByKeys(keys: string[]): Promise<ArtistGenres[]> {
+    const unique = [...new Set(keys.filter(Boolean))];
+    if (!unique.length) return [];
+    const shared: ArtistGenres[] = [];
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
+      const page = (this.check(
+        await this.db.from('artist_genres').select('*').in('artist_key', chunk).order('artist_key').order('source'),
+        'listArtistGenresByKeys (apply 0013_artist_genres.sql)',
+      ) ?? []) as any[];
+      for (const r of page) shared.push(genresFromRow(r));
+    }
+    if (!this.memberGenres) return shared;
+    const own: ArtistGenres[] = [];
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
+      const page = (this.check(
+        await this.mine(this.own('user_artist_genres').select('*').in('artist_key', chunk)).order('artist_key'),
+        'listArtistGenresByKeys (apply 0020_per_member_entities.sql)',
+      ) ?? []) as any[];
+      for (const r of page) {
+        own.push({ key: r.artist_key, name: r.name, source: 'added', genres: r.genres ?? [], checkedAt: r.updated_at });
+      }
+    }
+    return [...shared, ...own];
+  }
+
   async writeArtistGenres(rows: GenreWriteRow[], meta: GenreWriteMeta): Promise<GenreChange[]> {
     this.ownerGenres();
     const changes: GenreChange[] = [];

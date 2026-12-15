@@ -354,7 +354,8 @@ const isUndoReason = (reason: string) => /^undo\b/i.test(reason);
 export async function undoGenreChange(store: LineupStore, key: string, now: Date): Promise<{ change: GenreChange; restored: ArtistGenres | null }> {
   const change = (await store.listGenreChanges({ key })).find((c) => !c.undoneAt && !isUndoReason(c.reason));
   if (!change) throw new InputError('There is no change to undo for this artist.');
-  const current = (await store.listArtistGenres()).find((r) => r.key === key && r.source === change.source) ?? null;
+  const genreRows = store.listArtistGenresByKeys ? await store.listArtistGenresByKeys([key]) : await store.listArtistGenres();
+  const current = genreRows.find((r) => r.key === key && r.source === change.source) ?? null;
   if (!sameRow(current, change.after)) throw new InputError('Changed since; nothing undone.');
   const restored = change.before ? { ...change.before, key, source: change.source } : null;
   await store.writeArtistGenres([{ key, source: change.source, row: restored }], { actor: 'owner', reason: 'Undo' });
