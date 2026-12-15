@@ -87,8 +87,14 @@ function keyOf(p: Record<string, unknown>): string {
 // rule; a member's proposal is the whole list they picked (on the event page), so accepting it sets that list,
 // an empty one included.
 export async function acceptFormatSuggestion(store: LineupStore, item: ReviewQueueItem): Promise<{ edition: Edition; changeId: string | null }> {
-  const edition = item.editionId ? await store.getEdition(item.editionId) : null;
-  if (!edition) throw Object.assign(new Error('That item\'s edition no longer exists.'), { status: 404 });
+  const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+  const raw = item.editionId
+    ? headerOnly
+      ? await store.getEditionHeader!(item.editionId)
+      : await store.getEdition(item.editionId)
+    : null;
+  if (!raw) throw Object.assign(new Error('That item\'s edition no longer exists.'), { status: 404 });
+  const edition: Edition = 'performances' in raw ? (raw as Edition) : { ...raw, performances: [] };
   const p = item.payload as { format?: unknown; houseRules?: unknown; by?: unknown; quote?: unknown; url?: unknown };
   const format = typeof p.format === 'string' && isFormatKey(p.format) ? p.format : undefined;
   const rules = Array.isArray(p.houseRules) ? p.houseRules.filter((r): r is string => typeof r === 'string' && isHouseRuleKey(r)) : [];
@@ -108,6 +114,12 @@ export async function acceptFormatSuggestion(store: LineupStore, item: ReviewQue
     ...(format ? { format, formatReason: reason } : {}),
     ...(houseRules ? { houseRules: houseRules.length ? houseRules : null } : {}),
   };
-  const written = await writeEdition(store, { edition: next, before: edition, actor: 'owner', reason: 'format suggestion accepted' });
+  const written = await writeEdition(store, {
+    edition: next,
+    before: edition,
+    ...(headerOnly ? { headerOnly: true } : {}),
+    actor: 'owner',
+    reason: 'format suggestion accepted',
+  });
   return { edition: next, changeId: written.change?.id ?? null };
 }

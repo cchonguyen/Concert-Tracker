@@ -219,12 +219,18 @@ export class SupabaseLineupStore implements LineupStore {
     this.check(await this.own('lookup_jobs').upsert(this.stamp(this.jobToRow(job))), 'updateJob');
   }
 
+  // Slim column projections for lookup_jobs so bulk/cron reads never transfer the multi-MB candidate JSONB.
+  private static readonly JOB_DUE_COLUMNS =
+    'id, kind, edition_key, status, stage, attempts, next_attempt_at, waiting_reason, last_error, discovery_done, edition_id, event_id, user_id, created_at, updated_at';
+  private static readonly JOB_NO_CANDIDATE_COLUMNS =
+    'id, kind, edition_key, status, stage, input, attempts, next_attempt_at, waiting_reason, last_error, pending_extraction, discovery_done, facts, edition_id, event_id, log, created_at, updated_at, user_id';
+
   async closeStaleReviewJobs(editionId: string, editionKey: string, nowIso: string): Promise<number> {
     if (this.scope) return 0;
     const orFilter = `edition_id.eq.${editionId},edition_key.eq.${editionKey}`;
     const { data, error } = await this.db
       .from('lookup_jobs')
-      .update({ status: 'confirmed', stage: 'done', edition_id: editionId, updated_at: nowIso })
+      .update({ status: 'confirmed', stage: 'done', edition_id: editionId, candidate: null, updated_at: nowIso })
       .eq('status', 'needs_review')
       .is('event_id', null)
       .or(orFilter)
@@ -298,7 +304,8 @@ export class SupabaseLineupStore implements LineupStore {
   }
 
   async findJobs(q: { kind: LookupJob['kind']; statuses?: LookupJob['status'][]; limit: number }) {
-    let query = this.own('lookup_jobs').select('*').eq('kind', q.kind);
+    const cols = q.kind === 'lineup' ? '*' : SupabaseLineupStore.JOB_NO_CANDIDATE_COLUMNS;
+    let query = this.own('lookup_jobs').select(cols).eq('kind', q.kind);
     if (q.statuses?.length) query = query.in('status', q.statuses);
     const data = this.check(await this.mine(query).order('created_at', { ascending: false }).limit(q.limit), 'findJobs');
     return (data ?? []).map((r) => this.rowToJob(r));
@@ -318,13 +325,44 @@ export class SupabaseLineupStore implements LineupStore {
     return (data ?? []).map((r) => this.rowToJob(r));
   }
 
+  async getJobSummaries(ids: string[]) {
+    if (!ids.length) return [];
+    const rows: Array<{ id: string; event_id?: string | null; status: LookupJob['status']; waiting_reason?: string | null; next_attempt_at?: string | null }> = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const page = this.check(
+        await this.mine(this.own('lookup_jobs').select('id, event_id, status, waiting_reason, next_attempt_at').in('id', chunk)),
+        'getJobSummaries',
+      ) as typeof rows;
+      rows.push(...(page ?? []));
+    }
+    const reviewIds = rows.filter((r) => r.status === 'needs_review').map((r) => r.id);
+    const counts = new Map<string, number>();
+    for (let i = 0; i < reviewIds.length; i += 100) {
+      const chunk = reviewIds.slice(i, i + 100);
+      const page = this.check(
+        await this.mine(this.own('lookup_jobs').select('id, candidate').in('id', chunk)),
+        'getJobSummaries candidates',
+      ) as Array<{ id: string; candidate?: { performers?: unknown[] } | null }>;
+      for (const r of page ?? []) counts.set(r.id, Array.isArray(r.candidate?.performers) ? r.candidate!.performers.length : 0);
+    }
+    return rows.map((r) => ({
+      id: r.id,
+      ...(r.event_id ? { eventId: r.event_id } : {}),
+      status: r.status,
+      ...(r.waiting_reason ? { waitingReason: r.waiting_reason } : {}),
+      ...(r.next_attempt_at ? { nextAttemptAt: r.next_attempt_at } : {}),
+      actCount: counts.get(r.id) ?? 0,
+    }));
+  }
+
   async dueJobs(now: Date, limit: number) {
     const iso = now.toISOString();
     const staleIso = new Date(now.getTime() - STALE_RUN_MS).toISOString();
     const data = this.check(
       await this.db
         .from('lookup_jobs')
-        .select('*')
+        .select(SupabaseLineupStore.JOB_DUE_COLUMNS)
         // Due queued or paused jobs, and runs that were cut off (isStaleRun).
         .or(
           `and(status.in.(queued,waiting_quota),or(next_attempt_at.is.null,next_attempt_at.lte.${iso})),` +
@@ -716,6 +754,14 @@ export class SupabaseLineupStore implements LineupStore {
     return row ? this.loadEdition(row) : null;
   }
 
+  async getEditionHeader(id: string): Promise<EditionHeader | null> {
+    const row = this.check(
+      await this.db.from('event_editions').select(SupabaseLineupStore.EDITION_HEADER_COLUMNS).eq('id', id).maybeSingle(),
+      'getEditionHeader',
+    );
+    return row ? this.toEditionHeader(row) : null;
+  }
+
   async findEditionByOccurrence(startDate: string, venueId: string, subjectKey: string): Promise<Edition | null> {
     const row = this.check(
       await this.db
@@ -730,7 +776,7 @@ export class SupabaseLineupStore implements LineupStore {
     return row ? this.loadEdition(row) : null;
   }
 
-  async upsertEdition(e: Edition) {
+  private async upsertEditionRow(e: EditionHeader, hasLineup: boolean | null, label: string) {
     const seriesSlug = e.seriesSlug?.trim() || null;
     if (seriesSlug) {
       const series = await this.getSeries(seriesSlug);
@@ -751,7 +797,7 @@ export class SupabaseLineupStore implements LineupStore {
       weekends: e.weekends ?? [],
       venue_id: e.venueId ?? null,
       subject_key: e.subjectKey ?? null,
-      has_lineup: e.performances.length > 0 ? true : (e.hasLineup ?? null),
+      has_lineup: hasLineup,
       status: e.status,
       confirmed_at: e.confirmedAt ?? null,
       fact_source_note: e.factSourceNote ?? null,
@@ -782,7 +828,15 @@ export class SupabaseLineupStore implements LineupStore {
       }
       throw new EditionOccurrenceConflictError(e.id, e.startDate, e.venueId, e.subjectKey, conflictingEdition);
     }
-    this.check(written, 'upsertEdition');
+    this.check(written, label);
+  }
+
+  async updateEditionHeader(e: EditionHeader) {
+    await this.upsertEditionRow(e, e.hasLineup ?? null, 'updateEditionHeader');
+  }
+
+  async upsertEdition(e: Edition) {
+    await this.upsertEditionRow(e, e.performances.length > 0 ? true : (e.hasLineup ?? null), 'upsertEdition');
     await this.ensureArtists(e.performances.map((p) => ({ key: p.artistKey, name: p.name })));
     this.check(await this.db.from('performances').delete().eq('edition_id', e.id), 'upsertEdition clear');
     if (e.performances.length > 0) {
