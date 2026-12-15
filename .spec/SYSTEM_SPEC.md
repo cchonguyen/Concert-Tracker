@@ -8,7 +8,7 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
-## Scope brief: special set types (triage 2026-12-15; Charlie answered sources, sharing and buttons; type list awaiting his OK)
+## Scope brief: special set types (triage 2026-12-15; approved by Charlie; spec docs/specs/special-set-types.md, slices 75.1-75.7)
 
 ### 1. Scope
 - **Today:** an act's set is one free-text field (`set`), on the shared lineup (`performances.set`, migration 0030) and on each person's seen act (`logged_events.seen[].set`). It is filled from the lineup's own words by `readActName` (`src/server/lineup/actName.ts`: "(DJ Set)", "(Live)", "(Sunrise Set)", "pres. HOLO", ": Redux", a bare "DJ Set" suffix) and copied onto your seen act when you confirm. Event detail offers only two buttons, DJ Set and Live (`src/components/EventDetail.tsx`), and shows any other value as plain grey text. Badges already have "b2b on the bill" and "Sunrise set" (start 4 to 8 AM, `src/services/badges.ts`).
