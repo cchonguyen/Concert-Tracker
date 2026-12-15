@@ -8,12 +8,14 @@ import {
   EditionFacts,
   FactClaim,
   LookupInput,
+  PerformanceGuest,
   PerformerClaim,
   SetTime,
   SourceStat,
   SourceType,
 } from './types';
 import { domainOf, normalizeName } from './text';
+import { cleanGuests } from '../events/seen';
 import { isNonMusicProgramming, isSilentDiscoSlot, preferredSpelling, readActName } from './actName';
 
 // Starting reliability per source before any review history exists. The
@@ -306,6 +308,7 @@ export function mergeLineup(ctx: MergeContext): CandidateLineup {
           claims.every((c) => c.sourceType === 'discovered') &&
           new Set(claims.map((c) => c.sourceUrl)).size === 1),
       sources: sourcesOf(byPriority),
+      ...guestsOf(group.artistKey, claims),
     });
   }
 
@@ -336,4 +339,21 @@ export function appendFacts(target: Partial<EditionFacts>, extra: Partial<Editio
     if (v?.length) out[k] = [...(out[k] ?? []), ...v];
   }
   return out;
+}
+
+// Surprise guests from setlist.fm claims: verified (an API record), sourced to the setlist page with only the
+// guest's name as the quote. Placeholders and the host itself are dropped (cleanGuests).
+function guestsOf(hostKey: string, claims: PerformerClaim[]): { guests?: PerformanceGuest[] } {
+  const byKey = new Map<string, PerformanceGuest>();
+  for (const c of claims) {
+    if (c.sourceType !== 'setlistfm' || !c.guests?.length) continue;
+    for (const g of cleanGuests(hostKey, c.guests.map((name) => ({ name }))) ?? []) {
+      const source: CandidateSource = { sourceType: 'setlistfm', sourceUrl: c.sourceUrl, quotedSpan: g.name, evidence: 'performed', extractor: 'setlistfm' };
+      const had = byKey.get(g.key);
+      if (had) {
+        if (!had.sources.some((x) => x.sourceUrl === source.sourceUrl)) had.sources.push(source);
+      } else byKey.set(g.key, { artistKey: g.key, name: g.name, verification: 'verified', sources: [source] });
+    }
+  }
+  return byKey.size ? { guests: [...byKey.values()] } : {};
 }

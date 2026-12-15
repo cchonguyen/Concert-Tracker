@@ -66,6 +66,8 @@ export interface PerformerClaim {
   // Set only when the quoted span itself bills the act as headliner or
   // support ("X with special guest Y"); see billing.ts.
   billing?: Billing;
+  // setlist.fm only: guests the setlist names on this act's songs ("with" on a song). Names only, never song titles.
+  guests?: string[];
   extractor: string; // adapter id or 'gemini:<model>'
   extractorVersion: string;
   createdAt: string;
@@ -180,6 +182,8 @@ export interface CandidatePerformer {
   set?: string;
   b2b?: string[]; // keys of the acts billed with it as a B2B
   sources: CandidateSource[];
+  // Surprise guests from setlist.fm (an API record: verified). Kept with the act when the lineup is confirmed.
+  guests?: PerformanceGuest[];
 }
 
 export interface CandidateFacts {
