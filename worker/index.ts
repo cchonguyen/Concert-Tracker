@@ -302,8 +302,8 @@ async function runCron(env: Env): Promise<void> {
   }
   // Research up to 5 events still 'pending' (rungs 1 and 2, no Brave, no reader), owner only, as many
   // as the subrequest budget allows (worst case 3 + 5 * 25 = 128; backfillResearch.ts).
-  // Throttled to every 15 minutes (minute 2, 17, 32, 47) to keep idle DB load low.
-  if (now.getUTCMinutes() % 15 === 2) {
+  // Runs 4x/hour on the 5-minute cron (minutes 5, 15, 35, 55), staggered away from :00/:10/:20/:30/:40/:50 sweeps.
+  if ([5, 15, 35, 55].includes(now.getUTCMinutes())) {
     const pendingUsers =
       typeof deps.store.listPendingResearchUserIds === 'function'
         ? new Set(await deps.store.listPendingResearchUserIds())

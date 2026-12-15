@@ -8,7 +8,7 @@ import type { EditionHeader, LookupJob, ReviewQueueItem } from '../src/server/li
 import { acceptFormatSuggestion } from '../src/server/events/formatImport.ts';
 import { confirmLookup } from '../src/server/lineup/learning.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -303,5 +303,52 @@ test('confirmLookup clears job.candidate once the confirmed edition is persisted
   assert.equal(saved?.status, 'confirmed');
   assert.ok(saved?.editionId, 'editionId should be set');
   assert.equal(saved?.candidate, undefined, 'candidate JSONB should be cleared after confirmation');
+});
+
+test('bytesRead guardrail: 100 confirmed jobs with 40 KB candidates stay under 20 KB via getJobSummaries', async () => {
+  const { fake } = recordingDb();
+  const bigCandidate = {
+    performers: Array.from({ length: 120 }, (_, i) => ({
+      name: `Artist Name ${i}`,
+      sources: [{ url: 'https://example.com/lineup', quote: 'x'.repeat(250) }],
+    })),
+  };
+  const ids = Array.from({ length: 100 }, (_, i) => `job-${i}`);
+  fake.seed(
+    'lookup_jobs',
+    ids.map((id) => ({
+      id,
+      kind: 'lineup',
+      edition_key: `ed/${id}`,
+      status: 'confirmed',
+      stage: 'done',
+      event_id: `ev-${id}`,
+      candidate: bigCandidate,
+      created_at: NOW.toISOString(),
+      updated_at: NOW.toISOString(),
+    })),
+  );
+
+  const store = new SupabaseLineupStore(fake.db as any);
+  const summaries = await store.getJobSummaries(ids);
+  assert.equal(summaries.length, 100);
+  // Full SELECT * would transfer ~4 MB; projected summary stays well under 20 KB.
+  assert.ok(fake.bytesRead.n < 20_000, `expected <20 KB egress, read ${fake.bytesRead.n} bytes`);
+});
+
+test('guardrail: supabaseStore does not add new SELECT * queries on lookup_jobs or source_documents', async () => {
+  const src = await readFile(path.resolve('src/server/lineup/store/supabaseStore.ts'), 'utf8');
+  const jobSelectStars = [...src.matchAll(/lookup_jobs'\)\.select\('\*'\)/g)];
+  // Allowed existing single-row / explicit callers: getJob, listJobs, listCanonicalJobs, getJobs (4 total).
+  assert.ok(
+    jobSelectStars.length <= 4,
+    `expected at most 4 lookup_jobs.select('*') occurrences in supabaseStore.ts, found ${jobSelectStars.length}`,
+  );
+  const docSelectStars = [...src.matchAll(/source_documents'\)\.select\('\*'\)/g)];
+  // Allowed only in single-row getDocument(id) (1 total).
+  assert.ok(
+    docSelectStars.length <= 1,
+    `expected at most 1 source_documents.select('*') occurrence in supabaseStore.ts, found ${docSelectStars.length}`,
+  );
 });
 

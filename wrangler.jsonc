@@ -83,7 +83,7 @@
       }
     ]
   },
-  "triggers": { "crons": ["* * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *"] },
   // Pull-request previews (Workers Builds runs `wrangler preview`). They get
   // the same plain settings but none of the secrets above, so a preview shows
   // the interface while its /api answers "not configured" and never touches
