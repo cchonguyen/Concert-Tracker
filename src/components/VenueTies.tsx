@@ -8,7 +8,8 @@ import { Notice } from './ui/Notice';
 
 // Owner only, in Data health: shows that name a venue but are not tied to its shared venue record, so they do not
 // link to the other shows there. "Tie to venues" ties each one an existing venue matches by name and place (logged,
-// undoable from the edition's history). Names no venue matches stay listed: usually a spelling to fix on the edition.
+// undoable from the edition's history). Names no venue matches stay listed. "New venue" gives one a new record; a
+// spelling of a stored venue is better folded in with the venue merge, which keeps the spelling for later saves.
 const sectionTitle = 'text-xs font-bold uppercase tracking-wide text-text-muted';
 const chip =
   'inline-flex min-h-11 sm:min-h-9 items-center gap-1 rounded-full bg-neutral-soft px-2.5 py-1 text-xs text-text hover:bg-accent-tint disabled:opacity-40';
@@ -28,11 +29,11 @@ export const VenueTies: React.FC = () => {
     void load();
   }, []);
 
-  const tie = async () => {
+  const tie = async (opts: { create?: boolean; ids?: string[] } = {}) => {
     setBusy(true);
     setError(null);
     try {
-      setLast(await canonicalApi.tieVenues());
+      setLast(await canonicalApi.tieVenues(opts));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -77,6 +78,14 @@ export const VenueTies: React.FC = () => {
                   {e.city ? `, ${e.city}` : ''}
                 </span>
                 {e.date && <span className="font-mono text-xs tabular-nums text-text-muted">{e.date}</span>}
+                <button
+                  onClick={() => void tie({ create: true, ids: [e.id] })}
+                  disabled={busy}
+                  className={chip}
+                  title="No stored venue matches this name. Use this when it is a new venue, not a spelling of one you have."
+                >
+                  New venue
+                </button>
               </Ledger.Row>
             ))}
           </Ledger>
