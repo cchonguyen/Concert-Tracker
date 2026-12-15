@@ -360,6 +360,15 @@ export interface CanonicalUndoResult {
 // Persistence boundary for the lineup pipeline. Two implementations:
 // fileStore (local dev, no setup) and supabaseStore (durable, used when
 // SUPABASE_URL is configured). Both must behave identically.
+export interface JobSummaryRow {
+  id: string;
+  eventId?: string;
+  status: LookupJob['status'];
+  waitingReason?: string;
+  nextAttemptAt?: string;
+  actCount: number;
+}
+
 export interface LineupStore {
   readonly kind: 'file' | 'supabase';
 
@@ -386,6 +395,8 @@ export interface LineupStore {
   // Jobs with no saved event (the owner's canonical ingest), newest first.
   listCanonicalJobs(limit: number): Promise<LookupJob[]>;
   getJobs(ids: string[]): Promise<LookupJob[]>;
+  // Lightweight job summaries for /api/events: avoids selecting candidate JSONB except on needs_review rows.
+  getJobSummaries?(ids: string[]): Promise<JobSummaryRow[]>;
   // Close stale needs_review jobs once an edition is verified with a lineup.
   closeStaleReviewJobs?(editionId: string, editionKey: string, nowIso: string): Promise<number>;
   // Queued or waiting jobs whose nextAttemptAt (if any) has passed.
@@ -411,10 +422,13 @@ export interface LineupStore {
 
   getEditionByKey(key: string): Promise<Edition | null>;
   getEdition(id: string): Promise<Edition | null>;
+  getEditionHeader?(id: string): Promise<EditionHeader | null>;
   getEditions(ids: string[]): Promise<Edition[]>;
   getEditionHeaders(ids: string[]): Promise<EditionHeader[]>;
   findEditionByOccurrence?(startDate: string, venueId: string, subjectKey: string): Promise<Edition | null>;
   upsertEdition(edition: Edition): Promise<void>;
+  // Metadata-only edition write: updates event_editions without reading, deleting, or re-inserting performances.
+  updateEditionHeader?(edition: EditionHeader): Promise<void>;
   listEditions(limit: number): Promise<Edition[]>;
   listEditionHeaders(
     opts?: number | { limit?: number; startDate?: string; seriesSlug?: string; year?: number; status?: CanonicalEditionStatusFilter },

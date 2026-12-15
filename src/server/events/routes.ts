@@ -140,14 +140,31 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       // A linked event shows its edition's value unless you overrode that field (inherit.ts).
       const linkedIds = [...new Set(raw.map((e) => e.editionId).filter((id): id is string => Boolean(id)))];
       const jobIds = raw.map((e) => e.lineupJobId).filter((id): id is string => Boolean(id));
-      const [headers, jobs, byEdition] = await Promise.all([
+      const [headers, summaries, byEdition] = await Promise.all([
         linkedIds.length ? deps.store.getEditionHeaders(linkedIds) : Promise.resolve([]),
-        deps.store.getJobs(jobIds),
+        deps.store.getJobSummaries
+          ? deps.store.getJobSummaries(jobIds)
+          : deps.store.getJobs(jobIds).then((jobs) =>
+              jobs.map((job) => ({
+                id: job.id,
+                eventId: job.eventId,
+                ...lineupSummary(job),
+              })),
+            ),
         deps.store.editionLineupFacts(linkedIds),
       ]);
       const events = sortEvents(linkedIds.length ? resolveEvents(raw, headers) : raw);
       const lineups: Record<string, LineupSummary> = {};
-      for (const job of jobs) if (job.eventId) lineups[job.eventId] = lineupSummary(job);
+      for (const s of summaries) {
+        if (!s.eventId) continue;
+        lineups[s.eventId] = {
+          jobId: s.id,
+          status: s.status,
+          actCount: s.actCount,
+          waitingReason: s.waitingReason,
+          nextAttemptAt: s.nextAttemptAt,
+        };
+      }
       const editions: Record<string, LineupFacts> = {};
       for (const e of events) if (e.editionId && byEdition[e.editionId]) editions[e.id] = byEdition[e.editionId];
       res.json({ events, lineups, editions });
