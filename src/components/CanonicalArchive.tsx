@@ -32,7 +32,7 @@ import { SameArtistPanel } from './SameArtistPanel';
 import { MergeEditionModal } from './MergeEditionModal';
 import { usePlaceAutofill } from './PlaceFields';
 import { SuggestInput } from './SuggestInput';
-import { shortDateRange, weatherLine, weekendLabel } from '../services/format';
+import { pastArtistNames, shortDateRange, weatherLine, weekendLabel } from '../services/format';
 import { buildPastPlaces, cityPickPatch, formatPlaceLabel, unanimousPlace } from '../services/placeAutofill';
 import { seedMultiWeekends } from '../services/weekends';
 import { seriesDisplayName } from '../services/series';
@@ -175,12 +175,12 @@ export const CanonicalArchive: React.FC<{
   sort,
   onActions,
 }) => {
-  if (section === 'lookups') return <ArchiveLookups onEventsChanged={onEventsChanged} />;
+  if (section === 'lookups') return <ArchiveLookups onEventsChanged={onEventsChanged} artistNames={pastArtistNames(events)} />;
   if (section === 'changes') return <ArchiveChanges />;
   if (section === 'series') return <ArchiveSeries query={query} sort={sort} onActions={onActions} />;
   if (section === 'brands') return <ArchiveBrands query={query} sort={sort} />;
   if (section === 'genres') return <GenresPanel query={query} events={events} sort={sort} onActions={onActions} />;
-  if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} sort={sort} />;
+  if (section === 'editions') return <ArchiveEditions query={query} status={status} onEventsChanged={onEventsChanged} sort={sort} artistNames={pastArtistNames(events)} />;
   if (section === 'photos') return <ArchiveArtists query={query} mode="photos" initialPortraitFilter={initialPortraitFilter} sort={sort} />;
   if (section === 'lookalikes') return <ArchiveLookalikes />;
   return <ArchiveArtists query={query} mode="all" initialPortraitFilter={initialPortraitFilter} sort={sort} />;
@@ -1628,10 +1628,11 @@ const SeriesDetail: React.FC<{
   );
 };
 
-const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEventsChanged?: () => void; sort?: SortKey }> = ({
+const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEventsChanged?: () => void; sort?: SortKey; artistNames?: string[] }> = ({
   query,
   status,
   onEventsChanged,
+  artistNames,
   sort,
 }) => {
   // The list kit's sort for editions: A to Z, Z to A, or the newest year (the server's default).
@@ -1752,6 +1753,7 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
         job={reviewSubjectFromEdition(detail)}
         mode="canonical"
         edition={detail}
+        artistNames={artistNames}
         onClose={() => setEditing(false)}
         onSaved={() => {
           setEditing(false);
@@ -1930,7 +1932,7 @@ const ArchiveEditions: React.FC<{ query: string; status: EditionStatus; onEvents
   );
 };
 
-const ArchiveLookups: React.FC<{ onEventsChanged?: () => void }> = ({ onEventsChanged }) => {
+const ArchiveLookups: React.FC<{ onEventsChanged?: () => void; artistNames?: string[] }> = ({ onEventsChanged, artistNames }) => {
   const [name, setName] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [url, setUrl] = useState('');
@@ -2011,6 +2013,7 @@ const ArchiveLookups: React.FC<{ onEventsChanged?: () => void }> = ({ onEventsCh
       <LineupReview
         job={reviewing}
         mode="canonical"
+        artistNames={artistNames}
         onClose={() => setReviewing(null)}
         onSaved={() => {
           setReviewing(null);

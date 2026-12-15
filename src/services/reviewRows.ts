@@ -13,6 +13,7 @@ export interface StartRow {
   b2b?: string[];
   name: string;
   oneAct?: boolean; // you kept this name as one act
+  guests?: EditionPerformance['guests']; // surprise guests stored on the act
   accepted: boolean;
   cancelled: boolean;
   billing?: string;
@@ -181,6 +182,7 @@ export function startRows(rawPerformers: CandidatePerformer[], edition?: Edition
       b2b: p.b2b ?? saved.b2b,
       name: saved.name,
       oneAct: saved.oneAct,
+      ...(saved.guests?.length ? { guests: saved.guests } : {}),
       accepted: !cancelled,
       cancelled,
       billing: saved.billing,
@@ -205,6 +207,7 @@ export function startRows(rawPerformers: CandidatePerformer[], edition?: Edition
       b2b: e.b2b,
       name: e.name,
       oneAct: e.oneAct,
+      ...(e.guests?.length ? { guests: e.guests } : {}),
       accepted: !repeat && (!replacing || byHand(e)),
       cancelled: false,
       billing: e.billing,

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EditionOccurrenceConflictError, isVerifiedStatus, LineupStore, MergeSummary } from './store/types';
-import { Edition, EditionHeader, EditionPerformance, EditionWeekend } from './types';
+import { CandidateSource, Edition, EditionHeader, EditionPerformance, EditionWeekend, PerformanceGuest } from './types';
+import { cleanGuests } from '../events/seen';
 import { isBilling, Billing } from './billing';
 import { normalizeName, seriesSlugFor } from './text';
 import { writeEdition } from '../canon/editions';
@@ -26,6 +27,8 @@ export interface CanonicalPerformerInput {
   set?: string;
   oneAct?: boolean; // kept whole by the owner: not split on B2B marks
   sourceUrl?: string; // optional weblink
+  // Surprise guests on this act, by name, as the owner leaves them. Absent: unchanged. Each one kept is verified.
+  guests?: string[];
 }
 
 export interface CanonicalConfirmInput {
@@ -106,6 +109,7 @@ export function parseCanonicalInput(body: unknown): CanonicalConfirmInput {
       stages: list(p.stages, `performers[${i}].stages`),
       set: str(p.set, `performers[${i}].set`, 60),
       oneAct: p.oneAct === true ? true : undefined,
+      ...(p.guests !== undefined ? { guests: list(p.guests, `performers[${i}].guests`) } : {}),
       sourceUrl: str(p.sourceUrl, `performers[${i}].sourceUrl`, 2000),
     };
   });
@@ -136,19 +140,32 @@ const actFromInput = (p: CanonicalPerformerInput): EditionPerformance => ({
   ...(p.oneAct ? { oneAct: true } : {}),
   // Owner-reviewed: no computed score yet, so 1 marks "reviewed by the owner".
   confidence: 1,
-  sources: [
-    {
-      sourceType: 'user',
-      sourceUrl: p.sourceUrl ?? '',
-      quotedSpan: '',
-      evidence: 'billed',
-      extractor: 'admin_curation',
-    },
-  ],
+  sources: [curation(p.sourceUrl)],
 });
+
+function curation(sourceUrl?: string): CandidateSource {
+  return { sourceType: 'user', sourceUrl: sourceUrl ?? '', quotedSpan: '', evidence: 'billed', extractor: 'admin_curation' };
+}
+
+// The owner's guest list for one act: names cleaned like a member's (no host, no placeholders, one per artist).
+// A guest already stored keeps its sources; every guest the owner keeps is verified (verify-by-default).
+function ownerGuests(hostKey: string, names: string[], prev: PerformanceGuest[] | undefined, sourceUrl?: string): PerformanceGuest[] | undefined {
+  const byKey = new Map((prev ?? []).map((g) => [g.artistKey, g]));
+  const cleaned = cleanGuests(hostKey, names.map((name) => ({ name })));
+  if (!cleaned) return undefined;
+  return cleaned.map(({ key, name }) => {
+    const had = byKey.get(key);
+    const owner = had?.sources.some((s) => s.extractor === 'admin_curation');
+    const sources = had && owner ? had.sources : [...(had?.sources ?? []), { ...curation(sourceUrl), quotedSpan: name }];
+    return { artistKey: key, name: had?.name ?? name, verification: 'verified' as const, sources };
+  });
+}
+
+const guestSig = (p: EditionPerformance) => (p.guests ?? []).map((g) => `${g.artistKey}:${g.verification}`).join('|');
 
 const sameAct = (a: EditionPerformance, b: EditionPerformance) =>
   a.name === b.name &&
+  guestSig(a) === guestSig(b) &&
   Boolean(a.oneAct) === Boolean(b.oneAct) &&
   a.billing === b.billing &&
   a.set === b.set &&
@@ -186,13 +203,15 @@ export async function confirmCanonicalEdition(store: LineupStore, input: Canonic
     if (!p.accepted) continue;
     const act = actFromInput(p);
     const prev = byKey.get(act.artistKey);
+    const guests = p.guests !== undefined ? ownerGuests(act.artistKey, p.guests, prev?.guests, p.sourceUrl) : prev?.guests;
+    if (guests?.length) act.guests = guests;
     if (!prev) diff.added.push(p.name);
     else if (sameAct(prev, act)) diff.unchanged.push(p.name);
     else diff.changed.push(p.name);
     // A changed act keeps the sources it was stored with (its quotes); the owner's source is added once.
     if (!prev) byKey.set(act.artistKey, act);
     else if (!sameAct(prev, act)) {
-      byKey.set(act.artistKey, { ...act, sources: keepSources(prev, act), ...(prev.guests?.length ? { guests: prev.guests } : {}) });
+      byKey.set(act.artistKey, { ...act, sources: keepSources(prev, act) });
     }
   }
 
@@ -255,7 +274,10 @@ export async function confirmCanonicalEdition(store: LineupStore, input: Canonic
 
   if (!input.apply) return { applied: false, diff };
 
-  await store.ensureArtists(edition.performances.map((p) => ({ key: p.artistKey, name: p.name })));
+  await store.ensureArtists([
+    ...edition.performances.map((p) => ({ key: p.artistKey, name: p.name })),
+    ...edition.performances.flatMap((p) => (p.guests ?? []).map((g) => ({ key: g.artistKey, name: g.name }))),
+  ]);
   await writeEdition(store, { edition, actor: 'system:ingest', reason: 'canonical ingest' });
 
   // Close the lookup that fed this edition, so its line leaves "Review". Only a catalog
