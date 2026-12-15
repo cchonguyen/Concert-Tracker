@@ -1,0 +1,71 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
+import type { Edition } from '../src/server/lineup/types.ts';
+import { undoEditionChange, writeEdition } from '../src/server/canon/editions.ts';
+import { planTourNightRenames, renameTourNights, TOUR_RENAME_ACTOR } from '../src/server/entities/tourNames.ts';
+import { makeBudget, runWithBudget } from '../src/server/lineup/budget.ts';
+
+const fresh = async () => new FileLineupStore(await mkdtemp(join(tmpdir(), 'tournames-')));
+const ed = (id: string, extra: Partial<Edition> = {}): Edition => ({
+  id,
+  key: `night-${id}/2026`,
+  year: 2026,
+  name: `Night ${id}`,
+  startDate: '2026-01-15',
+  status: 'verified',
+  performances: [],
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...extra,
+});
+const save = (s: FileLineupStore, e: Edition) => writeEdition(s, { edition: e, actor: 'test', reason: 'test' });
+
+async function seed() {
+  const s = await fresh();
+  await s.upsertSeries({ slug: 'i-love-my-computer', name: 'I Love My Computer and It Loves Me', kind: 'tour' });
+  await s.upsertSeries({ slug: 'duality', name: 'Andrew Bayer: Duality Tour', kind: 'tour', brand: 'Andrew Bayer', qualifier: 'Duality Tour' });
+  await s.upsertSeries({ slug: 'edc', name: 'EDC Las Vegas', kind: 'festival' });
+  await save(s, ed('a', { seriesSlug: 'i-love-my-computer', name: 'Ninajirachi at Monarch', venue: 'Monarch', city: 'San Francisco' }));
+  await save(s, ed('b', { seriesSlug: 'i-love-my-computer', name: 'I Love My Computer and It Loves Me - 2nd Show', venue: 'Fonda', city: 'Los Angeles' }));
+  await save(s, ed('c', { seriesSlug: 'duality', name: 'Andrew Bayer', venue: 'Q Nightclub', city: 'Seattle, WA' }));
+  await save(s, ed('d', { seriesSlug: 'edc', name: 'EDC Las Vegas 2026', venue: 'Las Vegas Motor Speedway', city: 'Las Vegas' }));
+  return s;
+}
+
+test('the preview renames made names, keeps typed ones, and leaves festivals alone', async () => {
+  const s = await seed();
+  const plan = planTourNightRenames(await s.listSeries({ limit: 100 }), await s.listEditionHeaders({ limit: 100 }));
+  assert.deepEqual(plan.renames.map((r) => [r.id, r.to]), [
+    ['c', 'Duality Tour – Seattle'],
+    ['a', 'I Love My Computer and It Loves Me – San Francisco'],
+  ]);
+  assert.deepEqual(plan.kept.map((r) => r.id), ['b']);
+});
+
+test('renames are logged and undoable, and a second run has nothing left', async () => {
+  const s = await seed();
+  const r = await renameTourNights(s);
+  assert.equal(r.renamed.length, 2);
+  assert.equal(r.left, 0);
+  assert.equal((await s.getEdition('a'))?.name, 'I Love My Computer and It Loves Me – San Francisco');
+  const changeId = r.renamed.find((x) => x.editionId === 'a')!.changeId!;
+  assert.ok(changeId);
+  const changes = await s.listEditionChanges('a');
+  assert.ok(changes.some((c) => c.actor === TOUR_RENAME_ACTOR));
+  await undoEditionChange(s, 'a', changeId, 'owner:test');
+  assert.equal((await s.getEdition('a'))?.name, 'Ninajirachi at Monarch');
+  const again = await renameTourNights(s);
+  assert.deepEqual(again.renamed.map((x) => x.editionId), ['a']);
+});
+
+test('a short budget renames nothing it cannot finish and reports what is left', async () => {
+  const s = await seed();
+  const budget = makeBudget();
+  budget.used = budget.limit - budget.reserve - 5;
+  const r = await runWithBudget(budget, () => renameTourNights(s));
+  assert.equal(r.renamed.length, 0);
+  assert.equal(r.left, 2);
+});

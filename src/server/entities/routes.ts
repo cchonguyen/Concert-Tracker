@@ -929,6 +929,42 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
+  // Tour nights named after the tour (docs/specs/tour-names.md). GET previews; POST renames the ones the app made,
+  // a budget's worth per request (logged, undoable), and says how many are left.
+  router.get('/manage/canonical/tour-night-names', ownerOnly as any, async (_req, res) => {
+    try {
+      const { tourNightRenames } = await import('./tourNames');
+      res.json(await tourNightRenames(store));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/manage/canonical/tour-night-names', ownerOnly as any, async (_req, res) => {
+    try {
+      const { renameTourNights } = await import('./tourNames');
+      res.json(await renameTourNights(store));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Tour list upload (docs/specs/tour-names.md): { text, apply? }. Without apply, a preview; with it, moves and renames
+  // a budget's worth of nights and hands back the lines left to send again.
+  router.post('/manage/canonical/tour-list', ownerOnly as any, async (req, res) => {
+    try {
+      const text = typeof req.body?.text === 'string' ? req.body.text : '';
+      if (!text.trim()) return res.status(400).json({ error: 'Pick a tour list file first.' });
+      const { applyTourList, previewTourList } = await import('./tourNamesImport');
+      res.json(req.body?.apply === true ? await applyTourList(store, text) : await previewTourList(store, text));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.get('/manage/canonical/series-health', ownerOnly as any, async (_req, res) => {
     try {
       res.json({ issues: await seriesHealth(store) });
