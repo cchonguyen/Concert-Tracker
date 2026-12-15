@@ -898,6 +898,28 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
+  // Tour nights named after the tour (docs/specs/tour-names.md). GET previews; POST renames the ones the app made,
+  // a budget's worth per request (logged, undoable), and says how many are left.
+  router.get('/manage/canonical/tour-night-names', ownerOnly as any, async (_req, res) => {
+    try {
+      const { tourNightRenames } = await import('./tourNames');
+      res.json(await tourNightRenames(store));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/manage/canonical/tour-night-names', ownerOnly as any, async (_req, res) => {
+    try {
+      const { renameTourNights } = await import('./tourNames');
+      res.json(await renameTourNights(store));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   router.get('/manage/canonical/series-health', ownerOnly as any, async (_req, res) => {
     try {
       res.json({ issues: await seriesHealth(store) });

@@ -35,8 +35,9 @@ export function isMadeNightName(
   if (!n) return true;
   const plain = [...ctx.actNames, ...ctx.seriesNames].map(normalizeName).filter(Boolean);
   if (plain.includes(n)) return true;
+  // "<anyone> at <this venue>": the tour import's old pattern, whichever act it put first.
   const venue = normalizeName(ctx.venue ?? '');
-  if (venue && ctx.actNames.some((a) => n === normalizeName(`${a} at ${ctx.venue}`))) return true;
+  if (venue && n.endsWith(` at ${venue}`) && n.length > venue.length + 4) return true;
   // An older "<tour> – <place>" of this night, under any of the series' names.
   const places = [bareCity(ctx.city), ctx.venue ?? ''].map(normalizeName).filter(Boolean);
   return ctx.seriesNames.some((s) => places.some((p) => n === normalizeName(`${s} ${p}`)));
