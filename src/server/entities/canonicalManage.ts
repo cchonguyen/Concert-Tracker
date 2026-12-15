@@ -401,6 +401,8 @@ export interface SqlPerformanceImage {
   alias: string | null;
   b2b: string[] | null;
   set: string | null;
+  // Migration 0085. Always an array: canonical_json_perf reads a missing value as [].
+  guests: unknown[];
 }
 
 export interface SqlEntityImage {
@@ -548,6 +550,7 @@ const performanceImage = (r: PlanRow): SqlPerformanceImage => ({
   alias: r.alias ?? null,
   b2b: r.b2b ?? null,
   set: r.set ?? null,
+  guests: r.guests ?? [],
 });
 
 const entityImage = (e: Entity): SqlEntityImage => ({

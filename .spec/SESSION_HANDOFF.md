@@ -19,7 +19,7 @@
 - **Active Slice:** none
 - **Artist data hygiene (2026-12-07, `claude/project-thread-jvq7ha`):** slices 60.1 to 60.8 built (spec `docs/specs/artist-data-hygiene.md`); migrations 0072 and 0074 applied by Charlie. The "Same artist?" panel sits at the top of Manage > Artists. Follow-up not started: 13 junk "lone slot" lineup rows such as self-b2b ("bullet tooth b2b bullet tooth").
 - **Design playbook square corners (2026-12-07, `claude/project-thread-slh8fh`):** slices 60.1373 to 60.1375, PR #1378.
-- **Verification Status:** Verified via finish-slice.mjs (Slice 77.6)
+- **Verification Status:** Verified via finish-slice.mjs (Slice 76.10; Slice 77.6 Manage post-its straight)
 - **Import request budget (2026-12-14, `claude/project-thread-c7zso2`):** slice 66.4 (festival save reads organizations only and festival series in one slim read), PR #1577. All of 66.1 to 66.4 built; 66.5 (background save) only if a real festivals file fails again. Tour follow-ups 54.12 to 54.14 were built 2026-11-29.
 - **Immediate Next Step:** Merge the 54.1282 PR when green. Charlie's wider rule (only sourceless member additions stay provisional) was sent to the coordinator for its own thread. Charlie can retry the Gryffin import (3 provisional Gryffin nights from the failed runs have no tour link yet; the retry matches and links them). Then the two approved live data changes: Zedd in the Park 2024 to 2024-09-06 to 09-07, and the Max Styler Shrine 2026-10-03 night into a new "Max Styler 2026 World Tour" series, both through the logged, undoable path. (54.12 to 54.14 were built 2026-11-29.)
 - **Open gaps:**

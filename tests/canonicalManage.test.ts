@@ -448,7 +448,7 @@ test('planner: the plan holds full before and after images, including the unchan
   // Every performance row the keys touch, on both sides; the collapsed source row exists only before.
   assert.equal(canonical.performances.before.length, 3);
   assert.equal(canonical.performances.after.length, 2);
-  const PERF_KEYS = ['id', 'edition_id', 'artist_key', 'name', 'days', 'stages', 'status', 'billing', 'confidence', 'sources', 'slot_id', 'alias', 'b2b', 'set'];
+  const PERF_KEYS = ['id', 'edition_id', 'artist_key', 'name', 'days', 'stages', 'status', 'billing', 'confidence', 'sources', 'slot_id', 'alias', 'b2b', 'set', 'guests'];
   for (const row of [...canonical.performances.before, ...canonical.performances.after]) {
     assert.deepEqual(Object.keys(row).sort(), [...PERF_KEYS].sort());
     assert.notEqual(row.id, null, 'ids come from the store');
@@ -594,4 +594,28 @@ test('file store: an applied canonical change is undone by its id, restores the 
 
   // Undone once: a second undo is refused, not repeated.
   await assert.rejects(asOwner(store, () => undoHistory(store, plan.id, AT)), (e: any) => e.status === 409);
+});
+
+// Slice 76.6: surprise guests (migration 0085) ride on the performance row through rename, the SQL images and Undo.
+test('rename keeps a host act\'s surprise guests, the SQL image carries them, and Undo restores them', async () => {
+  const store: any = await freshStore();
+  await seeded(store);
+  const guest = { artistKey: 'porter robinson', name: 'Porter Robinson', verification: 'verified' as const, sources: [] };
+  const e1 = await store.getEdition('e1');
+  e1.performances = e1.performances.map((p: EditionPerformance) => (p.artistKey === 'deadmau5' ? { ...p, guests: [guest] } : p));
+  await store.upsertEdition(e1);
+
+  const plan = await planArtistChange(withPerformanceIds(store), 'deadmau5', { op: 'rename', name: 'Joel Zimmerman' }, AT);
+  for (const side of ['before', 'after'] as const) {
+    assert.deepEqual(plan.entry.canonical.performances[side].map((r) => r.guests), [[guest]], `${side} image`);
+  }
+  const plain = await planArtistChange(withPerformanceIds(store), 'porter', { op: 'rename', name: 'Porter R' }, AT);
+  assert.ok(plain.entry.canonical.performances.before.every((r) => Array.isArray(r.guests) && r.guests.length === 0), 'no guests is []');
+
+  const entry = await asOwner(store, () => renameArtist(store, 'deadmau5', 'Joel Zimmerman', AT));
+  const [moved] = await store.artistPerformances(['joel zimmerman']);
+  assert.deepEqual(moved.guests, [guest]);
+  await asOwner(store, () => undoHistory(store, entry.id, AT));
+  const [back] = await store.artistPerformances(['deadmau5']);
+  assert.deepEqual(back.guests, [guest]);
 });

@@ -257,6 +257,15 @@ export interface EditionWeekend {
   endDate?: string;
 }
 
+// A surprise guest who came out during this act's set (docs/specs/surprise-guests.md). A modifier on the host
+// performance: never an act of its own, never counted as seeing the artist. artistKey is a canonical_artists key.
+export interface PerformanceGuest {
+  artistKey: string;
+  name: string;
+  verification: 'candidate' | 'verified';
+  sources: CandidateSource[];
+}
+
 export interface EditionPerformance {
   slotId?: string; // identifier of the performance slot (shared by B2B partners)
   artistKey: string;
@@ -275,6 +284,8 @@ export interface EditionPerformance {
   verification?: 'candidate' | 'verified';
   confidence: number;
   sources: CandidateSource[];
+  // Surprise guests on this set (migration 0085, performances.guests). Absent means none.
+  guests?: PerformanceGuest[];
 }
 
 export interface Edition {

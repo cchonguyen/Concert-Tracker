@@ -13,6 +13,7 @@ import {
   EditionArtistRef,
   EditionHeader,
   EditionPerformance,
+  PerformanceGuest,
   ExtractionExample,
   LookupJob,
   PerformerClaim,
@@ -3029,6 +3030,7 @@ function performanceImage(editionId: string, p: EditionPerformance): SqlPerforma
     alias: p.alias ?? null,
     b2b: p.b2b ?? null,
     set: p.set ?? null,
+    guests: p.guests ?? [],
   };
 }
 
@@ -3119,6 +3121,7 @@ function performanceOf(p: SqlPerformanceImage): EditionPerformance {
     alias: p.alias ?? undefined,
     b2b: p.b2b?.length ? p.b2b : undefined,
     set: p.set ?? undefined,
+    guests: p.guests?.length ? (p.guests as PerformanceGuest[]) : undefined,
   };
 }
 
