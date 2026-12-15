@@ -61,7 +61,7 @@ export function ManageList<T extends ListItem>({
   } else if (total === 0) {
     body = empty ?? (
       <div className="flex justify-center py-6">
-        <PostIt tilt={-1} title={`No ${noun.many}`} className="max-w-sm">
+        <PostIt title={`No ${noun.many}`} className="max-w-sm">
           Nothing matches. Try another search or filter.
         </PostIt>
       </div>

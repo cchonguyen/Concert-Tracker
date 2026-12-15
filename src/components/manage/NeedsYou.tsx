@@ -27,7 +27,7 @@ export const NeedsYou: React.FC<NeedsYouProps> = ({ counts, onGo, onChanged }) =
 
   if (counts.total === 0) {
     return (
-      <PostIt tilt={-1} title="All clear">
+      <PostIt title="All clear">
         Nothing is waiting for you. New lineups to check, look-alike names and lookups that need a look will show up here.
       </PostIt>
     );
