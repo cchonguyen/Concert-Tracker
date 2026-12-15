@@ -214,3 +214,50 @@ test('0085 keeps guests through artist changes and tolerates plans without them'
 test('0085 adds only the guests column', () => {
   assert.equal(guestsCode.match(/add column/g)?.length, 1);
 });
+
+// Slice 76.10: shared guests survive lineup re-checks and edition merges.
+import { carryGuests, mergeGuests } from '../src/server/lineup/guests.ts';
+import { confirmCanonicalEdition, dedupeSoloPerformances, parseCanonicalInput } from '../src/server/lineup/canonicalIngest.ts';
+import type { EditionPerformance, PerformanceGuest } from '../src/server/lineup/types.ts';
+
+const pg = (artistKey: string, verification: PerformanceGuest['verification'] = 'candidate', url = 'u1'): PerformanceGuest => ({
+  artistKey,
+  name: artistKey,
+  verification,
+  sources: [{ sourceType: 'user', sourceUrl: url, quotedSpan: artistKey } as any],
+});
+const ep = (artistKey: string, over: Partial<EditionPerformance> = {}): EditionPerformance => ({
+  artistKey, name: artistKey, days: [], stages: [], status: 'billed', confidence: 1, sources: [], ...over,
+});
+
+test('mergeGuests: one per artist, verified wins, sources combine, host dropped', () => {
+  const out = mergeGuests([pg('porter robinson')], [pg('porter robinson', 'verified', 'u2'), pg('madeon')], 'madeon');
+  assert.equal(out?.length, 1);
+  assert.equal(out?.[0].verification, 'verified');
+  assert.deepEqual(out?.[0].sources.map((s) => s.sourceUrl), ['u1', 'u2']);
+  assert.equal(mergeGuests(undefined, []), undefined);
+});
+
+test('carryGuests keeps guests on a rebuilt lineup, same set first, never on a cancelled act', () => {
+  const prev = [ep('madeon', { set: 'DJ Set', guests: [pg('porter robinson')] }), ep('madeon', { guests: [pg('mother mother')] }), ep('lane 8', { guests: [pg('x')] })];
+  const next = carryGuests([ep('madeon', { set: 'DJ Set' }), ep('lane 8', { status: 'cancelled' }), ep('odesza')], prev);
+  assert.deepEqual(next[0].guests?.map((g) => g.artistKey), ['porter robinson']);
+  assert.equal(next[1].guests, undefined);
+  assert.equal(next[2].guests, undefined);
+});
+
+test('owner re-confirm of a changed act keeps its guests; edition merge unions them', async () => {
+  const s = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'guests-confirm-')));
+  const input = { name: 'Portola', year: 2024, startDate: '2024-09-28', performers: [{ name: 'Madeon' }], apply: true };
+  await confirmCanonicalEdition(s, parseCanonicalInput(input));
+  const saved = (await s.getEditionByKey('portola/2024-09-28'))!;
+  saved.performances[0].guests = [pg('porter robinson', 'verified')];
+  await s.upsertEdition(saved);
+  await confirmCanonicalEdition(s, parseCanonicalInput({ ...input, editionId: saved.id, performers: [{ name: 'Madeon', billing: 'headliner' }] }));
+  const after = (await s.getEdition(saved.id))!;
+  assert.equal(after.performances[0].billing, 'headliner');
+  assert.deepEqual(after.performances[0].guests?.map((g) => g.artistKey), ['porter robinson']);
+
+  const merged = dedupeSoloPerformances([ep('madeon', { guests: [pg('porter robinson')] }), ep('Madeon', { guests: [pg('mother mother')] })]);
+  assert.deepEqual(merged[0].guests?.map((g) => g.artistKey).sort(), ['mother mother', 'porter robinson']);
+});

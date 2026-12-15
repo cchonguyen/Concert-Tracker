@@ -18,6 +18,7 @@ import { isSetKind, withB2b } from '../events/seen';
 import { Billing, isBilling } from './billing';
 import { writeEdition } from '../canon/editions';
 import { inferBillingRoles } from '../canon/inferredBilling';
+import { carryGuests } from './guests';
 
 // Review is where the system learns. Every decision is stored as data that the
 // next lookup reads: aliases, a per-site blocklist, measured source accuracy
@@ -362,7 +363,8 @@ export async function confirmLookup(store: LineupStore, job: LookupJob, req: Con
     ...(existing?.venueId ? { venueId: existing.venueId } : {}),
     ...(existing?.hasLineup !== undefined ? { hasLineup: existing.hasLineup } : {}),
     status: 'verified',
-    performances: dedupe(performances),
+    // Surprise guests live on the stored acts, not in research: keep them through a re-confirm.
+    performances: carryGuests(dedupe(performances), existing?.performances ?? []),
     confirmedAt: now,
     updatedAt: now,
   };
