@@ -15,6 +15,8 @@ export interface FakeSupabase {
   calls: string[];
   // Rows handed back by selects, a stand-in for the JSON the Worker parses (its CPU cost).
   rowsRead: { n: number };
+  // Approximate JSON bytes handed back by selects (respecting column projections), for egress regression tests.
+  bytesRead: { n: number };
   seed(table: string, rows: Row[]): void;
 }
 
@@ -84,6 +86,7 @@ export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } 
   const tables = new Map<string, Row[]>();
   const calls: string[] = [];
   const rowsRead = { n: 0 };
+  const bytesRead = { n: 0 };
   const rows = (t: string) => {
     if (!tables.has(t)) tables.set(t, []);
     return tables.get(t)!;
@@ -139,10 +142,13 @@ export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } 
       const limit = ops.find(([o]) => o === 'limit');
       if (range) out = out.slice(range[1], range[2] + 1);
       else if (limit) out = out.slice(0, limit[1]);
-      const head = ops.find(([o]) => o === 'select')?.[2]?.head;
+      const selectOp = ops.find(([o]) => o === 'select');
+      const head = selectOp?.[2]?.head;
       if (head) return { data: null, error: null, count };
       data = out;
       rowsRead.n += out.length;
+      const spec = typeof selectOp?.[1] === 'string' ? selectOp[1] : '*';
+      bytesRead.n += projectedBytes(out, spec);
       if (ops.some(([o]) => o === 'maybeSingle')) data = out[0] ?? null;
       if (ops.some(([o]) => o === 'single')) {
         if (!out[0]) return { data: null, error: { message: 'JSON object requested, multiple (or no) rows returned' }, count: null };
@@ -193,7 +199,25 @@ export function fakeSupabase(opts: { rpc?: Record<string, (args: any) => any> } 
     },
   };
 
-  return { db, tables, calls, rowsRead, seed: (t, r) => rows(t).push(...r) };
+  return { db, tables, calls, rowsRead, bytesRead, seed: (t, r) => rows(t).push(...r) };
+}
+
+function projectedBytes(rows: Row[], spec: string): number {
+  const trimmed = spec.trim();
+  if (!trimmed || trimmed === '*' || /(^|,|\s)\*(\s|,|$)/.test(trimmed)) {
+    return Buffer.byteLength(JSON.stringify(rows));
+  }
+  const cols = trimmed
+    .replace(/\([^)]*\)/g, '')
+    .split(',')
+    .map((c) => c.trim().split(':').pop()!.split('->>')[0].split('->')[0].trim())
+    .filter(Boolean);
+  const projected = rows.map((r) => {
+    const obj: Row = {};
+    for (const c of cols) if (c in r) obj[c] = r[c];
+    return obj;
+  });
+  return Buffer.byteLength(JSON.stringify(projected));
 }
 
 // Runs fn inside a Workers Free sized budget (SUBREQUEST_LIMIT 45) and reports what it spent.
