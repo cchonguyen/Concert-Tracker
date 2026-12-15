@@ -31,11 +31,15 @@ export function cleanVenuePlace(v: VenueInput): VenueInput {
   return out;
 }
 
+// How complete a stored record is: a bare city, a state and a country each count one.
+export const fullness = (v: Pick<CanonicalVenue, 'city' | 'region' | 'country'>) =>
+  Number(!blank(v.region)) + Number(!blank(v.country)) + Number(!!v.city && !blank(v.city) && !v.city.includes(','));
+
 const countriesAgree = (a?: string, b?: string) => blank(a) || blank(b) || canonicalCountry(a) === canonicalCountry(b);
 
 // The stored venue to reuse for this input, or null to create one. A venue with the same city (after cleaning) and
-// a country that agrees is reused. When either side has no city, a venue is reused only if it is the only one with
-// that name, so two same-named venues in different cities never fold together.
+// a country that agrees is reused. When either side has no city, a venue is reused only when the same-named venues
+// do not name two different cities, so same-named venues in different cities never fold together.
 export function pickVenue(input: VenueInput, candidates: CanonicalVenue[]): CanonicalVenue | null {
   if (!candidates.length) return null;
   const want = cleanVenuePlace(input);
@@ -44,15 +48,18 @@ export function pickVenue(input: VenueInput, candidates: CanonicalVenue[]): Cano
     const same = cleaned.filter((c) => c.place.city && cityKey(c.place.city) === cityKey(want.city) && countriesAgree(c.place.country, want.country));
     if (same.length) {
       // The fullest stored record wins: a bare city with a state and a country over "City, ST" or blanks.
-      const fullness = (v: CanonicalVenue) => Number(!blank(v.region)) + Number(!blank(v.country)) + Number(!!v.city && !v.city.includes(','));
       same.sort((a, b) => fullness(b.venue) - fullness(a.venue));
       return same[0].venue;
     }
   }
-  if (candidates.length !== 1) return null;
-  const only = cleaned[0];
-  if (!want.city || !only.place.city) return countriesAgree(only.place.country, want.country) ? only.venue : null;
-  return null;
+  // Past this point either side lacks a city. With a city on the input, only city-less venues may take it. With no
+  // city on the input, the venues holding the name must not name two different cities (merged-away copies left
+  // beside a kept venue then never split it again). The fullest record whose country agrees is reused.
+  const cities = new Set(cleaned.map((c) => c.place.city).filter((c): c is string => !!c).map(cityKey));
+  if (want.city ? cities.size > 0 : cities.size > 1) return null;
+  const agreeing = cleaned.filter((c) => countriesAgree(c.place.country, want.country));
+  agreeing.sort((a, b) => fullness(b.venue) - fullness(a.venue));
+  return agreeing[0]?.venue ?? null;
 }
 
 export async function resolveVenue(store: LineupStore, input: VenueInput): Promise<CanonicalVenue> {

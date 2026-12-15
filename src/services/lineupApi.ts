@@ -1025,6 +1025,9 @@ export const canonicalApi = {
     request<import('../server/events/formatFill').FormatFillResult>('/api/manage/canonical/format-fill', post({ editionIds })),
   venueFillApply: (body: { editionIds?: string[]; picks?: Array<{ editionId: string; location: VenueLocation }> }) =>
     request<VenueFillResult>('/api/manage/canonical/venue-fill', post(body)),
+  venueMergePlan: () => request<{ groups: import('../server/canon/venueMerge').VenueGroup[] }>('/api/manage/canonical/venue-merges'),
+  venueMergeApply: (body: { keepId: string; dropIds: string[] }) =>
+    request<import('../server/canon/venueMerge').VenueMergeResult>('/api/manage/canonical/venue-merges', post(body)),
   venueLocation: (name: string, signal?: AbortSignal) =>
     request<VenueLocationResult>(`/api/canon/venue-location?${new URLSearchParams({ name }).toString()}`, signal ? { signal } : undefined),
   artists: () => request<{ artists: CanonicalArtistSummary[]; portraitHealth?: PortraitHealthCounts }>('/api/manage/canonical/artists'),
