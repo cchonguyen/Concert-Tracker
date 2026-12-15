@@ -16,7 +16,7 @@ import { normalizeName, seriesSlugFor } from '../lineup/text';
 import { editionCoversDate, subjectOf } from './match';
 import { eventSeriesSlug } from '../events/routes';
 import { BudgetExhausted, currentBudget, runReserved } from '../lineup/budget';
-import { recordWhoISawTicks, TICK_VERIFY_THRESHOLD, verifyByMemberTicks } from './memberTick';
+import { recordGuestTicks, recordWhoISawTicks, TICK_VERIFY_THRESHOLD, verifyByMemberTicks, verifyGuestByMemberTicks } from './memberTick';
 import { writeEdition } from './editions';
 import { venuesClose } from './venueResolve';
 import type { Edition } from '../lineup/types';
@@ -147,7 +147,8 @@ export interface ContributeReport {
 }
 
 // Cost of one event, worst case: the edition read and one write per new act, plus a fill.
-const contributeCost = (e: LoggedEvent) => 7 + 3 * (e.seen ?? []).filter((s) => s.from === 'you').length;
+const contributeCost = (e: LoggedEvent) =>
+  7 + 3 * (e.seen ?? []).filter((s) => s.from === 'you').length + 4 * (e.seen ?? []).reduce((n, s) => n + (s.guests?.length ?? 0), 0);
 
 export async function contributeBack(
   service: LineupStore,
@@ -161,8 +162,11 @@ export async function contributeBack(
   if (edition) {
     const added = await recordWhoISawTicks(service, edition, event.seen ?? []);
     report.acts += added.length;
+    // Surprise guests ride on acts, so they go after the acts they belong to.
+    const guests = (event.seen ?? []).some((s) => s.guests?.length) ? await recordGuestTicks(service, edition.id, event.seen ?? [], isOwner) : 0;
+    report.acts += guests;
     if (isOwner) {
-      const fresh = added.length ? await service.getEdition(edition.id) : edition;
+      const fresh = added.length || guests ? await service.getEdition(edition.id) : edition;
       const filled = fresh && editionFilledFrom(fresh, event);
       if (filled) {
         await writeEdition(service, { edition: { ...filled, updatedAt: now.toISOString() }, actor: AUTO_LINK_ACTOR, reason: CONTRIBUTE_REASON, before: fresh });
@@ -180,7 +184,16 @@ const TICK_SEP = '\u0000';
 export function tallyTicks(tally: Map<string, Set<string>>, event: LoggedEvent, memberId: string): void {
   if (!event.editionId || event.deletedAt) return;
   for (const s of event.seen ?? []) {
-    if (s.from !== 'you' || !s.key) continue;
+    if (!s.key) continue;
+    // A guest on this act (whoever listed the act): edition, host and guest key, so two members adding the same
+    // guest verify it.
+    for (const g of s.guests ?? []) {
+      const gk = `${event.editionId}${TICK_SEP}${s.key}${TICK_SEP}${g.key}`;
+      let gw = tally.get(gk);
+      if (!gw) tally.set(gk, (gw = new Set()));
+      gw.add(memberId);
+    }
+    if (s.from !== 'you') continue;
     const k = `${event.editionId}${TICK_SEP}${s.key}`;
     let who = tally.get(k);
     if (!who) tally.set(k, (who = new Set()));
@@ -388,8 +401,11 @@ export async function runAutoLink(service: LineupStore, members: AutoLinkMember[
   for (const [k, who] of ticks) {
     if (who.size < TICK_VERIFY_THRESHOLD) continue;
     if (budgetLeft() < 4) break;
-    const [editionId, artistKey] = k.split(TICK_SEP);
-    if (await verifyByMemberTicks(service, editionId, artistKey)) report.verifiedByTicks++;
+    const [editionId, artistKey, guestKey] = k.split(TICK_SEP);
+    const verified = guestKey
+      ? await verifyGuestByMemberTicks(service, editionId, artistKey, guestKey)
+      : await verifyByMemberTicks(service, editionId, artistKey);
+    if (verified) report.verifiedByTicks++;
   }
   if (!budgetOut && currentWatermark && service.putSetting) {
     try {
