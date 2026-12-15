@@ -8,6 +8,22 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
+## Scope brief: Special Guests in lineups (triage 2026-12-15, waiting for Charlie's answers)
+
+### 1. Scope (recommended reading: a third billing role)
+- Add **Special guest** as its own billing role beside Headliner and Supporting, stored only when a source's own words say "special guest" (same marker and quote rules as today, R2.9). Today those acts are filed as Supporting and the words are lost.
+- Event detail shows a "Special guests" group between Artist and Supporting; the role picker gets a fourth option; you can set it by hand like any role.
+- Lineup review, lineup table, Fill gaps, ticket stub, Artists counts and CSV export learn the new role.
+- One-time backfill in code: acts now Supporting whose stored quote says "special guest" become Special guest. No AI call.
+- Shared and personal stay separate: the shared lineup role needs a source; your own seen act can be marked by you.
+- Migration 0085 widens the billing check on `performances` and `performer_claims`.
+
+### 2. Do NOT build
+- No role from list order, font size or fame; no guessing who a guest is.
+- No placeholder acts ("Special guest TBA", "Secret guest") stored as artists.
+- No AI re-read of pages for the backfill.
+- No change to how Concert or Festival is computed.
+
 ## Scope brief: festivals CSV import (approved by Charlie 2026-12-09; spec docs/specs/festivals-import.md, slices 65.1-65.10)
 
 ### 1. Scope
