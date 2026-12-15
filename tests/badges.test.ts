@@ -102,3 +102,13 @@ test('undated events get no date badges', () => {
   const e = ev({ year: 2019, seen: [act('X')], companions: ['A'] });
   assert.deepEqual(ids(badgesFor([e], { today: TODAY }), e.id), ['first_time', 'with_friends']);
 });
+
+test('special set: a seen set with a set type; a blank set or a credit note gets nothing', () => {
+  const a = ev({ startDate: '2025-05-17', seen: [act('BOLO', { set: 'Sunrise Set' }), act('MK')] });
+  const b = ev({ startDate: '2025-06-01', seen: [act('Nightstalker', { set: 'w/ MC Dino' }), act('Zedd', { set: 'DJ Set' })] });
+  const c = ev({ startDate: '2025-07-01', seen: [act('Ilan Bluestone')] });
+  const m = badgesFor([a, b, c], { today: TODAY });
+  assert.deepEqual(m.get(a.id)!.find((x) => x.id === 'special_set')!.acts, [{ name: 'BOLO' }]);
+  assert.deepEqual(m.get(b.id)!.find((x) => x.id === 'special_set')!.acts, [{ name: 'Zedd' }]);
+  assert.ok(!ids(m, c.id).includes('special_set'));
+});

@@ -51,7 +51,7 @@ import {
 import { checkAliases, checkEntities, checkEventRefs, checkLinks } from '../../entities/integrity';
 import type { ShareLink } from '../../share/types';
 import { shareEventOnly } from '../../share/types';
-import type { AiCallRow, GenreChangeQuery, GenreVocabChangeQuery, GenreVocabWriteMeta, GenreVocabWriteRow, GenreWriteMeta, GenreWriteRow, IngestTraceRow, MergeSummary } from './types';
+import type { ActSetRow, AiCallRow, GenreChangeQuery, GenreVocabChangeQuery, GenreVocabWriteMeta, GenreVocabWriteRow, GenreWriteMeta, GenreWriteRow, IngestTraceRow, MergeSummary } from './types';
 import type { CanonicalVenue, EditionChange, EditionInference, InferenceStatus, InferenceVote, NewEditionInference, ReviewQueueItem, ReviewQueueKind, VenueAlias, EditionExternalId } from '../types';
 import { ArtistIdTakenError, assertNoPersonalFields, EditionOccurrenceConflictError, ExternalIdConflictError, venueIdFor } from './types';
 import { normalizeName } from '../normalizeName';
@@ -613,6 +613,18 @@ export class FileLineupStore implements LineupStore {
       if (opts.verifiedOnly && !isVerifiedStatus(e.status)) continue;
       for (const p of e.performances) {
         out.push({ editionId: e.id, artistKey: p.artistKey, name: p.name, status: p.status });
+      }
+    }
+    return out;
+  }
+
+  async listActSets(): Promise<ActSetRow[]> {
+    const state = await this.load();
+    const out: ActSetRow[] = [];
+    for (const e of Object.values(state.editions)) {
+      for (const p of e.performances) {
+        if (!p.set) continue;
+        out.push({ editionId: e.id, artistKey: p.artistKey, ...(p.slotId ? { slotId: p.slotId } : {}), name: p.name, set: p.set, ...(p.sources?.[0]?.quotedSpan ? { quote: p.sources[0].quotedSpan } : {}) });
       }
     }
     return out;

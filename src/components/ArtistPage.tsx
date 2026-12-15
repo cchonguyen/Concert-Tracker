@@ -7,6 +7,8 @@ import { resolveArtistPortraits, type MemberPortraitsResponse } from '../service
 import { EventTitle } from './EventTitle';
 import { PhotoBanner } from './ui/PhotoBanner';
 import { PostIt } from './ui/PostIt';
+import { SetPill } from './SetTypePicker';
+import { setTypeOf } from '../shared/setTypes';
 
 interface Props {
   artist: ArtistSummary;
@@ -64,6 +66,9 @@ export function ArtistPage({ artist: a, portraits, onOpenEvent, onClose, extras 
   const shows = [...dated].reverse().concat(undated);
   const times = a.events.length;
   const cities = a.cities.length;
+  // Your set mark for this act at each show (docs/specs/special-set-types.md). Blank is a normal set.
+  const setAt = (e: LoggedEvent) => e.seen.find((s) => s.key === a.key && s.set)?.set;
+  const special = a.events.filter((e) => setTypeOf(setAt(e))).length;
 
   return (
     <div className="fixed inset-0 z-50">
@@ -98,6 +103,7 @@ export function ArtistPage({ artist: a, portraits, onOpenEvent, onClose, extras 
             <PostIt tilt={-1.25} tone="paper" className="h-full !px-3 !py-4 sm:!px-4">
               <div className="font-mono text-xs">Times seen</div>
               <div className="poster-head mt-1 text-4xl leading-none tabular-nums">{times}</div>
+              {special > 0 && <div className="mt-1 text-xs">{special} special {special === 1 ? 'set' : 'sets'}</div>}
             </PostIt>
             <ShowNote label="First show" event={first} tilt={1} tone="second" />
             <ShowNote label="Latest show" event={latest} tilt={-0.75} tone="accent" />
@@ -119,6 +125,7 @@ export function ArtistPage({ artist: a, portraits, onOpenEvent, onClose, extras 
                       <EventTitle event={e} />
                       {e.venue && <span className="text-text-muted"> · {e.venue}</span>}
                     </span>
+                    {setTypeOf(setAt(e)) && <SetPill set={setAt(e)} />}
                   </button>
                 </li>
               ))}
