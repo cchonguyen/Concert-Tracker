@@ -428,6 +428,26 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
     }
   });
 
+  // An act's set type on the event's linked edition (docs/specs/special-set-types.md). The owner writes or clears;
+  // a member fills an empty set. A member's different pick is answered with personal: true and kept on their seen act.
+  router.post('/events/:id/set', async (req, res) => {
+    try {
+      const event = await load(req.params.id, res);
+      if (!event) return;
+      if (!event.editionId) return res.status(409).json({ error: 'Link this event to an edition first.' });
+      const { cleanSetChoice, setActSet } = await import('./setWrite');
+      const choice = cleanSetChoice(req.body);
+      if (typeof choice === 'string') return res.status(400).json({ error: choice });
+      const member = currentMember();
+      const r = await setActSet(deps.store, event.editionId, choice, { role: !member || member.role === 'owner' ? 'owner' : 'member' });
+      if (!r.ok) return res.status(r.status).json({ error: r.error });
+      if (!r.applied) return res.json({ personal: true });
+      res.json({ personal: false, edition: r.edition });
+    } catch (err) {
+      fail(res, err);
+    }
+  });
+
   // A member's Verify tap on an inferred value of the event's linked edition. Two different members verify it.
   router.post('/events/:id/inferences/:inferenceId/verify', async (req, res) => {
     try {
