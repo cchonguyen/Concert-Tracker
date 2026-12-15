@@ -6,7 +6,9 @@ import { priceLabel } from './money';
 import type { Billing } from '../server/lineup/billing';
 import { wentTo } from '../server/events/attendance';
 
-export type TicketAct = { name: string; role?: Billing; inferred?: boolean };
+// guests: surprise guests during this act's set (docs/specs/surprise-guests.md),
+// printed after the acts with "(guest)" so they never read as acts seen.
+export type TicketAct = { name: string; role?: Billing; inferred?: boolean; guests?: string[] };
 
 export interface TicketLines {
   big: string[];
@@ -18,10 +20,8 @@ export interface TicketLines {
 }
 
 // Compare text ignoring case, punctuation and repeated spaces.
-const sameText = (a: string, b: string): boolean => {
-  const norm = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
-  return norm(a) === norm(b);
-};
+const sameKey = (s: string) => s.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const sameText = (a: string, b: string): boolean => sameKey(a) === sameKey(b);
 
 // The big and small lines on a ticket. Headliners come only from a stored or
 // inferred role, never from list order.
@@ -53,7 +53,17 @@ export function ticketLines(eventName: string, acts: TicketAct[]): TicketLines {
   const rest = acts.map((_, i) => i).filter((i) => !bigIdx.includes(i) && !hidden.has(i));
   const supports = rest.filter((i) => acts[i].role === 'support');
   const others = rest.filter((i) => acts[i].role !== 'support');
-  const small = [...supports, ...others].map((i) => acts[i].name);
+  const actNames = new Set(acts.map((a) => sameKey(a.name)));
+  const guestNames: string[] = [];
+  for (const a of acts) {
+    for (const g of a.guests ?? []) {
+      const k = sameKey(g);
+      if (!k || actNames.has(k)) continue;
+      actNames.add(k);
+      guestNames.push(`${g} (guest)`);
+    }
+  }
+  const small = [...[...supports, ...others].map((i) => acts[i].name), ...guestNames];
 
   const showEventLine = !bigIsEvent && !sameText(eventName, big.join(' & '));
 

@@ -186,6 +186,13 @@ export function kindLabel(e: LoggedEvent, facts?: LineupFacts): string {
 
 export type SheetCell = string | number | undefined;
 
+// "Madeon: Porter Robinson, Mother Mother; Zedd: Hayley Williams"
+const guestsCell = (seen: LoggedEvent['seen']) =>
+  seen
+    .filter((s) => s.guests?.length)
+    .map((s) => `${s.name}: ${s.guests!.map((g) => g.name).join(', ')}`)
+    .join('; ');
+
 const WENT_CELL: Record<AttendanceState, string> = { went: 'Yes', upcoming: 'Upcoming', confirm: 'Not confirmed', missed: 'No' };
 
 // One row per event, for a spreadsheet: the CSV export and the linked Google
@@ -216,6 +223,8 @@ export function eventRows(
     'Supporting artists',
     'Favorite set',
     'Sets',
+    // Surprise guests, per act ("Madeon: Porter Robinson"). Not read back.
+    'Guests',
     'Went with',
     'Rating',
     'Ticket price',
@@ -246,6 +255,7 @@ export function eventRows(
       .filter((slot) => slot.length > 1 || slot[0].set || slot[0].asSolo)
       .map(slotLabel)
       .join('; '),
+    guestsCell(e.seen),
     e.companions.join('; '),
     e.rating,
     e.ticketPrice,
