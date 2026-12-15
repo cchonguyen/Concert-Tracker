@@ -4,6 +4,7 @@
 import { attendanceOf } from '../server/events/attendance';
 import { eventScale } from '../server/events/scale';
 import type { LoggedEvent } from '../server/events/types';
+import { setTypeOf } from '../shared/setTypes';
 
 export type BadgeId =
   | 'first_time'
@@ -22,7 +23,8 @@ export type BadgeId =
   | 'rain'
   | 'hot'
   | 'cold'
-  | 'sunrise';
+  | 'sunrise'
+  | 'special_set';
 
 export interface BadgeAct {
   name: string;
@@ -54,6 +56,7 @@ export const BADGE_LABELS: Record<BadgeId, string> = {
   hot: 'Hot',
   cold: 'Cold',
   sunrise: 'Sunrise set',
+  special_set: 'Special set',
 };
 
 export const BADGE_ORDER = Object.keys(BADGE_LABELS) as BadgeId[];
@@ -195,6 +198,10 @@ export function badgesFor(events: LoggedEvent[], opts: BadgeOptions): Map<string
       const names = acts.filter((a) => sunrise.some((s) => s.actKey === a.key)).map((a) => ({ name: a.name }));
       add({ id: 'sunrise', label: BADGE_LABELS.sunrise, acts: names });
     }
+
+    // A set you saw that the lineup's words (or your pick) gave a special type (docs/specs/special-set-types.md).
+    const special = acts.filter((a) => setTypeOf(a.set) || setTypeOf(a.soloSet));
+    if (special.length) add({ id: 'special_set', label: BADGE_LABELS.special_set, acts: special.map((a) => ({ name: a.name })) });
 
     badges.sort((a, b) => BADGE_ORDER.indexOf(a.id) - BADGE_ORDER.indexOf(b.id));
     out.set(e.id, badges);
