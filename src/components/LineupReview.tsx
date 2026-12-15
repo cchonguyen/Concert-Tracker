@@ -23,6 +23,7 @@ interface LineupReviewProps {
   onClose: () => void;
   onSaved: (event?: LoggedEvent) => void;
   edition?: Edition | null; // set when reopening a confirmed lineup
+  artistNames?: string[]; // canonical mode: names to suggest for surprise guests
 }
 
 interface Row {
@@ -32,6 +33,9 @@ interface Row {
   b2b?: string[];
   name: string;
   oneAct?: boolean; // you kept this name as one act: never split on blur or save
+  // Surprise guests (canonical mode). guestsEdited: sent on save only when you changed them.
+  guests?: Array<{ name: string; candidate?: boolean }>;
+  guestsEdited?: boolean;
   originalName?: string;
   accepted: boolean;
   rejectReason: RejectReason;
@@ -53,7 +57,7 @@ const input =
 
 // Stage 2 review: keep, fix or reject each act and tick who you saw. The
 // event's date and place come from the event itself, not from here.
-export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, edition, onClose, onSaved }) => {
+export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, edition, artistNames, onClose, onSaved }) => {
   const canonical = (mode ?? (event ? 'personal' : 'canonical')) === 'canonical';
   const seenSource = event?.seen ?? [];
   const candidate = job.candidate;
@@ -83,6 +87,7 @@ export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, ed
         b2b: r.b2b,
         name: r.name,
         oneAct: r.oneAct,
+        ...(r.guests?.length ? { guests: r.guests.map((g) => ({ name: g.name, candidate: g.verification === 'candidate' })) } : {}),
         originalName: r.candidate?.name,
         accepted: r.accepted,
         rejectReason: r.cancelled ? 'cancelled' : 'not_an_act',
@@ -106,6 +111,22 @@ export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, ed
   const [filter, setFilter] = useState('');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const [newAct, setNewAct] = useState('');
+  const [guestDraft, setGuestDraft] = useState<Record<number, string>>({});
+  const guestSuggestions = useMemo(
+    () => [...new Set([...(artistNames ?? []), ...rows.map((r) => r.name)])].filter(Boolean),
+    [artistNames, rows],
+  );
+  const setGuests = (index: number, guests: NonNullable<Row['guests']>) =>
+    setRows((rs) => rs.map((r, i) => (i === index ? { ...r, guests, guestsEdited: true } : r)));
+  const addGuestTo = (index: number, raw: string) => {
+    const name = raw.trim().replace(/\s+/g, ' ');
+    const row = rows[index];
+    if (!row || !name) return;
+    const key = normalizeName(name);
+    const list = row.guests ?? [];
+    if (key && key !== normalizeName(row.name) && !list.some((g) => normalizeName(g.name) === key)) setGuests(index, [...list, { name }]);
+    setGuestDraft((d) => ({ ...d, [index]: '' }));
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Canonical save shows the merge diff first. The preview is kept with the request it was made for.
@@ -351,6 +372,7 @@ export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, ed
       days: r.days,
       stages: r.stages,
       set: r.set || undefined,
+      ...(r.guestsEdited ? { guests: (r.guests ?? []).map((g) => g.name) } : {}),
     })),
   });
 
@@ -661,6 +683,52 @@ export const LineupReview: React.FC<LineupReviewProps> = ({ job, event, mode, ed
                             </select>
                           )}
                         </div>
+                        {canonical && (() => {
+                          const at = slot.items[0].index;
+                          const guests = slot.items[0].item.guests ?? [];
+                          return (
+                            <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]" aria-label={`Surprise guests during ${slot.name}`}>
+                              <span className="text-text-muted">Surprise guests:</span>
+                              {guests.map((g, gi) => (
+                                <span key={g.name} className="inline-flex items-center gap-1 rounded-full border border-line-strong px-1.5 py-0.5 text-text">
+                                  {g.name}
+                                  {g.candidate && (
+                                    <button
+                                      type="button"
+                                      className="rounded-full text-warn underline-offset-2 hover:underline"
+                                      title="A member added this guest. Verify keeps it as checked by you."
+                                      onClick={() => setGuests(at, guests.map((x, xi) => (xi === gi ? { name: x.name } : x)))}
+                                    >
+                                      Candidate · verify
+                                    </button>
+                                  )}
+                                  <IconButton
+                                    icon={X}
+                                    label={`Remove ${g.name} as a guest`}
+                                    size="chip"
+                                    onClick={() => setGuests(at, guests.filter((_, xi) => xi !== gi))}
+                                  />
+                                </span>
+                              ))}
+                              <SuggestInput
+                                value={guestDraft[at] ?? ''}
+                                suggestions={guestSuggestions}
+                                onPick={(picked) => addGuestTo(at, picked)}
+                                onChange={(e) => setGuestDraft((d) => ({ ...d, [at]: e.target.value }))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    addGuestTo(at, (e.target as HTMLInputElement).value);
+                                  }
+                                }}
+                                placeholder="+ Guest"
+                                className={`${input} max-w-[150px] py-0.5 text-xs placeholder:text-text-faint`}
+                                title="An artist who came out unannounced during this set. Never counted as an act."
+                                aria-label={`Add a surprise guest to ${slot.name}`}
+                              />
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="p-2 align-top">
                         <div className="flex flex-wrap gap-1">

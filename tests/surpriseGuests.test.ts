@@ -261,3 +261,36 @@ test('owner re-confirm of a changed act keeps its guests; edition merge unions t
   const merged = dedupeSoloPerformances([ep('madeon', { guests: [pg('porter robinson')] }), ep('Madeon', { guests: [pg('mother mother')] })]);
   assert.deepEqual(merged[0].guests?.map((g) => g.artistKey).sort(), ['mother mother', 'porter robinson']);
 });
+
+// Slice 76.11: the owner adds, removes and verifies guests in Global Editions (canonical confirm).
+import { startRows } from '../src/services/reviewRows.ts';
+
+test('owner confirm: guests added are verified and real artists; absent keeps; [] removes; placeholders and host dropped', async () => {
+  const s = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'guests-owner-')));
+  const base = { name: 'Lost Lands', year: 2024, startDate: '2024-09-20', apply: true };
+  await confirmCanonicalEdition(s, parseCanonicalInput({ ...base, performers: [{ name: 'Madeon', guests: ['Porter Robinson', 'Special Guest', 'Madeon'] }] }));
+  const ed = (await s.getEditionByKey('lost-lands/2024-09-20'))!;
+  const g = ed.performances[0].guests!;
+  assert.deepEqual(g.map((x) => [x.artistKey, x.verification]), [['porter robinson', 'verified']]);
+  assert.equal(g[0].sources[0].extractor, 'admin_curation');
+  assert.equal((await s.getArtist('porter robinson'))?.name, 'Porter Robinson', 'a guest is a real artist record');
+
+  // A member's candidate guest: listing it again in an owner save verifies it and keeps its source.
+  ed.performances[0].guests = [...g, { artistKey: 'mother mother', name: 'Mother Mother', verification: 'candidate', sources: [{ sourceType: 'user', sourceUrl: '', quotedSpan: 'Mother Mother' } as any] }];
+  await s.upsertEdition(ed);
+  const preview = await confirmCanonicalEdition(s, parseCanonicalInput({ ...base, apply: false, editionId: ed.id, performers: [{ name: 'Madeon', guests: ['Porter Robinson', 'Mother Mother'] }] }));
+  assert.deepEqual(preview.diff.changed, ['Madeon'], 'verifying shows as a change');
+  await confirmCanonicalEdition(s, parseCanonicalInput({ ...base, editionId: ed.id, performers: [{ name: 'Madeon', guests: ['Porter Robinson', 'Mother Mother'] }] }));
+  let now = (await s.getEdition(ed.id))!.performances[0].guests!;
+  assert.deepEqual(now.map((x) => x.verification), ['verified', 'verified']);
+  assert.equal(now[1].sources.length, 2);
+
+  await confirmCanonicalEdition(s, parseCanonicalInput({ ...base, editionId: ed.id, performers: [{ name: 'Madeon', billing: 'headliner' }] }));
+  assert.equal((await s.getEdition(ed.id))!.performances[0].guests?.length, 2, 'no guests field: unchanged');
+  await confirmCanonicalEdition(s, parseCanonicalInput({ ...base, editionId: ed.id, performers: [{ name: 'Madeon', billing: 'headliner', guests: [] }] }));
+  now = (await s.getEdition(ed.id))!.performances[0].guests!;
+  assert.equal(now, undefined, 'an empty list removes them');
+
+  const rows = startRows([], { ...ed, performances: [{ ...ed.performances[0], guests: g }] });
+  assert.deepEqual(rows[0].guests?.map((x) => x.name), ['Porter Robinson'], 'the editor starts from stored guests');
+});
