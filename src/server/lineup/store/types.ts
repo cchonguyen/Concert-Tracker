@@ -420,6 +420,8 @@ export interface LineupStore {
     opts?: number | { limit?: number; startDate?: string; seriesSlug?: string; year?: number; status?: CanonicalEditionStatusFilter },
   ): Promise<EditionHeader[]>;
   listEditionArtistRefs(opts?: { editionIds?: string[]; verifiedOnly?: boolean }): Promise<EditionArtistRef[]>;
+  // Every shared act with a set note (docs/specs/special-set-types.md), with its first source quote. Few rows.
+  listActSets?(): Promise<ActSetRow[]>;
   // The Global Archive: filters and counts the full catalog before returning
   // at most 200 editions in year-descending/name-ascending order.
   listCanonicalEditionsPage(options: CanonicalEditionPageOptions): Promise<CanonicalEditionPage>;
@@ -926,4 +928,14 @@ export function computePortraitHealthCounts(
     if (!seenPortraitKeys.has(key)) counts.unfetched++;
   }
   return counts;
+}
+
+// One shared act with a set note, for the Data health list of notes that are not set types.
+export interface ActSetRow {
+  editionId: string;
+  artistKey: string;
+  slotId?: string;
+  name: string;
+  set: string;
+  quote?: string;
 }

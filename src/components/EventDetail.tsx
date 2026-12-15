@@ -36,6 +36,7 @@ import { placeForVenue } from '../services/venuePlace';
 import { emptyPlaceFields, type VenueLocation } from '../server/canon/venueLocation';
 import { isSampleMode } from '../services/sampleMode';
 import { leaveB2b, pairB2b, seenSlots, SET_LABELS, setSolo, SlotAct, slotId, toSeenInput } from '../server/events/seen';
+import { SetPill, SetTypePicker } from './SetTypePicker';
 import { eventTitle, seriesList, seriesOffers, sharedSeriesName } from '../services/series';
 import { SuggestInput } from './SuggestInput';
 import { FormatPicker } from './FormatPicker';
@@ -1044,6 +1045,9 @@ const ConcertAdd: React.FC<{
 const SeenActs: React.FC<{
   seen: Seen[];
   sets: Map<string, string>;
+  // Set types on the linked edition's lineup, by artist key (docs/specs/special-set-types.md). Yours win.
+  sharedSets?: Map<string, string>;
+  onSharedSet?: (act: Seen, set: string | null) => void;
   past: string[];
   pastSets: string[];
   inferredBilling: Record<string, InferredBilling>;
@@ -1052,6 +1056,8 @@ const SeenActs: React.FC<{
 }> = ({
   seen,
   sets,
+  sharedSets = new Map<string, string>(),
+  onSharedSet,
   past,
   pastSets: pastSetsList,
   inferredBilling,
@@ -1079,15 +1085,7 @@ const SeenActs: React.FC<{
   const act = (s: SlotAct<Seen>) => (
     <React.Fragment key={s.asSolo ? `${s.key}:solo` : s.key}>
       <span className="text-sm font-medium text-text">{s.name}</span>
-      {s.set && (
-        <span className="text-xs text-text-muted">
-          {s.set.toLowerCase() === 'dj' || s.set.toLowerCase() === 'dj set'
-            ? 'DJ'
-            : s.set.toLowerCase() === 'live' || s.set.toLowerCase() === 'live set'
-              ? 'Live'
-              : s.set}
-        </span>
-      )}
+      <SetPill set={s.set ?? sharedSets.get(s.key)} />
       {s.role === 'headliner' && <Pill tone="highlight">Headliner</Pill>}
       {!s.role && inferredBilling[s.key] && <InferredRole inferred={inferredBilling[s.key]} />}
       {s.asSolo && <Pill>Solo</Pill>}
@@ -1236,7 +1234,8 @@ const SeenActs: React.FC<{
             act={editingAct}
             actIndex={editingAct._index}
             time={sets.get(editingAct.key)}
-            pastSets={pastSetsList}
+            sharedSet={sharedSets.get(editingAct.key)}
+            onSharedSet={onSharedSet}
             onChange={onChange}
             onRemoved={() => setEditing(null)}
           />
@@ -1253,10 +1252,11 @@ const ActEditor: React.FC<{
   act: Seen;
   actIndex?: number;
   time?: string;
-  pastSets?: string[];
+  sharedSet?: string;
+  onSharedSet?: (act: Seen, set: string | null) => void;
   onChange: (seen: SeenPatch) => void;
   onRemoved: () => void;
-}> = ({ seen, act, actIndex, time, pastSets: pastSetsList = [], onChange, onRemoved }) => {
+}> = ({ seen, act, actIndex, time, sharedSet, onSharedSet, onChange, onRemoved }) => {
   const toast = useToast();
   const [picking, setPicking] = useState(false);
   const targetIndex = actIndex !== undefined ? actIndex : seen.findIndex((s) => (s.id && act.id ? s.id === act.id : s.key === act.key));
@@ -1292,58 +1292,13 @@ const ActEditor: React.FC<{
       </section>
       <section className="space-y-2">
         <h4 className={sectionTitle}>Set</h4>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              const isDj = act.set?.toLowerCase() === 'dj set' || act.set?.toLowerCase() === 'dj';
-              patchAct({ set: isDj ? null : 'DJ Set' });
-            }}
-            aria-pressed={act.set?.toLowerCase() === 'dj set' || act.set?.toLowerCase() === 'dj'}
-            className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
-              act.set?.toLowerCase() === 'dj set' || act.set?.toLowerCase() === 'dj'
-                ? 'border-transparent bg-accent-tint font-medium text-text'
-                : 'border-transparent bg-neutral-soft text-text-muted hover:text-text'
-            }`}
-          >
-            DJ Set
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const isLive = act.set?.toLowerCase() === 'live' || act.set?.toLowerCase() === 'live set';
-              patchAct({ set: isLive ? null : 'Live' });
-            }}
-            aria-pressed={act.set?.toLowerCase() === 'live' || act.set?.toLowerCase() === 'live set'}
-            className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${
-              act.set?.toLowerCase() === 'live' || act.set?.toLowerCase() === 'live set'
-                ? 'border-transparent bg-accent-tint font-medium text-text'
-                : 'border-transparent bg-neutral-soft text-text-muted hover:text-text'
-            }`}
-          >
-            Live
-          </button>
-          {Boolean(act.set) && (
-            <button
-              type="button"
-              onClick={() => patchAct({ set: null })}
-              title="Clears the set type."
-              aria-label="Clear set"
-              className="inline-flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs text-text-muted hover:border-line-strong hover:text-text"
-            >
-              <X className="h-3 w-3" /> Clear
-            </button>
-          )}
-        </div>
-        <SuggestInput
-          value={act.set ?? ''}
-          suggestions={pastSetsList}
-          onPick={(val) => patchAct({ set: val.trim() || null })}
-          onChange={(e) => patchAct({ set: e.target.value || null })}
-          onBlur={(e) => patchAct({ set: e.target.value.trim() || null })}
-          placeholder="e.g. Throwback Set, Sunrise Set, HOLO, Redux"
-          aria-label="Set format or theme"
-          className="w-full rounded-control border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+        <SetTypePicker
+          value={act.set ?? sharedSet}
+          shared={Boolean(onSharedSet)}
+          onPick={(set) => {
+            patchAct({ set });
+            onSharedSet?.(act, set);
+          }}
         />
       </section>
       <section className="space-y-2">
@@ -1753,6 +1708,18 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   // Stage and set time per act, from timed sources (Clashfinder). Days you
   // went narrow it when you gave them.
   const multiDay = Boolean(event.endDate && event.endDate !== event.startDate);
+  // Set types on the shared lineup (docs/specs/special-set-types.md): shown for every member, yours win.
+  const sharedSets = new Map<string, string>();
+  for (const p of lineupActs) if (p.set && !sharedSets.has(p.artistKey)) sharedSets.set(p.artistKey, p.set);
+  const writeSharedSet = async (act: Seen, set: string | null) => {
+    if (!event.editionId || !lineupActs.some((p) => p.artistKey === act.key)) return;
+    try {
+      const r = await eventsApi.setActSet(event.id, { artistKey: act.key, ...(act.slotId ? { slotId: act.slotId } : {}), set });
+      if (!r.personal && r.edition) setEdition(r.edition);
+    } catch (err) {
+      toast({ message: err instanceof Error ? err.message : 'The shared lineup could not be updated.' });
+    }
+  };
   const sets = new Map<string, string>();
   const starts = new Map<string, string>(); // earliest start, to order a timed lineup
   for (const p of [
@@ -2541,7 +2508,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               Each act is a row. Tap the row to set its billing, set type and B2B partners. Tap the heart to mark a favorite set. Acts you add here count as seen.
             </SectionHelp>
           </div>
-          <SeenActs seen={event.seen} sets={sets} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} portraits={portraits} onChange={(seen) => save({ seen })} />
+          <SeenActs seen={event.seen} sets={sets} sharedSets={sharedSets} onSharedSet={edition ? (a, v) => void writeSharedSet(a, v) : undefined} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} portraits={portraits} onChange={(seen) => save({ seen })} />
           <SeenGenres event={event} />
           {offered.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
