@@ -114,6 +114,16 @@ export function linkEvent(event: LoggedEvent, index: EntityIndex): LoggedEvent {
     const next = { ...act };
     if (artist) next.artistId = artist.id;
     else delete next.artistId;
+    // Surprise guests point at the same artist records as acts.
+    if (act.guests?.length) {
+      next.guests = act.guests.map((g) => {
+        const guest = { ...g };
+        const record = index.resolve('artist', g.name, { key: g.key || undefined });
+        if (record) guest.artistId = record.id;
+        else delete guest.artistId;
+        return guest;
+      });
+    }
     return next;
   });
   const linked = { ...event, refs, seen };

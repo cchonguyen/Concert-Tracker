@@ -105,7 +105,7 @@ export const cleanName = (name: unknown): string => {
 function rewriteSeen(stored: SeenAct[], linked: SeenAct[], ids: Set<string>, primary: string, name: string): SeenAct[] {
   const key = normalizeName(name);
   const hits = linked.map((a, i) => (a.artistId && ids.has(a.artistId) ? i : -1)).filter((i) => i >= 0);
-  if (!hits.length) return stored;
+  if (!hits.length) return rewriteGuests(stored, linked, ids, name);
   const remap = new Map(hits.map((i) => [stored[i].key, key]));
   const order = [...hits].sort((a, b) => Number(linked[b].artistId === primary) - Number(linked[a].artistId === primary));
   let act: SeenAct = { ...stored[order[0]] };
@@ -121,7 +121,40 @@ function rewriteSeen(stored: SeenAct[], linked: SeenAct[], ids: Set<string>, pri
     const b2b = [...new Set(s.b2b.map((k) => remap.get(k) ?? k))].filter((k) => k !== s.key);
     return { ...s, b2b };
   });
-  return withB2b(moved);
+  // Indexes moved, so guests are matched by the acts' stored order before the merge.
+  const keptLinked = linked.filter((_, i) => i === hits[0] || !hits.includes(i));
+  const keptHost = { ...linked[hits[0]], guests: act.guests };
+  keptLinked[keptLinked.indexOf(linked[hits[0]])] = keptHost;
+  return withB2b(rewriteGuests(moved, keptLinked, ids, name));
+}
+
+// Surprise guests pointing at one of `ids` take `name`; the same artist twice
+// on one act is kept once, and a guest who is now the host act is dropped.
+function rewriteGuests(stored: SeenAct[], linked: SeenAct[], ids: Set<string>, name: string): SeenAct[] {
+  const key = normalizeName(name);
+  let changed = false;
+  const out = stored.map((s, i) => {
+    if (!s.guests?.length) return s;
+    const linkedGuests = linked[i]?.guests ?? [];
+    const seenKeys = new Set<string>();
+    const guests: NonNullable<SeenAct['guests']> = [];
+    s.guests.forEach((g, j) => {
+      const hit = linkedGuests[j]?.artistId && ids.has(linkedGuests[j].artistId!);
+      const next = hit ? { ...g, name, key } : g;
+      if (hit) changed = true;
+      if (next.key === s.key || seenKeys.has(next.key)) {
+        changed = true;
+        return;
+      }
+      seenKeys.add(next.key);
+      guests.push(next);
+    });
+    const act = { ...s };
+    if (guests.length) act.guests = guests;
+    else delete act.guests;
+    return act;
+  });
+  return changed ? out : stored;
 }
 
 // One seen act from two of the same artist: yours wins over the lineup's,
@@ -134,6 +167,10 @@ function combine(a: SeenAct, b: SeenAct): SeenAct {
   if (a.b2b?.length || b.b2b?.length) out.b2b = [...new Set([...(a.b2b ?? []), ...(b.b2b ?? [])])];
   if (a.solo || b.solo) out.solo = true;
   if (!a.soloSet && b.soloSet) out.soloSet = b.soloSet;
+  if (a.guests?.length || b.guests?.length) {
+    const guests = new Map([...(a.guests ?? []), ...(b.guests ?? [])].map((g) => [g.key, g]));
+    out.guests = [...guests.values()];
+  }
   return out;
 }
 
@@ -678,7 +715,12 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sortedBy = <T>(list: T[], key: (t: T) => string) => [...list].sort((a, b) => key(a).localeCompare(key(b)));
 const aliasKey = (a: EntityAlias) => `${a.entityId}\u0000${a.kind}\u0000${a.aliasNormalized}`;
 const linkKey = (l: EntityLink) => `${l.fromId}\u0000${l.toId}\u0000${l.role}`;
-const withoutIds = (seen: unknown) => (Array.isArray(seen) ? seen.map(({ artistId: _id, ...act }) => act) : seen);
+const withoutIds = (seen: unknown) =>
+  Array.isArray(seen)
+    ? seen.map(({ artistId: _id, guests, ...act }) =>
+        guests ? { ...act, guests: guests.map(({ artistId: _g, ...g }: { artistId?: string }) => g) } : act,
+      )
+    : seen;
 
 // Puts back what one change did. Refused when its records changed since (undo
 // the later change first). Events changed since are left as they are and

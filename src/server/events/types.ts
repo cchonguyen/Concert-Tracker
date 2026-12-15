@@ -127,6 +127,9 @@ export interface SeenGuest {
   key: string; // normalized name, the same key as any act
   name: string;
   from: 'you' | 'lineup'; // you added it, or it came from the shared edition
+  // The artist record this guest points at, the same records acts use, so a
+  // guest links to the artist's page. Filled from the name on every save.
+  artistId?: string;
 }
 
 // The weather where and when the event was, from the Open-Meteo archive
