@@ -8,6 +8,25 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
+## Scope brief: special set types (triage 2026-12-15, waiting for Charlie's answers)
+
+### 1. Scope
+- **Today:** an act's set is one free-text field (`set`), on the shared lineup (`performances.set`, migration 0030) and on each person's seen act (`logged_events.seen[].set`). It is filled from the lineup's own words by `readActName` (`src/server/lineup/actName.ts`: "(DJ Set)", "(Live)", "(Sunrise Set)", "pres. HOLO", ": Redux", a bare "DJ Set" suffix) and copied onto your seen act when you confirm. Event detail offers only two buttons, DJ Set and Live (`src/components/EventDetail.tsx`), and shows any other value as plain grey text. Badges already have "b2b on the bill" and "Sunrise set" (start 4 to 8 AM, `src/services/badges.ts`).
+- **Change:** a blank set means a normal set and shows nothing. No act is asked to be marked DJ or Live. A set is flagged only when it is special, and the flag has a type from a fixed list, mapped in code from the stored wording (no migration):
+  - Format twist: DJ set, Live, Hybrid, Acoustic or stripped, Orchestral.
+  - Time slot: Sunrise, Sunset, Opening, Closing, Extended or all night long.
+  - Concept: Alias or "presents" show, Throwback or classics, Album in full or anniversary, Genre or themed set, Debut or premiere show, Farewell.
+  - Surprise: Secret or unannounced set.
+- **Automatic sources:** words on a fetched or pasted lineup (already extracted; widen the keyword list), ticket emails' billed names, and set times (Sunrise, Opening, Closing and Extended worked out from start, end and stage order, labelled Inferred with the reason).
+- **Show:** a special-set pill on the act row, a "Special set" badge, and the count on the artist page.
+
+### 2. Do NOT build
+- No default or guessed set type: never DJ or Live from the artist's usual style, genre or memory. Blank stays blank.
+- No model call to classify sets; mapping is code over stored source words.
+- No change to how B2B pairs are stored (they stay separate seen acts).
+- No surprise guests (unbilled acts joining a set): that is the Special Guests thread.
+- No rewrite of stored `set` text; old "DJ Set" and "Live" marks keep showing.
+
 ## Scope brief: festivals CSV import (approved by Charlie 2026-12-09; spec docs/specs/festivals-import.md, slices 65.1-65.10)
 
 ### 1. Scope
