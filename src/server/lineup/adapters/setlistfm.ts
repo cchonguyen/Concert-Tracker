@@ -17,6 +17,22 @@ export interface Setlist {
   venue?: { name?: string; city?: { name?: string } };
   tour?: { name?: string };
   info?: string;
+  // Read only for guests: a song's "with" names an artist who came out for it. Song names are never kept.
+  sets?: { set?: Array<{ song?: Array<{ with?: { name?: string; mbid?: string } }> }> };
+}
+
+// Guests a setlist names on the host's songs, once each, never the host itself (docs/specs/surprise-guests.md).
+export function setlistGuests(s: Setlist): string[] {
+  const host = normalizeName(s.artist?.name ?? '');
+  const out = new Map<string, string>();
+  for (const set of s.sets?.set ?? []) {
+    for (const song of set.song ?? []) {
+      const name = song.with?.name?.trim();
+      const key = name ? normalizeName(name) : '';
+      if (name && key && key !== host && !out.has(key)) out.set(key, name);
+    }
+  }
+  return [...out.values()];
 }
 
 export interface SetlistSearch {
@@ -98,7 +114,8 @@ export const setlistfmAdapter: SourceAdapter = {
     const doc = makeDocument(
       `https://www.setlist.fm/search?query=${encodeURIComponent(input.eventName)}`,
       'setlistfm',
-      JSON.stringify(matched),
+      // Stored without song lists (setlist.fm terms): only each setlist's guest names, which the guests quote.
+      JSON.stringify(matched.map(({ sets: _sets, ...rest }) => ({ ...rest, guests: setlistGuests({ ...rest, sets: _sets }) }))),
       'json',
     );
     result.documents.push(doc);
@@ -114,6 +131,7 @@ export const setlistfmAdapter: SourceAdapter = {
         evidence: 'performed',
         day: y ? `${y}-${m}-${d}` : undefined,
         mbid: s.artist.mbid,
+        ...(setlistGuests(s).length ? { guests: setlistGuests(s) } : {}),
         extractor: 'setlistfm',
         extractorVersion: VERSION,
       });

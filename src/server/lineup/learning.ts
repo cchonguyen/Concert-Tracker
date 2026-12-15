@@ -18,7 +18,7 @@ import { isSetKind, withB2b } from '../events/seen';
 import { Billing, isBilling } from './billing';
 import { writeEdition } from '../canon/editions';
 import { inferBillingRoles } from '../canon/inferredBilling';
-import { carryGuests } from './guests';
+import { carryGuests, mergeGuests } from './guests';
 
 // Review is where the system learns. Every decision is stored as data that the
 // next lookup reads: aliases, a per-site blocklist, measured source accuracy
@@ -539,6 +539,7 @@ function toPerformance(cand: CandidatePerformer, name: string): EditionPerforman
     billing: cand.billing,
     confidence: cand.confidence,
     sources: cand.sources,
+    ...(cand.guests?.length ? { guests: cand.guests } : {}),
   };
 }
 
@@ -570,6 +571,8 @@ function dedupe(perfs: EditionPerformance[]): EditionPerformance[] {
       prev.sources = [...prev.sources, ...p.sources];
       if (p.status === 'performed') prev.status = 'performed';
       prev.billing ??= p.billing;
+      const guests = mergeGuests(prev.guests, p.guests, prev.artistKey);
+      if (guests) prev.guests = guests;
     }
   }
   return out;
