@@ -8,21 +8,21 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
-## Scope brief: Special Guests in lineups (triage 2026-12-15, waiting for Charlie's answers)
+## Scope brief: Surprise guests in lineups (triage 2026-12-15, revised after Charlie's answer)
 
-### 1. Scope (recommended reading: a third billing role)
-- Add **Special guest** as its own billing role beside Headliner and Supporting, stored only when a source's own words say "special guest" (same marker and quote rules as today, R2.9). Today those acts are filed as Supporting and the words are lost.
-- Event detail shows a "Special guests" group between Artist and Supporting; the role picker gets a fourth option; you can set it by hand like any role.
-- Lineup review, lineup table, Fill gaps, ticket stub, Artists counts and CSV export learn the new role.
-- One-time backfill in code: acts now Supporting whose stored quote says "special guest" become Special guest. No AI call.
-- Shared and personal stay separate: the shared lineup role needs a source; your own seen act can be marked by you.
-- Migration 0085 widens the billing check on `performances` and `performer_claims`.
+Charlie means an unannounced guest who came out during an act's set (a vocalist, a cameo), not a billed "special guest". Billed special guests stay as they are today.
+
+### 1. Scope
+- On your own event, any act you saw can carry **surprise guests**: "Diplo came out during Major Lazer's set". Add, rename and remove them on event detail under the host act. Stored in your seen acts (`logged_events` JSON), so no migration for this part.
+- Guests show under the host act in event detail, on the ticket stub where room allows, and in a CSV "Guests" column. Guest names link to the artist like any act.
+- setlist.fm already returns per-song guests ("with X") in the setlists the app fetches today; those become one-tap "X came out?" offers, never auto-added. No extra requests.
+- Shared lineup (open question 1): guests either stay personal, or a sourced guest (setlist.fm, pasted text) is also stored on the shared edition, tied to the host act.
 
 ### 2. Do NOT build
-- No role from list order, font size or fame; no guessing who a guest is.
-- No placeholder acts ("Special guest TBA", "Secret guest") stored as artists.
-- No AI re-read of pages for the backfill.
-- No change to how Concert or Festival is computed.
+- No guest guessed from fame, collaborations or other shows; no AI reading for guests.
+- No "Special guest TBA" or "Secret guest" placeholders saved as artists.
+- No change to billed special guests (they stay Supporting).
+- A guest is never merged into the host act or counted as a B2B.
 
 ## Scope brief: festivals CSV import (approved by Charlie 2026-12-09; spec docs/specs/festivals-import.md, slices 65.1-65.10)
 
