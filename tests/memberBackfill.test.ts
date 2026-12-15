@@ -276,7 +276,7 @@ test('worker cron gates backfills on staggered hourly and 15-minute slots', asyn
   const src = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
   assert.match(src, /now\.getUTCMinutes\(\)\s*===\s*10[\s\S]*?runMemberBackfill/);
   assert.match(src, /now\.getUTCMinutes\(\)\s*===\s*20[\s\S]*?runCanonBackfill/);
-  assert.match(src, /now\.getUTCMinutes\(\)\s*%\s*15\s*===\s*2[\s\S]*?runResearchBackfill/);
+  assert.match(src, /\[5,\s*15,\s*35,\s*55\]\.includes\(now\.getUTCMinutes\(\)\)[\s\S]*?runResearchBackfill/);
 });
 
 test('two members entering the same show with no venue make one edition, not one each (KREAM duplicate)', async () => {
