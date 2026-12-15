@@ -1020,6 +1020,9 @@ export const canonicalApi = {
   seriesHealth: () => request<{ issues: SeriesHealthIssue[] }>('/api/manage/canonical/series-health'),
   // Owner only: editions that start on the same day at the same venue, for the edition merge.
   editionDuplicates: () => request<{ groups: import('../server/entities/editionHealth').EditionDuplicateGroup[] }>('/api/manage/canonical/edition-duplicates'),
+  // Owner only: shows not tied to their venue record, and the tap that ties those an existing venue matches.
+  untiedEditions: () => request<{ editions: import('../server/entities/editionHealth').UntiedEdition[] }>('/api/manage/canonical/venue-ties'),
+  tieVenues: () => request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post({})),
   fixSeriesIssue: (id: string) => request<{ results: CleanupResult[] }>('/api/manage/canonical/series-health/fix', post({ id })),
   venueFillPlan: () => request<VenueFillPlan>('/api/manage/canonical/venue-fill'),
   formatFillPlan: () => request<import('../server/events/formatFill').FormatFillPlan>('/api/manage/canonical/format-fill'),

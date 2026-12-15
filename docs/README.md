@@ -14,6 +14,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [ingest-canon-plan.md](ingest-canon-plan.md) | Built (Slices 11.0 to 11.25). Personal-field encryption is still on hold. |
 | [specs/tour-ingestion-v1.md](specs/tour-ingestion-v1.md) | Built (slices 54.1 to 54.17, 54.1276 to 54.1288; migration 0065), including follow-ups 54.12 to 54.14. |
 | [specs/festival-import-v1.md](specs/festival-import-v1.md) | Built (slices 56.1 to 56.3): festival series upload through the tour import. |
+| [specs/special-set-types.md](specs/special-set-types.md) | Approved by Charlie 2026-12-15: flag only special sets, 16 types read from the lineup's words, shared on the edition. Slices 75.1 to 75.7. |
 | [specs/format-and-badges.md](specs/format-and-badges.md) | Approved by Charlie 2026-12-10: Format becomes one shared edition value from a fixed list, filled by choice, quoted pages or code rules; badges worked out per person at read time. Slices 70.1 to 70.10. |
 | [specs/manage-consolidation.md](specs/manage-consolidation.md) | Approved by Charlie 2026-12-09: one Manage tab row, one toolbar, paged sortable lists, Needs you and Activity tabs, real links, shared group projects (migration 0079). Slices 67.1 to 67.11. |
 | [specs/festivals-import.md](specs/festivals-import.md) | Approved by Charlie 2026-12-09: one AI-filled CSV of many festivals (brand, organizer, editions, weekends) into the shared archive, with whole-import undo. Built 2026-12-09 (slices 65.1 to 65.10); migration 0078 applied 2026-12-09. |
@@ -26,7 +27,7 @@ Active specs, backlog items, and `AGENTS.md`-referenced specs:
 | [specs/ticket-currency.md](specs/ticket-currency.md) | Approved by Charlie 2026-12-08: ticket prices keep their currency (CA$, €, £), with a rough US figure from daily cached rates. Slices 64.1 to 64.5; migration 0077. |
 | [specs/artist-data-hygiene.md](specs/artist-data-hygiene.md) | Built (slices 60.1 to 60.8; migrations 0072, 0074): letter folding, `" x "` guard, key guard, ambiguous matches, same-date editions, "Same artist?" panel. |
 | [specs/spotlight-panel.md](specs/spotlight-panel.md) | Approved by Charlie 2026-12-07: rotating Spotlight panel replacing "Coming up" in Stats > Lately (Coming up tidied, On this day, streak or gap, most-seen artist, next milestone). Slices 61.1 to 61.4. Built. |
-| [specs/surprise-guests.md](specs/surprise-guests.md) | Spec 2026-12-15 (Slices 75.1 to 75.8). Surprise guests as a modifier on an act, shared. |
+| [specs/surprise-guests.md](specs/surprise-guests.md) | Spec 2026-12-15 (Slices 76.1 to 76.8). Surprise guests as a modifier on an act, shared. |
 | [specs/who-i-saw-lineup.md](specs/who-i-saw-lineup.md) | Built 2026-11-28 (Slices 52.1 to 52.3, auto-link fixes 52.1217 to 52.1225). The draft-edition catch-up is still running. |
 | [specs/canonical-genres.md](specs/canonical-genres.md) | Built (Slices 35.1 to 35.12, migration 0059). `AGENTS.md` links its rules here. |
 | [specs/genre-taxonomy-phase-a.md](specs/genre-taxonomy-phase-a.md) | Built (Slices 39.1 to 39.10, migration 0063). `AGENTS.md` links its rules here. |

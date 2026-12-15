@@ -95,7 +95,8 @@ test('Pass 2: auto-merges 0-lineup provisional edition into populated verified e
 test('Pass 2: auto-merges 0-lineup verified into populated operator-recheck verified, preserving canonical key', async () => {
   const s = await fresh();
   // v_canon is verified, empty lineup, canonical key, has venue text but no venueId
-  await seed(s, ed('v_canon', {
+  // Seeded straight into the store, so it stays untied as editions saved before venue ties were.
+  await s.upsertEdition(ed('v_canon', {
     key: 'artist-a/2024',
     name: 'Artist A',
     venue: 'The Hall',

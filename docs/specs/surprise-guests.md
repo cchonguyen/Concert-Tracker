@@ -59,15 +59,15 @@ The adapter already fetches setlists for the event's date and venue. The API's `
 - No setlist.fm song data in shared tables.
 
 ## Slices
-Numbered 75.1 to 75.8. Each is its own PR, built and verified before the next.
+Numbered 76.1 to 76.8. Each is its own PR, built and verified before the next.
 
-1. **75.1 Personal guests data** [CORE / DATA] `SeenAct.guests`, `toSeenInput`, cleaning (trimmed, one per artist, never the host, no placeholders, at most 12). Tests.
-2. **75.2 Guests link to artist records** [CORE / DATA] each guest gets `artistId` from the same artist records as acts (an existing artist is found by name or alias, a new name makes a record), and artist rename or merge rewrites guests too. Tests.
-3. **75.3 Guests on event detail** [UI / VISUAL] "+ Guest" under an act, guest list with remove, artist links.
-4. **75.4 Guests in Artists, stub and CSV** [CORE / DATA] guest-only artists listed with guest count, never in times seen or stats; stub "with X"; CSV Guests column. Tests.
-5. **75.5 Migration 0085** [CORE / DATA] `performances.guests` and the 0037 function updates. Held until Charlie says yes; applies on merge.
-6. **75.6 Shared guests in the store and editor** [CORE / DATA] `EditionPerformance.guests` read and write, change snapshots and undo, Global Editions add/remove/verify. Ships after 0085 is live. Tests.
-7. **75.7 Roll-up from members** [CORE / DATA] `contributeBack` adds member guests as candidates; two members verify; owner verified; linked events show edition guests. Tests.
-8. **75.8 setlist.fm guests** [CORE / DATA] read `song.with`, store verified guests on the edition, offer "X came out?" on events. Tests.
+1. **76.1 Personal guests data** [CORE / DATA] `SeenAct.guests`, `toSeenInput`, cleaning (trimmed, one per artist, never the host, no placeholders, at most 12). Tests.
+2. **76.2 Guests link to artist records** [CORE / DATA] each guest gets `artistId` from the same artist records as acts (an existing artist is found by name or alias, a new name makes a record), and artist rename or merge rewrites guests too. Tests.
+3. **76.3 Guests on event detail** [UI / VISUAL] "+ Guest" under an act, guest list with remove, artist links.
+4. **76.4 Guests in Artists, stub and CSV** [CORE / DATA] guest-only artists listed with guest count, never in times seen or stats; stub "with X"; CSV Guests column. Tests.
+5. **76.5 Migration 0085** [CORE / DATA] `performances.guests` and the 0037 function updates. Held until Charlie says yes; applies on merge.
+6. **76.6 Shared guests in the store and editor** [CORE / DATA] `EditionPerformance.guests` read and write, change snapshots and undo, Global Editions add/remove/verify. Ships after 0085 is live. Tests.
+7. **76.7 Roll-up from members** [CORE / DATA] `contributeBack` adds member guests as candidates; two members verify; owner verified; linked events show edition guests. Tests.
+8. **76.8 setlist.fm guests** [CORE / DATA] read `song.with`, store verified guests on the edition, offer "X came out?" on events. Tests.
 
 Docs in the same changes: REQUIREMENTS.md (new R3.12), ARCHITECTURE.md, docs/README.md.
