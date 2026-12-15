@@ -6,7 +6,7 @@ import { normalizeName } from '../lineup/text';
 import { parseEventInput } from './parse';
 import { isBilling } from '../lineup/billing';
 import { EVENT_FIELDS, EventField, EventKind, LineupSummary, LoggedEvent, SeenAct } from './types';
-import { isSetKind, SeenInput, withB2b } from './seen';
+import { cleanGuests, isSetKind, SeenInput, withB2b } from './seen';
 import { cityWithRegion, normalizeCountryDisplay, regionCode, regionCountry, splitEventCity } from './regions';
 import { isAhead, isAttendance } from './attendance';
 import { resolveEvent } from './inherit';
@@ -204,7 +204,8 @@ function setField(ev: LoggedEvent, f: EventField, value: string | undefined): vo
 
 // A role you set is yours unless it is the lineup's role sent back unchanged.
 // Favourite set marks are yours. DJ set, live set and
-// B2B are yours; a B2B partner must be another act on this event.
+// B2B are yours; a B2B partner must be another act on this event. Surprise
+// guests ride on their host act and are never seen acts themselves.
 function cleanSeen(list: NonNullable<EventPatch['seen']>): SeenAct[] {
   const out = new Map<string, SeenAct>();
   for (const s of list) {
@@ -226,6 +227,8 @@ function cleanSeen(list: NonNullable<EventPatch['seen']>): SeenAct[] {
     if (Array.isArray(s.b2b)) act.b2b = s.b2b.map((k) => normalizeName(String(k))).filter((k) => k && k !== key);
     if (s.solo === true) act.solo = true;
     if (s.solo === true && isSetKind(s.soloSet)) act.soloSet = s.soloSet;
+    const guests = cleanGuests(key, s.guests);
+    if (guests) act.guests = guests;
     out.set(actKey, act);
   }
   return withB2b([...out.values()]);

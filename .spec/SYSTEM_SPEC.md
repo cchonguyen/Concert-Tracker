@@ -8,7 +8,7 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
-## Scope brief: Surprise guests in lineups (triage 2026-12-15, revised after Charlie's answer)
+## Scope brief: Surprise guests in lineups (scope confirmed by Charlie 2026-12-14 PT; spec docs/specs/surprise-guests.md, slices 75.1-75.8)
 
 Charlie means an unannounced guest who came out during an act's set (a vocalist, a cameo), not a billed "special guest". Billed special guests stay as they are today.
 
@@ -16,7 +16,7 @@ Charlie means an unannounced guest who came out during an act's set (a vocalist,
 - On your own event, any act you saw can carry **surprise guests**: "Diplo came out during Major Lazer's set". Add, rename and remove them on event detail under the host act. Stored in your seen acts (`logged_events` JSON), so no migration for this part.
 - Guests show under the host act in event detail, on the ticket stub where room allows, and in a CSV "Guests" column. Guest names link to the artist like any act.
 - setlist.fm already returns per-song guests ("with X") in the setlists the app fetches today; those become one-tap "X came out?" offers, never auto-added. No extra requests.
-- Shared lineup (open question 1): guests either stay personal, or a sourced guest (setlist.fm, pasted text) is also stored on the shared edition, tied to the host act.
+- Guests go on the shared lineup as a modifier on the host act (several per act), rolled up from members like ticked acts. They never count as seeing the artist, but are real artists (same keys and autocomplete) listed in Artists with a guest count.
 
 ### 2. Do NOT build
 - No guest guessed from fame, collaborations or other shows; no AI reading for guests.
