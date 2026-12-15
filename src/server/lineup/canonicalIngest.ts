@@ -5,6 +5,7 @@ import { isBilling, Billing } from './billing';
 import { normalizeName, seriesSlugFor } from './text';
 import { writeEdition } from '../canon/editions';
 import { tidyPlace } from '../events/regions';
+import { mergeGuests } from './guests';
 
 // Canonical confirm (spec Phase 2a). The owner curates an edition directly.
 // It writes only the shared catalog (event_editions, performances,
@@ -190,7 +191,9 @@ export async function confirmCanonicalEdition(store: LineupStore, input: Canonic
     else diff.changed.push(p.name);
     // A changed act keeps the sources it was stored with (its quotes); the owner's source is added once.
     if (!prev) byKey.set(act.artistKey, act);
-    else if (!sameAct(prev, act)) byKey.set(act.artistKey, { ...act, sources: keepSources(prev, act) });
+    else if (!sameAct(prev, act)) {
+      byKey.set(act.artistKey, { ...act, sources: keepSources(prev, act), ...(prev.guests?.length ? { guests: prev.guests } : {}) });
+    }
   }
 
   // Compared in the form writeEdition stores, so "San Francisco, CA" or "USA" is not a conflict with the tidy value.
@@ -503,6 +506,9 @@ export function dedupeSoloPerformances(performances: readonly EditionPerformance
       oneAct: existing.oneAct || p.oneAct ? true : undefined,
       slotId: existing.slotId ?? p.slotId,
     };
+    const guests = mergeGuests(existing.guests, p.guests, artistKey);
+    if (guests) out[existingIdx].guests = guests;
+    else delete out[existingIdx].guests;
   }
   return out;
 }

@@ -3,7 +3,7 @@
 Finished slices move to `.spec/archive/HISTORY.md`, `.spec/archive/HISTORY-2026-11.md` and `.spec/archive/HISTORY-2026-12.md`. Specs are listed in `docs/README.md`.
 
 ## Open slices
-- [ ] **Slice 76.10: Guests survive lineup rebuilds and artist renames** [CORE / DATA] Spec docs/specs/surprise-guests.md Target files: src/server/lineup/learning.ts, src/server/lineup/canonicalIngest.ts, src/server/entities/canonicalManage.ts, tests/surpriseGuests.test.ts | Verify: npm run lint --silent && npm test --silent
+- [ ] **Slice 76.12: Artist rename and merge carry guests** [CORE / DATA] Spec docs/specs/surprise-guests.md Target files: src/server/lineup/store/types.ts, src/server/lineup/store/supabaseStore.ts, src/server/lineup/store/fileStore.ts, src/server/entities/canonicalManage.ts | Verify: npm run lint --silent && npm test --silent
 - [ ] **Slice 76.11: Guests in Global Editions** [UI / VISUAL] Spec docs/specs/surprise-guests.md Target files: src/server/canon/editions.ts, src/components/LineupReview.tsx, tests/surpriseGuests.test.ts | Verify: npm run lint --silent && npm test --silent
 - [ ] **Slice 76.7: Members' guests roll up to the edition** [CORE / DATA] Spec docs/specs/surprise-guests.md Target files: src/server/canon/autoLink.ts, src/server/canon/memberTick.ts, tests/surpriseGuests.test.ts | Verify: npm run lint --silent && npm test --silent
 - [ ] **Slice 76.8: setlist.fm guests** [CORE / DATA] Spec docs/specs/surprise-guests.md Target files: src/server/lineup/adapters/setlistfm.ts, src/server/lineup/merge.ts, tests/setlistfmGuests.test.ts | Verify: npm run lint --silent && npm test --silent
