@@ -5,7 +5,7 @@
 // Atomicity: the row is written first, then its change. There is no Supabase function that does both in one
 // call and this slice adds no migration, so a failed change write is retried once, then logged loudly. The row
 // write is never rolled back silently; a missing change record is reported by the log, not hidden.
-import type { Edition, EditionChange, EditionPerformance, EditionWeekend, InferenceField } from '../lineup/types';
+import type { Edition, EditionChange, EditionHeader, EditionPerformance, EditionWeekend, InferenceField } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { runReserved } from '../lineup/budget';
 import { tidyPlace } from '../events/regions';
@@ -67,14 +67,14 @@ type KeepField = (typeof KEEP_FIELDS)[number];
 const isKeepField = (k: string): k is KeepField => (KEEP_FIELDS as readonly string[]).includes(k);
 const normalizeRules = (r: string[] | null | undefined): string[] | null => (r && r.length ? [...new Set(r)].sort() : null);
 
-function snapshot(e: Edition | null): Snapshot {
+function snapshot(e: Edition | EditionHeader | null, includePerformances = true): Snapshot {
   const s: Snapshot = {};
   for (const f of FIELDS) {
     if (f === 'weekends') s[f] = normalizeWeekends(e?.weekends);
     else if (f === 'subtitle') s[f] = e?.subtitle?.trim() || null;
     else s[f] = (e?.[f] as string | boolean | undefined) ?? null;
   }
-  s[SUMMARY] = e ? e.performances.length : null;
+  if (includePerformances) s[SUMMARY] = e && 'performances' in e ? e.performances.length : null;
   for (const k of KEEP_FIELDS) {
     if (k === 'houseRules') s[k] = normalizeRules(e?.houseRules);
     else if (k === 'cancelled') s[k] = e?.cancelled ? true : null;
@@ -87,7 +87,10 @@ export interface WriteEditionInput {
   edition: Edition;
   actor: string;
   reason: string;
-  before?: Edition | null;
+  before?: Edition | EditionHeader | null;
+  // Metadata-only write: reads via getEditionHeader and writes via updateEditionHeader when available,
+  // skipping performances read/delete/re-insert.
+  headerOnly?: boolean;
   // Extra keys recorded with the change (e.g. the act an add or undo touched). Not diffed.
   extra?: { before?: Snapshot; after?: Snapshot };
 }
@@ -101,29 +104,39 @@ export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditio
   // Every save stores one form of country and keeps the state out of the city box (".spec/plans/data-hygiene.md").
   const tidied = tidyPlace(inputAsGiven.edition);
   const placed = tidied === inputAsGiven.edition ? inputAsGiven : { ...inputAsGiven, edition: tidied };
-  const existing = placed.before !== undefined ? placed.before : await store.getEdition(placed.edition.id);
+  const useHeaderOnly = Boolean(placed.headerOnly && store.updateEditionHeader);
+  const existing =
+    placed.before !== undefined
+      ? placed.before
+      : useHeaderOnly && store.getEditionHeader
+        ? await store.getEditionHeader(placed.edition.id)
+        : await store.getEdition(placed.edition.id);
+  const existingForTie = existing ? ('performances' in existing ? (existing as Edition) : { ...existing, performances: [] }) : null;
   // A show that names a venue is tied to that venue's shared record, so shows at one place link to each other.
-  const rawInput = needsVenueTie(placed.edition, existing) ? { ...placed, edition: await tieVenueSafely(store, placed.edition, existing) } : placed;
+  const rawInput = needsVenueTie(placed.edition, existingForTie) ? { ...placed, edition: await tieVenueSafely(store, placed.edition, existing) } : placed;
   // An edition without a subtitle key keeps the stored one (0058), so it is not recorded as a removal.
   const input =
     rawInput.edition.subtitle === undefined && existing?.subtitle
       ? { ...rawInput, edition: { ...rawInput.edition, subtitle: existing.subtitle } }
       : rawInput;
-  const before = snapshot(existing);
+  const diffPerformances = !useHeaderOnly;
+  const before = snapshot(existing, diffPerformances);
   // An edition without a weather or Format key keeps the stored value, so it is not recorded as a removal.
   const kept: Partial<Edition> = {};
   for (const k of KEEP_FIELDS) if (input.edition[k] === undefined) (kept as Record<string, unknown>)[k] = existing?.[k];
-  const after = snapshot({ ...input.edition, ...kept });
+  const after = snapshot({ ...input.edition, ...kept }, diffPerformances);
   const b: Snapshot = {};
   const a: Snapshot = {};
-  for (const k of [...FIELDS, SUMMARY, ...KEEP_FIELDS]) {
+  const keys = diffPerformances ? [...FIELDS, SUMMARY, ...KEEP_FIELDS] : [...FIELDS, ...KEEP_FIELDS];
+  for (const k of keys) {
     if (!sameValue(before[k], after[k])) {
       b[k] = before[k];
       a[k] = after[k];
     }
   }
   if (input.before && Object.keys(a).length === 0) return { changed: false };
-  await store.upsertEdition(input.edition);
+  if (useHeaderOnly) await store.updateEditionHeader!(input.edition);
+  else await store.upsertEdition(input.edition);
   // A change that writes no shared field itself (an act's verification status) is recorded when the caller names it in extra.after.
   if (Object.keys(a).length === 0 && !input.extra?.after) return { changed: false };
   const rec = {
@@ -143,7 +156,7 @@ export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditio
   const wasVerifiedWithLineup =
     !!existing &&
     (existing.status === 'verified' || existing.status === 'confirmed') &&
-    (existing.hasLineup === true || (existing.performances?.length ?? 0) > 0);
+    (existing.hasLineup === true || ((existing as Partial<Edition>).performances?.length ?? 0) > 0);
   if (nowVerifiedWithLineup && !wasVerifiedWithLineup && store.closeStaleReviewJobs) {
     try {
       await store.closeStaleReviewJobs(input.edition.id, input.edition.key, input.edition.updatedAt || new Date().toISOString());
@@ -157,7 +170,7 @@ export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditio
 // The venue record for a show whose venue text is new. A record left over from the old venue text is dropped first,
 // so a show never points at a place it no longer names. A failed lookup never fails the save: the show is saved
 // untied and the owner's "Tie shows to venues" button picks it up later.
-async function tieVenueSafely(store: LineupStore, edition: Edition, existing: Edition | null | undefined): Promise<Edition> {
+async function tieVenueSafely(store: LineupStore, edition: Edition, existing: Edition | EditionHeader | null | undefined): Promise<Edition> {
   const fresh: Edition = { ...edition };
   if (existing && fresh.venueId && fresh.venueId === existing.venueId) delete fresh.venueId;
   try {
@@ -200,7 +213,7 @@ export async function recordEditionNote(store: LineupStore, input: EditionNoteIn
 
 // A value that lands on an empty inferred field re-checks the inferences on that field (docs/specs/inferred-values.md).
 // It is best-effort: a store without the inference methods, or a missing table, must never fail the save.
-async function healAfterWrite(store: LineupStore, edition: Edition, existing: Edition | null | undefined, actor: string): Promise<void> {
+async function healAfterWrite(store: LineupStore, edition: Edition, existing: Edition | EditionHeader | null | undefined, actor: string): Promise<void> {
   if (!existing) return;
   const filled = INFERENCE_FIELDS.some((f) => isEmptyValue(existing[f]) && !isEmptyValue(edition[f]));
   if (!filled) return;

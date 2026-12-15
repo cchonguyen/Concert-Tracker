@@ -99,7 +99,14 @@ export function canonReviewRouter(store: LineupStore): Router {
     const p = item.payload as { field?: string; old?: string | null; new?: string | null };
     const field = p.field as (typeof OVERRIDE_FIELDS)[number];
     if (!OVERRIDE_FIELDS.includes(field)) throw new HttpError(400, 'That override is not for a shared field.');
-    const edition = await editionOf(item);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = item.editionId
+      ? headerOnly
+        ? await store.getEditionHeader!(item.editionId)
+        : await store.getEdition(item.editionId)
+      : null;
+    if (!raw) throw new HttpError(404, 'That item\'s edition no longer exists.');
+    const edition: Edition = 'performances' in raw ? (raw as Edition) : { ...raw, performances: [] };
     const current = (edition as any)[field] ?? null;
     // The edition already holds this value (an earlier promote, or the same change from another member): close the item.
     if (current === (p.new ?? null)) {
@@ -111,7 +118,13 @@ export function canonReviewRouter(store: LineupStore): Router {
     }
     if (field === 'name' && !p.new) throw new HttpError(400, 'An edition name cannot be empty.');
     const next: Edition = { ...edition, [field]: p.new ?? undefined, updatedAt: new Date().toISOString() };
-    const written = await writeEdition(store, { edition: next, actor: 'owner', reason: 'promoted from override' });
+    const written = await writeEdition(store, {
+      edition: next,
+      before: edition,
+      ...(headerOnly ? { headerOnly: true } : {}),
+      actor: 'owner',
+      reason: 'promoted from override',
+    });
     await close(item.id, 'promoted');
     res.json({ ok: true, changeId: written.change?.id ?? null, edition: publicEdition(next) });
   }));

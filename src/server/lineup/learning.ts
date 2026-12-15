@@ -391,6 +391,8 @@ export async function confirmLookup(store: LineupStore, job: LookupJob, req: Con
 
   job.status = 'confirmed';
   job.editionId = edition.id;
+  // The confirmed lineup now lives in event_editions + performances; drop the candidate JSONB to save egress.
+  job.candidate = undefined;
   job.updatedAt = now;
   job.log = [...job.log, { at: now, message: `Confirmed ${edition.performances.length} act(s); you saw ${ticked.length}.` }];
   await store.updateJob(job);
@@ -466,6 +468,7 @@ export async function confirmLookupForMember(store: LineupStore, job: LookupJob,
 
   job.status = 'confirmed';
   job.editionId = existing?.id;
+  if (existing?.id) job.candidate = undefined;
   job.updatedAt = now;
   job.log = [...job.log, { at: now, message: `You saw ${ticked.length} act(s); saved to your event only.` }];
   await store.updateJob(job);
