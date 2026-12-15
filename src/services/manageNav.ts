@@ -250,6 +250,7 @@ export type ManageToolId =
   | 'series-cleanup'
   | 'edition-name-gaps'
   | 'venue-fill'
+  | 'venue-merge'
   | 'format-fill'
   | 'artist-genres'
   | 'genre-files'
@@ -276,6 +277,7 @@ export const MANAGE_TOOLS: ManageTool[] = [
   { id: 'muse-refresh', area: 'festivals', label: 'Re-read with Muse (free week)', ownerOnly: true },
   { id: 'format-fill', area: 'festivals', label: 'Fill Formats', ownerOnly: true },
   { id: 'venue-fill', area: 'venues', label: 'Fill locations from venues', ownerOnly: true },
+  { id: 'venue-merge', area: 'venues', label: 'Duplicate venues', ownerOnly: true },
   { id: 'artist-genres', area: 'genres', label: 'Artist genres CSV', ownerOnly: true },
   { id: 'genre-files', area: 'genres', label: 'Genre files and links', ownerOnly: true },
 ];
