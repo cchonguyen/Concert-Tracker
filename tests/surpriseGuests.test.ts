@@ -345,3 +345,17 @@ test('roll-up: member guest is a candidate, two members verify, owner verifies, 
   await contributeBack(s, ev('o', ['Mother Mother']), true, now, report);
   assert.deepEqual((await s.getEdition(ed.id))!.performances[0].guests?.map((g) => g.verification), ['verified']);
 });
+
+// Slice 76.14: an owner review starts with the stored guests plus any setlist.fm found, and sends the new ones.
+import { startGuests } from '../src/services/reviewRows.ts';
+
+test('startGuests: stored first (candidates marked), then setlist.fm finds, fresh only when something is new', () => {
+  const stored = [pg('porter robinson', 'verified'), pg('mother mother')].map((g) => ({ ...g, name: g.artistKey === 'porter robinson' ? 'Porter Robinson' : 'Mother Mother' }));
+  const candidate = { guests: [{ ...pg('porter robinson', 'verified'), name: 'Porter Robinson' }, { ...pg('san holo', 'verified'), name: 'San Holo' }] } as any;
+  assert.deepEqual(startGuests({ guests: stored, candidate }), {
+    guests: [{ name: 'Porter Robinson' }, { name: 'Mother Mother', candidate: true }, { name: 'San Holo' }],
+    fresh: true,
+  });
+  assert.equal(startGuests({ guests: stored }).fresh, false);
+  assert.deepEqual(startGuests({}), { guests: [], fresh: false });
+});
