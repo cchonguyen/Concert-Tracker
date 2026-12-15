@@ -107,3 +107,7 @@ Many festivals in one file, with brand and organizer (docs/specs/festivals-impor
 - `POST /api/manage/festivals-import/batches/:id/undo`: body `{ after }`. Takes back up to 10 changes, newest first. Send `next` back as `after` until it is null. Anything changed since is kept and listed in `kept`; organizers the file made stay (shared organizer records are never deleted) and are listed in `organizersLeft`.
 
 The routes return 400 for an input problem, 403 for a non-owner, 404 for an unknown batch, 409 for a chunk sent to an undone batch, and 503 when the database is not configured.
+
+### Set types (docs/specs/special-set-types.md)
+- `POST /api/events/:id/set` `{ artistKey, slotId?, set }`: an act's set type on the linked edition. Owner writes or clears; a member fills an empty set, otherwise `{ personal: true }` and the pick stays on their seen act. Logged and undoable (`actSet` change).
+- `GET /api/manage/canonical/set-notes` (owner): shared acts whose set note names no set type. `POST /api/manage/canonical/set-notes/fix` `{ editionId, artistKey, slotId?, fix: 'clear' | 'show' }` (owner): clears the note or keeps it as `presents <name>`.

@@ -9,6 +9,7 @@ import { Ledger } from './ui/Ledger';
 import { Notice } from './ui/Notice';
 import { SeriesHealth } from './SeriesHealth';
 import { EditionDuplicates } from './EditionDuplicates';
+import { SetNotesHealth } from './SetNotesHealth';
 import { VenueTies } from './VenueTies';
 import { useIsOwner } from './MeContext';
 
@@ -145,6 +146,8 @@ export const DataHealth: React.FC<DataHealthProps> = ({ data, events, counts, on
       {isOwner && <EditionDuplicates />}
 
       {isOwner && <VenueTies />}
+
+      {isOwner && <SetNotesHealth />}
 
       {isOwner && portraitHealth && (portraitHealth.failed > 0 || portraitHealth.unfetched > 0 || portraitHealth.missing > 0) && (
         <div className="space-y-2">
