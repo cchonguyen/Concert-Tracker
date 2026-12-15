@@ -4,7 +4,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fakeSupabase } from './helpers/fakeSupabase.ts';
 import { SupabaseLineupStore } from '../src/server/lineup/store/supabaseStore.ts';
-import type { EditionHeader } from '../src/server/lineup/types.ts';
+import type { EditionHeader, LookupJob, ReviewQueueItem } from '../src/server/lineup/types.ts';
+import { acceptFormatSuggestion } from '../src/server/events/formatImport.ts';
+import { confirmLookup } from '../src/server/lineup/learning.ts';
+import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 const NOW = new Date('2026-12-15T12:00:00Z');
 
@@ -202,3 +208,100 @@ test('getEditionHeader and updateEditionHeader never touch performances', async 
   assert.equal(fake.tables.get('performances')!.length, 1, 'existing performances remain intact');
   assert.equal(fake.tables.get('event_editions')![0].format, 'festival');
 });
+
+test('acceptFormatSuggestion uses header-only writeEdition without reading or rewriting performances', async () => {
+  const { fake, calls } = recordingDb();
+  fake.seed('event_editions', [
+    {
+      id: 'ed-fmt-1',
+      key: 'club/2026-05-01',
+      year: 2026,
+      name: 'Club Night',
+      start_date: '2026-05-01',
+      status: 'verified',
+      has_lineup: true,
+      format: null,
+      updated_at: NOW.toISOString(),
+    },
+  ]);
+  fake.seed('performances', [
+    {
+      edition_id: 'ed-fmt-1',
+      artist_key: 'dj-x',
+      name: 'DJ X',
+      days: [],
+      stages: [],
+      status: 'billed',
+      confidence: 1,
+      sources: [],
+    },
+  ]);
+
+  const store = new SupabaseLineupStore(fake.db as any);
+  const item: ReviewQueueItem = {
+    id: 'rq-1',
+    kind: 'format_suggestion',
+    status: 'open',
+    editionId: 'ed-fmt-1',
+    payload: { format: 'club_night', by: 'quote', quote: 'Club night doors 10pm', url: 'https://example.com' },
+    createdAt: NOW.toISOString(),
+  };
+
+  const result = await acceptFormatSuggestion(store, item);
+  assert.equal(result.edition.format, 'club_night');
+  assert.equal(calls.filter((c) => c.table === 'performances').length, 0, 'must not touch performances');
+  assert.equal(fake.tables.get('performances')!.length, 1);
+  const changes = fake.tables.get('edition_changes') ?? [];
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].after.format, 'club_night');
+  assert.equal('performanceCount' in changes[0].after, false, 'header-only diff must not record bogus performanceCount');
+});
+
+test('confirmLookup clears job.candidate once the confirmed edition is persisted', async () => {
+  const store = new FileLineupStore(await mkdtemp(path.join(tmpdir(), 'egress-confirm-')));
+  const job: LookupJob = {
+    id: 'job-confirm-1',
+    kind: 'lineup',
+    editionKey: 'test-show/2026-06-01',
+    status: 'needs_review',
+    stage: 'done',
+    input: { eventName: 'Test Show', year: 2026, startDate: '2026-06-01', venue: 'The Venue', city: 'Los Angeles', country: 'US' },
+    attempts: 1,
+    pendingExtraction: [],
+    discoveryDone: true,
+    facts: {},
+    candidate: {
+      editionKey: 'test-show/2026-06-01',
+      cached: false,
+      facts: { name: 'Test Show', startDate: '2026-06-01', venue: 'The Venue', city: 'Los Angeles', country: 'US', sources: {} },
+      performers: [
+        {
+          key: 'act-one',
+          name: 'Act One',
+          days: [],
+          stages: [],
+          status: 'billed',
+          confidence: 0.9,
+          flagged: false,
+          sources: [{ sourceType: 'promoter', sourceUrl: 'https://example.com', quotedSpan: 'Act One', evidence: 'billed', extractor: 'test' }],
+        },
+      ],
+      droppedCount: 0,
+    },
+    log: [],
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+  };
+  await store.createJob(job);
+
+  await confirmLookup(store, job, {
+    facts: { name: 'Test Show', startDate: '2026-06-01', venue: 'The Venue', city: 'Los Angeles', country: 'US' },
+    performers: [{ key: 'act-one', name: 'Act One', accepted: true, seen: true }],
+  });
+
+  const saved = await store.getJob('job-confirm-1');
+  assert.equal(saved?.status, 'confirmed');
+  assert.ok(saved?.editionId, 'editionId should be set');
+  assert.equal(saved?.candidate, undefined, 'candidate JSONB should be cleared after confirmation');
+});
+
