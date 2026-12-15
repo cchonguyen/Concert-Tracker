@@ -8,6 +8,7 @@ import { SameArtistPanel } from '../SameArtistPanel';
 import { FestivalsImport } from '../FestivalsImport';
 import { TourImport } from '../TourImport';
 import { SeriesCleanupPanel } from '../SeriesCleanupPanel';
+import { TourNames } from '../TourNames';
 import { EditionNameGaps } from '../EditionNameGaps';
 import { ReaderRefreshPanel } from '../ReaderRefreshPanel';
 import { VenueFillPanel } from '../VenueFillPanel';
@@ -152,6 +153,8 @@ export function ToolPanelBody({ id, events, onClose, onDone }: ToolPanelBodyProp
       return <TourImport kind="tour" seriesSlug={null} seriesName="" onClose={onClose} onDone={onDone} />;
     case 'series-cleanup':
       return <SeriesCleanupPanel />;
+    case 'tour-names':
+      return <TourNames onDone={onDone} />;
     case 'edition-name-gaps':
       return <EditionNameGaps />;
     case 'venue-fill':

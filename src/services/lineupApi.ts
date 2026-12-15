@@ -1029,6 +1029,11 @@ export const canonicalApi = {
   untiedEditions: () => request<{ editions: import('../server/entities/editionHealth').UntiedEdition[] }>('/api/manage/canonical/venue-ties'),
   tieVenues: (opts: { create?: boolean; ids?: string[] } = {}) =>
     request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post(opts)),
+  tourNightNames: () => request<import('../server/entities/tourNames').TourNightPlan>('/api/manage/canonical/tour-night-names'),
+  renameTourNights: () => request<import('../server/entities/tourNames').TourRenameResult>('/api/manage/canonical/tour-night-names', post({})),
+  previewTourList: (text: string) => request<import('../server/entities/tourNamesImport').TourListPreview>('/api/manage/canonical/tour-list', post({ text })),
+  applyTourList: (text: string) =>
+    request<import('../server/entities/tourNamesImport').TourListApplyResult>('/api/manage/canonical/tour-list', post({ text, apply: true })),
   fixSeriesIssue: (id: string) => request<{ results: CleanupResult[] }>('/api/manage/canonical/series-health/fix', post({ id })),
   venueFillPlan: () => request<VenueFillPlan>('/api/manage/canonical/venue-fill'),
   formatFillPlan: () => request<import('../server/events/formatFill').FormatFillPlan>('/api/manage/canonical/format-fill'),

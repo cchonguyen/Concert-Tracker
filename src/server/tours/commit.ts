@@ -13,6 +13,7 @@ import { artistMatchesOf, type DryRunResult, type DryRunRow, type SeriesTarget, 
 import type { SeriesArtistRow, TourBatchRow, TourChangeRow, TourLinkRow } from './types';
 import { differentIdsReason, loadArtistIds } from '../entities/sameArtist';
 import { resolveVenue } from '../canon/venueResolve';
+import { tourNightName } from './nightName';
 
 export type PrimaryArtistInput = { name: string; role: 'headliner' | 'co_headliner' | 'leg_partner' };
 
@@ -181,8 +182,10 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
   const madeByLine = new Map<number, string>();
 
   // The series exists before any row points at it.
-  if (!(await store.getSeries(seriesSlug))) {
-    await store.upsertSeries({ slug: seriesSlug, name: target.name, kind: festival ? 'festival' : 'tour' });
+  let seriesRecord = await store.getSeries(seriesSlug);
+  if (!seriesRecord) {
+    seriesRecord = { slug: seriesSlug, name: target.name, kind: festival ? 'festival' : 'tour' };
+    await store.upsertSeries(seriesRecord);
   }
 
   // Owner-confirmed name answers: save aliases when asked, so the next import maps on its own.
@@ -417,10 +420,9 @@ export async function commitTourChunk(input: CommitInput): Promise<CommitSummary
 
       if (d.outcome === 'create_edition_and_link') {
         const acts = actsOf(row, input, created);
-        const primary = acts[0]?.name ?? row.headlinerSets.flat()[0] ?? '';
         const name = festival
           ? row.eventName ?? `${target.name} ${row.date.slice(0, 4)}`
-          : row.eventName ?? (row.venue ? `${primary} at ${row.venue}` : primary);
+          : row.eventName ?? tourNightName(seriesRecord, { city: row.city, venue: row.venue });
         let venueRow: Awaited<ReturnType<LineupStore['upsertVenue']>> | null = null;
         if (row.venue) {
           const vKey = `${normalizeName(row.venue)}|${row.city}|${row.region}|${row.country}`;
