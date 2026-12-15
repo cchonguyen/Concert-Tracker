@@ -35,6 +35,7 @@ import { seriesSlugFor } from '../lineup/text';
 import { writeEdition } from './editions';
 import { upsertOccurrence } from './match';
 import { autoMergeZeroLineupGroup } from '../lineup/canonicalIngest';
+import { resolveVenue } from './venueResolve';
 
 export const BACKFILL_BATCH_SIZE = 20;
 export const BACKFILL_SETTING = 'canon_backfill';
@@ -299,7 +300,7 @@ async function fillEdition(store: LineupStore, header: EditionHeader, report: Ba
   if (!full) return;
   const next: Edition = { ...full, updatedAt: new Date().toISOString() };
   if (!full.venueId && full.venue?.trim()) {
-    const venue = await store.upsertVenue({ name: full.venue.trim(), city: full.city, country: full.country });
+    const venue = await resolveVenue(store, { name: full.venue.trim(), city: full.city, region: full.region, country: full.country });
     next.venueId = venue.id;
   }
   if (!full.subjectKey && full.seriesSlug) next.subjectKey = full.seriesSlug;
