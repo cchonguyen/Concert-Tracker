@@ -40,6 +40,7 @@ import { SetPill, SetTypePicker } from './SetTypePicker';
 import { eventTitle, seriesList, seriesOffers, sharedSeriesName } from '../services/series';
 import { SuggestInput } from './SuggestInput';
 import { NameList } from './ui/NameList';
+import { editionGuests, guestOffers, type GuestOffer } from '../services/editionGuests';
 import { FormatPicker } from './FormatPicker';
 import { BadgeRow } from './ui/BadgeRow';
 import { badgesFor } from '../services/badges';
@@ -1049,6 +1050,8 @@ const SeenActs: React.FC<{
   // Set types on the linked edition's lineup, by artist key (docs/specs/special-set-types.md). Yours win.
   sharedSets?: Map<string, string>;
   onSharedSet?: (act: Seen, set: string | null) => void;
+  // Verified surprise guests on the linked edition's acts, offered one tap at a time (docs/specs/surprise-guests.md).
+  sharedGuests?: Map<string, GuestOffer[]>;
   past: string[];
   pastSets: string[];
   inferredBilling: Record<string, InferredBilling>;
@@ -1059,6 +1062,7 @@ const SeenActs: React.FC<{
   sets,
   sharedSets = new Map<string, string>(),
   onSharedSet,
+  sharedGuests = new Map<string, GuestOffer[]>(),
   past,
   pastSets: pastSetsList,
   inferredBilling,
@@ -1242,6 +1246,7 @@ const SeenActs: React.FC<{
             time={sets.get(editingAct.key)}
             sharedSet={sharedSets.get(editingAct.key)}
             onSharedSet={onSharedSet}
+            lineupGuests={guestOffers(sharedGuests, editingAct)}
             pastArtists={past}
             onChange={onChange}
             onRemoved={() => setEditing(null)}
@@ -1261,10 +1266,11 @@ const ActEditor: React.FC<{
   time?: string;
   sharedSet?: string;
   onSharedSet?: (act: Seen, set: string | null) => void;
+  lineupGuests?: GuestOffer[];
   pastArtists?: string[];
   onChange: (seen: SeenPatch) => void;
   onRemoved: () => void;
-}> = ({ seen, act, actIndex, time, sharedSet, onSharedSet, pastArtists = [], onChange, onRemoved }) => {
+}> = ({ seen, act, actIndex, time, sharedSet, onSharedSet, lineupGuests = [], pastArtists = [], onChange, onRemoved }) => {
   const toast = useToast();
   const [picking, setPicking] = useState(false);
   const [guestDraft, setGuestDraft] = useState('');
@@ -1374,6 +1380,16 @@ const ActEditor: React.FC<{
           ))}
           {!act.guests?.length && <span className="text-xs text-text-muted">No one yet.</span>}
         </div>
+        {lineupGuests.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-text-muted">On the shared lineup:</span>
+            {lineupGuests.map((g) => (
+              <Button key={g.key} onClick={() => addGuestNamed(g.name)} aria-label={`Add ${g.name}: came out during ${act.name}'s set`}>
+                + {g.name}
+              </Button>
+            ))}
+          </div>
+        )}
         <SuggestInput
           value={guestDraft}
           suggestions={pastArtists.filter((n) => norm(n) !== key && !(act.guests ?? []).some((g) => g.key === norm(n)))}
@@ -1761,6 +1777,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
   // Set types on the shared lineup (docs/specs/special-set-types.md): shown for every member, yours win.
   const sharedSets = new Map<string, string>();
   for (const p of lineupActs) if (p.set && !sharedSets.has(p.artistKey)) sharedSets.set(p.artistKey, p.set);
+  const sharedGuests = editionGuests(edition);
   const writeSharedSet = async (act: Seen, set: string | null) => {
     if (!event.editionId || !lineupActs.some((p) => p.artistKey === act.key)) return;
     try {
@@ -2558,7 +2575,7 @@ export const EventDetail: React.FC<EventDetailProps> = ({ event, events, onChang
               Each act is a row. Tap the row to set its billing, set type and B2B partners. Tap the heart to mark a favorite set. Acts you add here count as seen.
             </SectionHelp>
           </div>
-          <SeenActs seen={event.seen} sets={sets} sharedSets={sharedSets} onSharedSet={edition ? (a, v) => void writeSharedSet(a, v) : undefined} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} portraits={portraits} onChange={(seen) => save({ seen })} />
+          <SeenActs seen={event.seen} sets={sets} sharedSets={sharedSets} sharedGuests={sharedGuests} onSharedSet={edition ? (a, v) => void writeSharedSet(a, v) : undefined} past={pastArtists} pastSets={pastSetsList} inferredBilling={inferredBilling} portraits={portraits} onChange={(seen) => save({ seen })} />
           <SeenGenres event={event} />
           {offered.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">

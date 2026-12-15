@@ -73,6 +73,6 @@ Numbered 76.1 to 76.9. Each is its own PR, built and verified before the next.
 10. **76.10 Guests survive lineup re-checks** [CORE / DATA] `src/server/lineup/guests.ts`; lineup confirm, owner confirm and edition merge keep guests.
 11. **76.11 Guests in Global Editions** [UI / VISUAL] add, remove and verify guests on an act, through `writeEdition`.
 12. **76.12 Rename and merge carry guest spots** [CORE / DATA] `guestPerformances` store lookup (jsonb containment); plans rewrite other acts' guest keys; a guest equal to its host is dropped; undo restores them.
-13. **76.13 Linked events show edition guests** [UI / VISUAL] event detail lists the edition's verified guests under the act, unless the person removed them on their own event; one tap adds them to your own act.
+13. **76.13 Linked events offer edition guests** [UI / VISUAL] the act's editor lists the edition's verified guests you have not added ("On the shared lineup: + Porter Robinson"); one tap adds them to your own act. Nothing is added without a tap, so a guest you removed stays removed.
 
 Docs in the same changes: REQUIREMENTS.md (new R3.12), ARCHITECTURE.md, docs/README.md.
