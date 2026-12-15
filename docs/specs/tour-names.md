@@ -14,6 +14,7 @@ Charlie wants a tour series and its nights to carry the tour's own name ("CTRL E
 - A tour series keeps the existing shape: brand = artist, qualifier = tour, shown "John Summit: CTRL ESCAPE". The night name uses the tour words only. A tour series with no brand uses its whole name as the tour.
 - No city on the night: "<tour> – <venue>". Neither: the tour name alone.
 - Only names the app made are renamed: "<act> at <venue>", a bare act, artist or series name, or an older "<tour> – <city>" of the same night. Any other name (for example "... - 2nd Show") stays and is listed, so the owner can rename it by hand.
+- Artist-only tour series are skipped: a series with a brand and no qualifier ("Martin Garrix"), or with no brand whose nights read "<series name> at <venue>" ("Hardwell"). They have no tour words, and "<artist> – <city>" would only lose the venue.
 - A night with no tour found on the web stays where it is. Nothing is guessed (AGENTS.md: never invent data).
 - Series left empty after nights move are listed, never deleted.
 
