@@ -259,3 +259,18 @@ test('merge splits " x " only when both halves are solo acts here or catalog art
   // An alias that sends a half to the group keeps it whole.
   assert.deepEqual(names(mergeLineup({ ...base, aliases: { niiko: 'Niiko x Swae' }, knownArtists: ['niiko', 'swae'], claims: [claim('Niiko x Swae')] })), ['Niiko x Swae']);
 });
+
+test('bare set-type suffixes are read off the name (docs/specs/special-set-types.md)', () => {
+  assert.deepEqual(readActName('Carl Cox All Night Long'), { parts: ['Carl Cox'], set: 'All Night Long' });
+  assert.deepEqual(readActName('Tiësto Sunrise Set'), { parts: ['Tiësto'], set: 'Sunrise Set' });
+  assert.deepEqual(readActName('Eli Fola Hybrid Set'), { parts: ['Eli Fola'], set: 'Hybrid Set' });
+  assert.deepEqual(readActName('Seth Troxler Open to Close'), { parts: ['Seth Troxler'], set: 'Open to Close' });
+  // A lone word is never taken off a name.
+  assert.deepEqual(readActName('Sunset Rollercoaster'), { parts: ['Sunset Rollercoaster'] });
+  assert.deepEqual(readActName('Sunrise Avenue'), { parts: ['Sunrise Avenue'] });
+});
+
+test('a colon or dash suffix that names a set type is read as the set', () => {
+  assert.deepEqual(readActName('Carl Cox - Extended Set'), { parts: ['Carl Cox'], set: 'Extended Set' });
+  assert.deepEqual(readActName('Above & Beyond: Classics'), { parts: ['Above & Beyond'], set: 'Classics' });
+});

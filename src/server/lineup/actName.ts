@@ -4,6 +4,7 @@
 // found verbatim in the quote it came from.
 import { normalizeSet } from '../events/seen';
 import { normalizeName } from './text';
+import { setTypeOf } from '../../shared/setTypes';
 
 export interface ActName {
   parts: string[];
@@ -14,6 +15,9 @@ const B2B = /\s+(?:b(?:[2-9]|[/][2-9][/]|ack[\s-]+to[\s-]+)b(?:ack)?|b(?:[2-9]b)
 // " x " alone: also how group names are written ("Niiko x Swae", "SOB X RBE", "Bonnie X Clyde").
 const X_MARK = /\s+[xX]\s+/;
 const SET_KEYWORDS = /\b(?:set|live|dj|redux|throwback|sunrise|sunset|acoustic|360|retrospective)\b/i;
+// Bare suffixes that name a set type with no punctuation before them.
+const BARE_SET_SUFFIX =
+  /\s+\b(dj[\s-]?set|live[\s-]?set|hybrid[\s-]?set|(?:sunrise|sunset|opening|closing|extended|after[\s-]?hours|throwback|classics|vinyl|acoustic)[\s-]?set|all night long|open[\s-]to[\s-]close)\b\s*$/i;
 const ISO_COUNTRY_CODE = /^[A-Z]{2}$/;
 
 // Festival camp activities, workouts, panels, talks, and non-musical programming
@@ -118,7 +122,7 @@ export function readActName(name: string, opts: ReadActOptions = {}): ActName {
     const sepMatch = rest.match(/(?:\s+[-–—:]\s*|:\s+)(.*)$/);
     if (sepMatch) {
       const candidate = sepMatch[1].trim();
-      if (SET_KEYWORDS.test(candidate)) {
+      if (SET_KEYWORDS.test(candidate) || setTypeOf(candidate)) {
         const left = rest.slice(0, sepMatch.index).trim();
         if (left.length > 0) {
           extractedSet = normalizeSet(candidate);
@@ -128,9 +132,10 @@ export function readActName(name: string, opts: ReadActOptions = {}): ActName {
     }
   }
 
-  // Fallback for bare "DJ Set" or "Live Set" suffix without punctuation (e.g. "Disclosure DJ Set")
+  // Fallback for a bare set suffix without punctuation ("Disclosure DJ Set", "Carl Cox All Night Long",
+  // "Tiësto Sunrise Set"): only phrases that name a set type (src/shared/setTypes.ts), never a lone word.
   if (!extractedSet) {
-    const bareMatch = rest.match(/\s+\b(dj[\s-]?set|live[\s-]?set)\b\s*$/i);
+    const bareMatch = rest.match(BARE_SET_SUFFIX);
     if (bareMatch) {
       const left = rest.slice(0, bareMatch.index).trim();
       if (left.length > 0) {

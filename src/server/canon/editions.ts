@@ -255,6 +255,8 @@ export async function undoEditionChange(store: LineupStore, editionId: string, c
   if (typeof autoAct === 'string') return undoAutoVerify(store, edition, change, autoAct, actor);
   const addedAct = (change.after as Snapshot | null)?.lineupActAdded;
   if (typeof addedAct === 'string') return undoLineupAct(store, edition, change, addedAct, actor);
+  const actSet = (change.after as Snapshot | null)?.[ACT_SET_KEY];
+  if (actSet && typeof actSet === 'object') return undoActSet(store, edition, change, actor);
   const tickAct = (change.after as Snapshot | null)?.[MEMBER_TICK_KEY];
   if (typeof tickAct === 'string') return undoMemberTick(store, edition, change, tickAct, actor);
   const rawVerifiedActs = (change.after as Snapshot | null)?.[OWNER_VERIFIED_ACTS_KEY];
@@ -368,6 +370,38 @@ export async function addEditionAct(store: LineupStore, input: AddEditionActInpu
     extra: { after: { [LINEUP_NAME_KEY]: input.artistKey } },
   });
   return { ok: true, changeId: written.change?.id ?? null };
+}
+
+// An act's set type (src/server/events/setWrite.ts). Undo puts back the set the act had, unless it changed since.
+export const ACT_SET_KEY = 'actSet';
+type ActSetRef = { artistKey?: unknown; slotId?: unknown; set?: unknown };
+
+async function undoActSet(store: LineupStore, edition: Edition, change: EditionChange, actor: string): Promise<UndoResult> {
+  const after = (change.after as Snapshot)[ACT_SET_KEY] as ActSetRef;
+  const before = ((change.before as Snapshot | null)?.[ACT_SET_KEY] ?? {}) as ActSetRef;
+  if (typeof after.artistKey !== 'string') return { ok: false, reason: 'not_undoable' };
+  const slotId = typeof after.slotId === 'string' ? after.slotId : undefined;
+  const idx = edition.performances.findIndex((p) => p.artistKey === after.artistKey && (!slotId || p.slotId === slotId));
+  if (idx < 0) return { ok: false, reason: 'stale' };
+  const act = edition.performances[idx];
+  if ((act.set ?? null) !== (typeof after.set === 'string' ? after.set : null)) return { ok: false, reason: 'stale' };
+  const prev = typeof before.set === 'string' ? before.set : null;
+  const performances = edition.performances.map((p, i) => {
+    if (i !== idx) return p;
+    const next = { ...p };
+    if (prev) next.set = prev;
+    else delete next.set;
+    return next;
+  });
+  const ref = { artistKey: act.artistKey, ...(act.slotId ? { slotId: act.slotId } : {}) };
+  const written = await writeEdition(store, {
+    edition: { ...edition, performances, updatedAt: new Date().toISOString() },
+    actor,
+    reason: `undo of ${change.id}`,
+    extra: { before: { [ACT_SET_KEY + 'Undo']: { ...ref, set: act.set ?? null } }, after: { [ACT_SET_KEY + 'Undo']: { ...ref, set: prev } } },
+  });
+  await store.markChangeUndone(change.id);
+  return { ok: true, change: written.change ?? change };
 }
 
 // Member tick: undo removes only a candidate act still sourced from a single "your entry" tick.
