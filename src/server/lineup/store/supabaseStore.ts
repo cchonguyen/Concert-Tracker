@@ -1,6 +1,6 @@
 import type { ReaderRefreshSources } from '../readerRefresh';
 import { SupabaseClient } from '@supabase/supabase-js';
-import type { AiCallRow, GenreChangeQuery, GenreVocabChangeQuery, GenreVocabWriteMeta, GenreVocabWriteRow, GenreWriteMeta, GenreWriteRow, IngestTraceRow, MergeSummary } from './types';
+import type { ActSetRow, AiCallRow, GenreChangeQuery, GenreVocabChangeQuery, GenreVocabWriteMeta, GenreVocabWriteRow, GenreWriteMeta, GenreWriteRow, IngestTraceRow, MergeSummary } from './types';
 import type { CanonicalVenue, EditionChange, EditionInference, InferenceStatus, InferenceVote, NewEditionInference, ReviewQueueItem, ReviewQueueKind } from '../types';
 import { ArtistIdTakenError, assertNoPersonalFields, ExternalIdConflictError, venueIdFor } from './types';
 import {
@@ -846,6 +846,25 @@ export class SupabaseLineupStore implements LineupStore {
       'listEditionHeaders',
     ) as any[] | null;
     return (rows ?? []).map((r: any) => this.toEditionHeader(r));
+  }
+
+  // One read: the acts with a set note are a few hundred at most.
+  async listActSets(): Promise<ActSetRow[]> {
+    const rows = (this.check(
+      await this.db.from('performances').select('edition_id, artist_key, slot_id, name, set, sources').not('set', 'is', null).order('edition_id').limit(2000),
+      'listActSets',
+    ) ?? []) as any[];
+    return rows.map((r) => {
+      const quote = Array.isArray(r.sources) ? r.sources[0]?.quotedSpan : undefined;
+      return {
+        editionId: r.edition_id,
+        artistKey: r.artist_key,
+        ...(r.slot_id ? { slotId: r.slot_id } : {}),
+        name: r.name,
+        set: r.set,
+        ...(typeof quote === 'string' && quote ? { quote } : {}),
+      };
+    });
   }
 
   async listEditionArtistRefs(opts: { editionIds?: string[]; verifiedOnly?: boolean } = {}): Promise<EditionArtistRef[]> {

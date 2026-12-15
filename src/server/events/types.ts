@@ -117,6 +117,16 @@ export interface SeenAct {
   // The artist record this act points at (src/server/entities/). Filled from
   // the name on every save while names stay the source of truth.
   artistId?: string;
+  // Surprise guests: artists who came out unannounced during this act's set
+  // (docs/specs/surprise-guests.md). A modifier on the act, never a seen act
+  // of their own, so they never count as seeing the artist.
+  guests?: SeenGuest[];
+}
+
+export interface SeenGuest {
+  key: string; // normalized name, the same key as any act
+  name: string;
+  from: 'you' | 'lineup'; // you added it, or it came from the shared edition
 }
 
 // The weather where and when the event was, from the Open-Meteo archive

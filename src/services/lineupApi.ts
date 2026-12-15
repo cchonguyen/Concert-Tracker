@@ -273,6 +273,8 @@ export const eventsApi = {
   pollOne: (id: string) =>
     request<{ job: LookupJob | null; detailsStatus?: EventDetails['status'] }>(`/api/events/${encodeURIComponent(id)}/poll`),
   // The linked edition's shared Format and house rules. A member's change to a set Format comes back as proposed.
+  setActSet: (eventId: string, body: { artistKey: string; slotId?: string; set: string | null }) =>
+    request<{ personal: boolean; edition?: import('../server/lineup/types').Edition }>(`/api/events/${encodeURIComponent(eventId)}/set`, post(body)),
   setFormat: (eventId: string, body: { format?: string | null; houseRules?: string[] }) =>
     request<{ proposed: boolean; event?: LoggedEvent }>(`/api/events/${encodeURIComponent(eventId)}/format`, post(body)),
   verifyInference: (eventId: string, inferenceId: string) =>
@@ -1019,10 +1021,14 @@ export const canonicalApi = {
   // Series health (owner only): issues with one offer each, and the tap that applies one.
   seriesHealth: () => request<{ issues: SeriesHealthIssue[] }>('/api/manage/canonical/series-health'),
   // Owner only: editions that start on the same day at the same venue, for the edition merge.
+  setNotes: () => request<{ notes: import('../server/entities/setHealth').SetNote[] }>('/api/manage/canonical/set-notes'),
+  fixSetNote: (body: { editionId: string; artistKey: string; slotId?: string; fix: 'clear' | 'show' }) =>
+    request<{ ok: true }>('/api/manage/canonical/set-notes/fix', post(body)),
   editionDuplicates: () => request<{ groups: import('../server/entities/editionHealth').EditionDuplicateGroup[] }>('/api/manage/canonical/edition-duplicates'),
   // Owner only: shows not tied to their venue record, and the tap that ties those an existing venue matches.
   untiedEditions: () => request<{ editions: import('../server/entities/editionHealth').UntiedEdition[] }>('/api/manage/canonical/venue-ties'),
-  tieVenues: () => request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post({})),
+  tieVenues: (opts: { create?: boolean; ids?: string[] } = {}) =>
+    request<import('../server/entities/editionHealth').VenueTieResult>('/api/manage/canonical/venue-ties', post(opts)),
   tourNightNames: () => request<import('../server/entities/tourNames').TourNightPlan>('/api/manage/canonical/tour-night-names'),
   renameTourNights: () => request<import('../server/entities/tourNames').TourRenameResult>('/api/manage/canonical/tour-night-names', post({})),
   previewTourList: (text: string) => request<import('../server/entities/tourNamesImport').TourListPreview>('/api/manage/canonical/tour-list', post({ text })),

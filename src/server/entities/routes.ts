@@ -877,7 +877,7 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   });
 
   // Shows that name a venue but are not tied to its venue record. GET lists them; POST ties each one that matches an
-  // existing venue (logged, undoable) and lists the rest. Never creates a venue.
+  // existing venue (logged, undoable) and lists the rest. With create, the named shows get new venue records.
   router.get('/manage/canonical/venue-ties', ownerOnly as any, async (_req, res) => {
     try {
       const { untiedEditions } = await import('./editionHealth');
@@ -888,10 +888,41 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
     }
   });
 
-  router.post('/manage/canonical/venue-ties', ownerOnly as any, async (_req, res) => {
+  router.post('/manage/canonical/venue-ties', ownerOnly as any, async (req, res) => {
     try {
       const { tieUntiedEditions } = await import('./editionHealth');
-      res.json(await tieUntiedEditions(store));
+      const body = (req.body ?? {}) as { create?: unknown; ids?: unknown };
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === 'string').slice(0, 50) : undefined;
+      res.json(await tieUntiedEditions(store, { create: body.create === true, ...(ids ? { ids } : {}) }));
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Set notes that name no set type (docs/specs/special-set-types.md). GET lists them; POST fixes one act:
+  // fix 'clear' removes the note, 'show' keeps it as a Named show. Logged and undoable.
+  router.get('/manage/canonical/set-notes', ownerOnly as any, async (_req, res) => {
+    try {
+      const { setNotesToFix } = await import('./setHealth');
+      res.json({ notes: await setNotesToFix(store) });
+    } catch (err) {
+      logServerError('entitiesRouter', err);
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  router.post('/manage/canonical/set-notes/fix', ownerOnly as any, async (req, res) => {
+    try {
+      const fix = req.body?.fix === 'show' ? 'show' : req.body?.fix === 'clear' ? 'clear' : null;
+      const editionId = String(req.body?.editionId ?? '');
+      const artistKey = String(req.body?.artistKey ?? '');
+      if (!fix || !editionId || !artistKey) return res.status(400).json({ error: 'Which act, and which fix?' });
+      const slotId = typeof req.body?.slotId === 'string' && req.body.slotId ? String(req.body.slotId) : undefined;
+      const { fixSetNote } = await import('./setHealth');
+      const r = await fixSetNote(store, { editionId, artistKey, slotId, fix });
+      if (!r.ok) return res.status(r.status).json({ error: r.error });
+      res.json({ ok: true });
     } catch (err) {
       logServerError('entitiesRouter', err);
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
