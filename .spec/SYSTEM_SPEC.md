@@ -12,11 +12,13 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 
 ### 1. Scope
 - **Today:** an act's set is one free-text field (`set`), on the shared lineup (`performances.set`, migration 0030) and on each person's seen act (`logged_events.seen[].set`). It is filled from the lineup's own words by `readActName` (`src/server/lineup/actName.ts`: "(DJ Set)", "(Live)", "(Sunrise Set)", "pres. HOLO", ": Redux", a bare "DJ Set" suffix) and copied onto your seen act when you confirm. Event detail offers only two buttons, DJ Set and Live (`src/components/EventDetail.tsx`), and shows any other value as plain grey text. Badges already have "b2b on the bill" and "Sunrise set" (start 4 to 8 AM, `src/services/badges.ts`).
-- **Change:** a blank set means a normal set and shows nothing. No act is asked to be marked DJ or Live. A set is flagged only when it is special, and the flag has a type from a fixed list, mapped in code from the stored wording (no migration):
-  - Format twist: DJ set, Live, Hybrid, Acoustic or stripped, Orchestral.
-  - Time slot: Sunrise, Sunset, Opening, Closing, Extended or all night long.
-  - Concept: Alias or "presents" show, Throwback or classics, Album in full or anniversary, Genre or themed set, Debut or premiere show, Farewell.
-  - Surprise: Secret or unannounced set.
+- **Change:** a blank set means a normal set and shows nothing. No act is asked to be marked DJ or Live. A set is flagged only when it is special, and the flag has a type from a fixed list, mapped in code from the stored wording (no migration). List from the live data review (2026-12-15: 5,970 shared acts, about 150 with a set value, about 90 distinct wordings; 32 of 542 seen acts marked):
+  - How it is played: DJ set, Live, Hybrid, Acoustic or unplugged, Vinyl only, Audiovisual or in the round (A/V, 360, 5D, laser).
+  - When: Opening, Sunset (incl. daybreak), Sunrise, Closing, Extended (all night long, open to close), After hours.
+  - What is played: Genre set (keeps the genre word: House, Techno, Riddim, Hardstyle, K-Pop...), Throwback or classics, Anniversary or album show.
+  - Named show or alias ("presents" productions such as HOLO, CHROMA, Xtreme; keeps the show name).
+  - Left out (none found in the data): Debut, Farewell, Orchestral, Secret set.
+- **Not set types (found stored in `set`, about a third of values):** band credits ("Jaret Ray Reddick (Bowling For Soup)", "of dvsn", "Desert Hearts Crew"), "with MC" credits, "& Friends", causes and talks on Warped Tour ("PETA2", "Keep A Breast"), "Set 2" repeat slots, and one B2B pair. These move out of `set` (credit text or the Special Guests role), through `writeEdition`.
 - **Automatic sources:** words on a fetched or pasted lineup (already extracted; widen the keyword list), ticket emails' billed names, and set times (Sunrise, Opening, Closing and Extended worked out from start, end and stage order, labelled Inferred with the reason).
 - **Show:** a special-set pill on the act row, a "Special set" badge, and the count on the artist page.
 
