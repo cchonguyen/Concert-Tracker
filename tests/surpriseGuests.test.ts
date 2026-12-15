@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { LoggedEvent, SeenAct } from '../src/server/events/types.ts';
@@ -190,4 +191,26 @@ test('the CSV has a Guests column per host act, and Saw leaves guests out', () =
   const col = (h: string) => rows[0][header.indexOf(h)];
   assert.equal(col('Guests'), 'Madeon: Porter Robinson, Mother Mother');
   assert.equal(col('Saw'), 'Madeon');
+});
+
+// Slice 76.5: migration 0085 adds the shared guests column without breaking artist rename, merge or undo.
+const guestsSql = readFileSync(new URL('../supabase/migrations/0085_performance_guests.sql', import.meta.url), 'utf8');
+const guestsCode = guestsSql.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n');
+
+test('0085 adds performances.guests as a safe, re-runnable empty array column', () => {
+  assert.match(guestsCode, /add column if not exists guests jsonb not null default '\[\]'::jsonb/);
+  assert.match(guestsCode, /if not exists \(select 1 from pg_constraint where conname = 'performances_guests_is_array'\)/);
+  assert.match(guestsCode, /check \(jsonb_typeof\(guests\) = 'array'\)/);
+  const schemaPart = guestsCode.split('create or replace function')[0];
+  assert.doesNotMatch(schemaPart, /\b(drop|delete from|truncate|update)\b/i, 'schema change is additive only');
+});
+
+test('0085 keeps guests through artist changes and tolerates plans without them', () => {
+  assert.match(guestsCode, /'guests', coalesce\(p\.guests, '\[\]'::jsonb\)/, 'state check reads missing guests as []');
+  assert.match(guestsCode, /"set", guests\)/, 'canonical_artist_write inserts the guests column');
+  assert.match(guestsCode, /coalesce\(r\.guests, '\[\]'::jsonb\)/, 'old plans insert an empty list');
+});
+
+test('0085 adds only the guests column', () => {
+  assert.equal(guestsCode.match(/add column/g)?.length, 1);
 });
