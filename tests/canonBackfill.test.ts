@@ -147,7 +147,8 @@ test('a matching provisional edition is promoted to verified', async () => {
 
 test('existing editions get venue_id and subject_key where missing, nothing invented', async () => {
   const s = await fresh();
-  await writeEdition(s, { edition: edition({ id: 'a', key: 'k1', venue: 'The Hall', city: 'Austin' }), actor: 't', reason: 't' });
+  // An edition saved before saves tied shows to venues: seeded straight into the store, untied.
+  await s.upsertEdition(edition({ id: 'a', key: 'k1', venue: 'The Hall', city: 'Austin' }));
   await writeEdition(s, { edition: edition({ id: 'b', key: 'k2', seriesSlug: 'fest', name: 'Fest', startDate: undefined }), actor: 't', reason: 't' });
   await writeEdition(s, { edition: edition({ id: 'c', key: 'k3', status: 'draft' }), actor: 't', reason: 't' });
   const r = (await runCanonBackfill(s))!;
@@ -159,7 +160,7 @@ test('existing editions get venue_id and subject_key where missing, nothing inve
   assert.equal(by.b.venueId, undefined); // no venue text, no venue
   assert.equal(by.b.subjectKey, 'fest');
   assert.equal(by.c.subjectKey, undefined); // drafts are the owner's own and untouched
-  assert.equal((await s.listEditionChanges('a')).length, 2);
+  assert.equal((await s.listEditionChanges('a')).length, 1);
 });
 
 test('missed events and events already linked to an edition are not backfilled', async () => {
@@ -336,8 +337,9 @@ test('fillEdition hydrates the full edition via getEdition and preserves existin
     confidence: 1,
     sources: [],
   };
-  await writeEdition(s, {
-    edition: edition({
+  // Seeded straight into the store: an edition from before saves tied shows to venues.
+  await s.upsertEdition(
+    edition({
       id: 'e-perf',
       key: 'fest/2026',
       name: 'Fest With Perfs',
@@ -346,9 +348,7 @@ test('fillEdition hydrates the full edition via getEdition and preserves existin
       city: 'Austin',
       performances: [samplePerf],
     }),
-    actor: 'test',
-    reason: 'setup',
-  });
+  );
 
   let getEditionCalledForEPerf = false;
   const origGetEdition = s.getEdition.bind(s);

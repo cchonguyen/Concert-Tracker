@@ -630,6 +630,8 @@ export interface LineupStore {
   tourSuggest(q: TourStopQuery): Promise<TourStopCandidate[]>;
   // Every venue holding this normalized alias (empty when none). For the venue location rule, which reads all of them.
   listVenuesByAlias(aliasNormalized: string): Promise<CanonicalVenue[]>;
+  // The ids among these that at least one edition points at (venueResolve.ts prefers them over merged-away copies).
+  venueIdsInUse?(ids: string[]): Promise<Set<string>>;
   // Every shared venue record, for the venue name suggestions while typing (venueSuggest.ts). Shared records only.
   listCanonicalVenues(): Promise<CanonicalVenue[]>;
   // Idempotent on (alias, venue). A source's external ID already held by another venue throws ExternalIdConflictError.

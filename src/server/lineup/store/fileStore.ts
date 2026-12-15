@@ -2543,6 +2543,14 @@ export class FileLineupStore implements LineupStore {
     return ids.map((id) => state.venues?.[id]).filter((v): v is CanonicalVenue => Boolean(v)).map((v) => clone(v));
   }
 
+  async venueIdsInUse(ids: string[]): Promise<Set<string>> {
+    const state = await this.load();
+    const want = new Set(ids);
+    const out = new Set<string>();
+    for (const e of Object.values(state.editions)) if (e.venueId && want.has(e.venueId)) out.add(e.venueId);
+    return out;
+  }
+
   async listVenuesByAliases(aliasesNormalized: string[]): Promise<Map<string, CanonicalVenue[]>> {
     const state = await this.load();
     const out = new Map<string, CanonicalVenue[]>();

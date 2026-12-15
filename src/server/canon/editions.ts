@@ -9,6 +9,7 @@ import type { Edition, EditionChange, EditionPerformance, EditionWeekend, Infere
 import type { LineupStore } from '../lineup/store/types';
 import { runReserved } from '../lineup/budget';
 import { tidyPlace } from '../events/regions';
+import { needsVenueTie, tieVenue } from './venueResolve';
 import { editionVerified, verifyAct, type ActEvidence, type ActExpectation, type ActVerdict, type EditionFieldFacts } from './autoVerify';
 
 const FIELDS = [
@@ -99,8 +100,10 @@ export interface WriteEditionResult {
 export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditionInput): Promise<WriteEditionResult> {
   // Every save stores one form of country and keeps the state out of the city box (".spec/plans/data-hygiene.md").
   const tidied = tidyPlace(inputAsGiven.edition);
-  const rawInput = tidied === inputAsGiven.edition ? inputAsGiven : { ...inputAsGiven, edition: tidied };
-  const existing = rawInput.before !== undefined ? rawInput.before : await store.getEdition(rawInput.edition.id);
+  const placed = tidied === inputAsGiven.edition ? inputAsGiven : { ...inputAsGiven, edition: tidied };
+  const existing = placed.before !== undefined ? placed.before : await store.getEdition(placed.edition.id);
+  // A show that names a venue is tied to that venue's shared record, so shows at one place link to each other.
+  const rawInput = needsVenueTie(placed.edition, existing) ? { ...placed, edition: await tieVenueSafely(store, placed.edition, existing) } : placed;
   // An edition without a subtitle key keeps the stored one (0058), so it is not recorded as a removal.
   const input =
     rawInput.edition.subtitle === undefined && existing?.subtitle
@@ -149,6 +152,20 @@ export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditio
     }
   }
   return { changed: true, change };
+}
+
+// The venue record for a show whose venue text is new. A record left over from the old venue text is dropped first,
+// so a show never points at a place it no longer names. A failed lookup never fails the save: the show is saved
+// untied and the owner's "Tie shows to venues" button picks it up later.
+async function tieVenueSafely(store: LineupStore, edition: Edition, existing: Edition | null | undefined): Promise<Edition> {
+  const fresh: Edition = { ...edition };
+  if (existing && fresh.venueId && fresh.venueId === existing.venueId) delete fresh.venueId;
+  try {
+    return await tieVenue(store, fresh, { create: true });
+  } catch (err) {
+    console.warn(`venue tie for edition ${edition.id} skipped:`, err instanceof Error ? err.message : err);
+    return fresh;
+  }
 }
 
 // Writes one change record. A personal-field refusal is not retried; any other failure is retried once.
