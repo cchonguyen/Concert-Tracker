@@ -35,10 +35,11 @@ import { norm } from '../services/listImport';
 import { placeForVenue } from '../services/venuePlace';
 import { emptyPlaceFields, type VenueLocation } from '../server/canon/venueLocation';
 import { isSampleMode } from '../services/sampleMode';
-import { leaveB2b, pairB2b, seenSlots, SET_LABELS, setSolo, SlotAct, slotId, toSeenInput } from '../server/events/seen';
+import { addGuest, leaveB2b, pairB2b, removeGuest, seenSlots, SET_LABELS, setSolo, SlotAct, slotId, toSeenInput } from '../server/events/seen';
 import { SetPill, SetTypePicker } from './SetTypePicker';
 import { eventTitle, seriesList, seriesOffers, sharedSeriesName } from '../services/series';
 import { SuggestInput } from './SuggestInput';
+import { NameList } from './ui/NameList';
 import { FormatPicker } from './FormatPicker';
 import { BadgeRow } from './ui/BadgeRow';
 import { badgesFor } from '../services/badges';
@@ -1089,6 +1090,11 @@ const SeenActs: React.FC<{
       {s.role === 'headliner' && <Pill tone="highlight">Headliner</Pill>}
       {!s.role && inferredBilling[s.key] && <InferredRole inferred={inferredBilling[s.key]} />}
       {s.asSolo && <Pill>Solo</Pill>}
+      {!s.asSolo && s.guests?.length ? (
+        <span className="text-xs text-text-muted" title="Surprise guests: came out during this set. They don't count as seen.">
+          with <NameList names={s.guests.map((g) => g.name)} />
+        </span>
+      ) : null}
     </React.Fragment>
   );
   // Favourite sets: turning this on marks the set as a favourite.
@@ -1236,6 +1242,7 @@ const SeenActs: React.FC<{
             time={sets.get(editingAct.key)}
             sharedSet={sharedSets.get(editingAct.key)}
             onSharedSet={onSharedSet}
+            pastArtists={past}
             onChange={onChange}
             onRemoved={() => setEditing(null)}
           />
@@ -1254,13 +1261,21 @@ const ActEditor: React.FC<{
   time?: string;
   sharedSet?: string;
   onSharedSet?: (act: Seen, set: string | null) => void;
+  pastArtists?: string[];
   onChange: (seen: SeenPatch) => void;
   onRemoved: () => void;
-}> = ({ seen, act, actIndex, time, sharedSet, onSharedSet, onChange, onRemoved }) => {
+}> = ({ seen, act, actIndex, time, sharedSet, onSharedSet, pastArtists = [], onChange, onRemoved }) => {
   const toast = useToast();
   const [picking, setPicking] = useState(false);
+  const [guestDraft, setGuestDraft] = useState('');
   const targetIndex = actIndex !== undefined ? actIndex : seen.findIndex((s) => (s.id && act.id ? s.id === act.id : s.key === act.key));
   const key = act.key;
+  const actRef = act.id ?? act.key;
+  const addGuestNamed = (name: string) => {
+    const trimmed = name.trim();
+    if (trimmed) onChange(toPatch(addGuest(seen, actRef, trimmed)));
+    setGuestDraft('');
+  };
   const patchAct = (change: Partial<SeenPatch[number]>) =>
     onChange(toPatch(seen).map((s, i) => (i === targetIndex ? { ...s, ...change } : s)));
   const partners = seen.filter((s, i) => i !== targetIndex && act.b2b?.includes(s.key));
@@ -1340,6 +1355,41 @@ const ActEditor: React.FC<{
           </div>
         )}
         <p className="text-xs text-text-muted">Both still count as seen, each with full credit.</p>
+      </section>
+      <section className="space-y-2">
+        <h4 className={sectionTitle}>Surprise guests</h4>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(act.guests ?? []).map((g) => (
+            <span key={g.key} className="inline-flex items-center gap-1 rounded-full bg-surface-3 py-1 pl-2.5 pr-1 text-sm text-text">
+              {g.name}
+              <button
+                type="button"
+                onClick={() => onChange(toPatch(removeGuest(seen, actRef, g.key)))}
+                aria-label={`Remove ${g.name} as a guest`}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-text-muted hover:text-text"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+          {!act.guests?.length && <span className="text-xs text-text-muted">No one yet.</span>}
+        </div>
+        <SuggestInput
+          value={guestDraft}
+          suggestions={pastArtists.filter((n) => norm(n) !== key && !(act.guests ?? []).some((g) => g.key === norm(n)))}
+          onPick={addGuestNamed}
+          onChange={(e) => setGuestDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addGuestNamed(guestDraft);
+            }
+          }}
+          placeholder="Who came out during this set?"
+          aria-label={`Add a surprise guest during ${act.name}'s set`}
+          className="w-full rounded-control border border-line bg-surface-2 px-3 py-1.5 text-sm text-text placeholder-text-faint focus:border-accent focus:outline-none"
+        />
+        <p className="text-xs text-text-muted">An unannounced appearance, like a vocalist or a cameo. It links to their artist page and doesn't count as seeing them.</p>
       </section>
       {partners.length > 0 && (
         <section className="space-y-1.5">

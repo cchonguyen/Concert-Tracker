@@ -139,3 +139,12 @@ test('merging a host act keeps its guests', async () => {
   assert.equal(seen.length, 1);
   assert.deepEqual(seen[0].guests?.map((g) => g.name).sort(), ['Porter Robinson', 'San Holo']);
 });
+
+// ---- 76.3: guests share the act autocomplete ------------------------------
+import { pastArtistNames } from '../src/services/format.ts';
+
+test('guest names join the act autocomplete list', () => {
+  const names = pastArtistNames([night('b', [{ ...madeon, guests: [guestOf('Porter Robinson')] }])]);
+  assert.ok(names.includes('Porter Robinson'));
+  assert.ok(names.includes('Madeon'));
+});

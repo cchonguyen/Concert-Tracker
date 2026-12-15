@@ -104,7 +104,9 @@ function pastNames(names: string[][]): string[] {
 }
 
 // Acts you've seen and people you went with, across your events.
-export const pastArtistNames = (events: LoggedEvent[]) => pastNames(events.map((e) => e.seen.map((s) => s.name)));
+// Acts and surprise guests share one list, so a guest autocompletes like any act.
+export const pastArtistNames = (events: LoggedEvent[]) =>
+  pastNames(events.map((e) => e.seen.flatMap((s) => [s.name, ...(s.guests ?? []).map((g) => g.name)])));
 export const pastCompanionNames = (events: LoggedEvent[]) => pastNames(events.map((e) => e.companions));
 export const pastSets = (events: LoggedEvent[]) =>
   pastNames(
