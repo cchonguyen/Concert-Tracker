@@ -8,7 +8,7 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
 - Design system: [docs/design-system/design-system.json](../docs/design-system/design-system.json)
 - Active & `AGENTS.md`-referenced specs: [docs/README.md](../docs/README.md)
 
-## Scope brief: special set types (triage 2026-12-15, waiting for Charlie's answers)
+## Scope brief: special set types (triage 2026-12-15; Charlie answered sources, sharing and buttons; type list awaiting his OK)
 
 ### 1. Scope
 - **Today:** an act's set is one free-text field (`set`), on the shared lineup (`performances.set`, migration 0030) and on each person's seen act (`logged_events.seen[].set`). It is filled from the lineup's own words by `readActName` (`src/server/lineup/actName.ts`: "(DJ Set)", "(Live)", "(Sunrise Set)", "pres. HOLO", ": Redux", a bare "DJ Set" suffix) and copied onto your seen act when you confirm. Event detail offers only two buttons, DJ Set and Live (`src/components/EventDetail.tsx`), and shows any other value as plain grey text. Badges already have "b2b on the bill" and "Sunrise set" (start 4 to 8 AM, `src/services/badges.ts`).
@@ -19,7 +19,8 @@ The full spec lives in the project docs and the feature specs under `docs/specs/
   - Named show or alias ("presents" productions such as HOLO, CHROMA, Xtreme; keeps the show name).
   - Left out (none found in the data): Debut, Farewell, Orchestral, Secret set.
 - **Not set types (found stored in `set`, about a third of values):** band credits ("Jaret Ray Reddick (Bowling For Soup)", "of dvsn", "Desert Hearts Crew"), "with MC" credits, "& Friends", causes and talks on Warped Tour ("PETA2", "Keep A Breast"), "Set 2" repeat slots, and one B2B pair. These move out of `set` (credit text or the Special Guests role), through `writeEdition`.
-- **Automatic sources:** words on a fetched or pasted lineup (already extracted; widen the keyword list), ticket emails' billed names, and set times (Sunrise, Opening, Closing and Extended worked out from start, end and stage order, labelled Inferred with the reason).
+- **Automatic sources (Charlie 2026-12-15):** only the lineup's own words (fetched or pasted lineups, ticket emails' billed names). Nothing is worked out from set times, so a time-slot type appears only when the bill says it.
+- **Shared (Charlie 2026-12-15):** the flag lives on the shared edition's act like other shared edits (owner wins, logged, undoable) and shows for every member who saw that act. DJ Set and Live stay as buttons in the act editor, alongside the bigger list.
 - **Show:** a special-set pill on the act row, a "Special set" badge, and the count on the artist page.
 
 ### 2. Do NOT build
