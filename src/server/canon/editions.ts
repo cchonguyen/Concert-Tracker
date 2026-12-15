@@ -8,6 +8,7 @@
 import type { Edition, EditionChange, EditionPerformance, EditionWeekend, InferenceField } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { runReserved } from '../lineup/budget';
+import { tidyPlace } from '../events/regions';
 import { editionVerified, verifyAct, type ActEvidence, type ActExpectation, type ActVerdict, type EditionFieldFacts } from './autoVerify';
 
 const FIELDS = [
@@ -91,7 +92,10 @@ export interface WriteEditionResult {
   change?: EditionChange;
 }
 
-export async function writeEdition(store: LineupStore, rawInput: WriteEditionInput): Promise<WriteEditionResult> {
+export async function writeEdition(store: LineupStore, inputAsGiven: WriteEditionInput): Promise<WriteEditionResult> {
+  // Every save stores one form of country and keeps the state out of the city box (".spec/plans/data-hygiene.md").
+  const tidied = tidyPlace(inputAsGiven.edition);
+  const rawInput = tidied === inputAsGiven.edition ? inputAsGiven : { ...inputAsGiven, edition: tidied };
   const existing = rawInput.before !== undefined ? rawInput.before : await store.getEdition(rawInput.edition.id);
   // An edition without a subtitle key keeps the stored one (0058), so it is not recorded as a removal.
   const input =

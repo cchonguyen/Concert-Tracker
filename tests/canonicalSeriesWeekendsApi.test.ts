@@ -348,7 +348,7 @@ test('editEditionFacts validates weekends, attaches/detaches seriesSlug, and upd
     assert.equal(updated.seriesName, 'Coachella');
     assert.equal(updated.seriesBrand, 'Goldenvoice');
     assert.equal(updated.region, 'CA');
-    assert.equal(updated.country, 'US');
+    assert.equal(updated.country, 'United States'); // writeEdition stores one country form
     assert.equal(updated.startDate, '2024-04-12');
     assert.equal(updated.endDate, '2024-04-21');
     assert.deepEqual(updated.weekends?.map((w) => w.weekend), [1, 2]);

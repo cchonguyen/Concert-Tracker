@@ -4,6 +4,7 @@ import { Edition, EditionHeader, EditionPerformance, EditionWeekend } from './ty
 import { isBilling, Billing } from './billing';
 import { normalizeName, seriesSlugFor } from './text';
 import { writeEdition } from '../canon/editions';
+import { tidyPlace } from '../events/regions';
 
 // Canonical confirm (spec Phase 2a). The owner curates an edition directly.
 // It writes only the shared catalog (event_editions, performances,
@@ -192,13 +193,15 @@ export async function confirmCanonicalEdition(store: LineupStore, input: Canonic
     else if (!sameAct(prev, act)) byKey.set(act.artistKey, { ...act, sources: keepSources(prev, act) });
   }
 
+  // Compared in the form writeEdition stores, so "San Francisco, CA" or "USA" is not a conflict with the tidy value.
+  const place = tidyPlace({ city: input.city, country: input.country });
   const facts: Record<'name' | 'startDate' | 'endDate' | 'venue' | 'city' | 'country', string | undefined> = {
     name: input.name,
     startDate: input.startDate,
     endDate: input.endDate,
     venue: input.venue,
-    city: input.city,
-    country: input.country,
+    city: place.city,
+    country: place.country,
   };
   const merged: Record<string, string | undefined> = {
     name: existing?.name,

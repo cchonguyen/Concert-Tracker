@@ -142,3 +142,13 @@ export function splitEventCity<
   if (src && next.country !== e.country) next.sources.country = src;
   return next;
 }
+
+// One stored form for an edition's place: "US", "USA" and the like become "United States" (Canada and the
+// United Kingdom likewise), and a "City, ST" city box is split into city and state, with the state's country
+// filled only when none is stored. Only rearranges what was written; any other country stays as typed.
+export function tidyPlace<T extends PlaceParts>(place: T): T {
+  const split = splitCity(place);
+  const country = normalizeCountryDisplay(split.country);
+  const next = { ...place, ...split, ...(country !== undefined ? { country } : {}) };
+  return next.city === place.city && next.region === place.region && next.country === place.country ? place : next;
+}
