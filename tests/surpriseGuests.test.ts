@@ -148,3 +148,26 @@ test('guest names join the act autocomplete list', () => {
   assert.ok(names.includes('Porter Robinson'));
   assert.ok(names.includes('Madeon'));
 });
+
+// ---- 76.4: guests in the Artists list -------------------------------------
+import { artistSummaries, groupArtists, sortArtists } from '../src/services/artists.ts';
+
+test('a guest appearance never counts as seen, and guest-only artists are listed only when asked', () => {
+  const porter = { key: 'porter robinson', name: 'Porter Robinson', from: 'you' as const };
+  const events = [
+    { ...night('a', [porter]), startDate: '2024-05-01' },
+    { ...night('b', [{ ...madeon, guests: [guestOf('Porter Robinson'), guestOf('Mother Mother')] }]), startDate: '2025-05-01' },
+  ];
+  const plain = artistSummaries(events);
+  const p = plain.find((a) => a.key === 'porter robinson')!;
+  assert.equal(p.events.length, 1);
+  assert.deepEqual(p.guestAt.map((g) => g.host), ['Madeon']);
+  assert.equal(plain.some((a) => a.key === 'mother mother'), false);
+
+  const all = artistSummaries(events, { guests: true });
+  const mm = all.find((a) => a.key === 'mother mother')!;
+  assert.equal(mm.events.length, 0);
+  assert.equal(mm.guestAt.length, 1);
+  assert.equal(sortArtists(all, 'recent').at(-1)!.key, 'mother mother');
+  assert.equal(groupArtists(all, 'most').at(-1)!.label, 'Guest appearances only');
+});

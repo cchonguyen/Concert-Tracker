@@ -202,6 +202,11 @@ const ArtistRow: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpenE
         <span className="truncate text-sm font-medium text-text">{a.name}</span>
         {a.favourites > 0 && <Heart className="h-3 w-3 shrink-0 fill-current text-bad" aria-label="Favorite set" />}
         {a.headlined > 0 && <Crown className="h-3 w-3 shrink-0 text-warn" aria-label="Headliner" />}
+        {a.guestAt.length > 0 && (
+          <span className="shrink-0 text-[11px] text-text-muted" title="Came out as a surprise guest during another act's set. Not counted as seen.">
+            Guest {a.guestAt.length}×
+          </span>
+        )}
         {orbits?.length && nameOf && onOpenOrbit ? <OrbitPill orbits={orbits} nameOf={nameOf} onOpen={onOpenOrbit} nested /> : null}
       </span>
       {genre?.genres.length ? (
@@ -283,8 +288,13 @@ const ArtistCard: React.FC<ArtistProps> = ({ artist: a, genre, portraits, onOpen
           </p>
         )}
 
-        {(a.headlined > 0 || a.supported > 0 || a.favourites > 0) && (
+        {(a.headlined > 0 || a.supported > 0 || a.favourites > 0 || a.guestAt.length > 0) && (
           <div className="flex flex-wrap gap-1.5">
+            {a.guestAt.length > 0 && (
+              <span title={a.guestAt.map((g) => `During ${g.host}'s set`).join('\n')}>
+                <UiPill>{a.guestAt.length === 1 ? 'Guest appearance' : `Guest appearance ×${a.guestAt.length}`}</UiPill>
+              </span>
+            )}
             {a.favourites > 0 && (
               <Pill
                 icon={<Heart className="h-3 w-3 fill-current text-bad" />}
@@ -401,7 +411,7 @@ export const ArtistsView: React.FC<ArtistsViewProps> = ({ events, onOpenEvent, o
     setDensityState(d);
     remember(VIEW_KEY, d);
   };
-  const artists = useMemo(() => artistSummaries(events), [events]);
+  const artists = useMemo(() => artistSummaries(events, { guests: true }), [events]);
   const portraits = useMemberPortraits(artists.length);
   // Genres are optional: without them (or before 0013 is applied) the view is unchanged.
   const [genreData, setGenreData] = useState<Pick<GenresList, 'genres' | 'vocabulary' | 'map'> | null>(null);
