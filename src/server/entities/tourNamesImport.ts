@@ -4,7 +4,7 @@
 // Apply moves each night into the tour's series (made when missing: kind tour, brand = artist, qualifier = tour)
 // and names it "<tour> – <city>", each through writeEdition; series changes go through saveSeriesLogged. All undoable.
 import { parseCsv } from '../../services/listImport';
-import type { EditionHeader, SeriesRecord } from '../lineup/types';
+import type { Edition, EditionHeader, SeriesRecord } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { normalizeName } from '../lineup/normalizeName';
 import { seriesSlugFor } from '../lineup/text';
@@ -208,12 +208,15 @@ export async function applyTourList(store: LineupStore, text: string): Promise<T
         }
         seriesReady = true;
       }
-      const full = await store.getEdition(night.editionId);
+      const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+      const raw = headerOnly ? await store.getEditionHeader!(night.editionId) : await store.getEdition(night.editionId);
+      const full: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
       if (!full) continue;
       if (full.seriesSlug === g.seriesSlug && full.name === night.to) continue;
       const w = await writeEdition(store, {
         edition: { ...full, seriesSlug: g.seriesSlug, seriesName: g.seriesName, name: night.to, updatedAt: new Date().toISOString() },
         before: full,
+        ...(headerOnly ? { headerOnly: true } : {}),
         actor: TOUR_LIST_ACTOR,
         reason: `tour name "${g.tour}" from ${night.sourceUrl} (Tour names)`,
       });

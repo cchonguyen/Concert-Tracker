@@ -11,13 +11,16 @@ export async function setEditionCancelled(
   store: LineupStore,
   input: { editionId: string; cancelled: boolean; actor: string; reason?: string },
 ): Promise<CancelResult> {
-  const existing = await store.getEdition(input.editionId);
+  const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+  const raw = headerOnly ? await store.getEditionHeader!(input.editionId) : await store.getEdition(input.editionId);
+  const existing: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
   if (!existing) return { ok: false, reason: 'unknown' };
   if (!!existing.cancelled === input.cancelled) return { ok: true, changed: false, changeId: null, edition: existing };
   const edition: Edition = { ...existing, cancelled: input.cancelled ? true : null, updatedAt: new Date().toISOString() };
   const result = await writeEdition(store, {
     edition,
     before: existing,
+    ...(headerOnly ? { headerOnly: true } : {}),
     actor: input.actor,
     reason: input.reason ?? (input.cancelled ? 'marked cancelled by owner' : 'cancelled mark cleared by owner'),
   });
