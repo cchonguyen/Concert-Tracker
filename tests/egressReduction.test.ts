@@ -382,3 +382,24 @@ test('guardrail: no new full-table list().find/filter anti-patterns added in src
   );
 });
 
+test('getReviewItem reads a single row by primary key instead of scanning review_queue', async () => {
+  const { fake } = recordingDb();
+  fake.seed(
+    'review_queue',
+    Array.from({ length: 300 }, (_, i) => ({
+      id: `rq-${i}`,
+      kind: 'format_suggestion',
+      edition_id: `ed-${i}`,
+      payload: { format: 'club_night', quote: 'x'.repeat(300) },
+      status: 'open',
+      created_at: NOW.toISOString(),
+    })),
+  );
+
+  const store = new SupabaseLineupStore(fake.db as any);
+  const item = await store.getReviewItem('rq-42');
+  assert.equal(item?.id, 'rq-42');
+  assert.equal(fake.rowsRead.n, 1, 'should read exactly 1 row');
+  assert.ok(fake.bytesRead.n < 1_000, `expected <1 KB, read ${fake.bytesRead.n} bytes`);
+});
+
