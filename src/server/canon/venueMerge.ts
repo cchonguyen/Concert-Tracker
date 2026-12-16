@@ -121,7 +121,9 @@ export async function applyVenueMerge(
       result.left++;
       continue;
     }
-    const edition = await store.getEdition(h.id);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(h.id) : await store.getEdition(h.id);
+    const edition: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     if (!edition || !edition.venueId || !dropSet.has(edition.venueId)) continue;
     const next: Edition = { ...edition, venueId: keep.id, updatedAt: new Date().toISOString() };
     // Only empty place fields are filled; the edition's own city, state and country are never changed.
@@ -132,6 +134,7 @@ export async function applyVenueMerge(
     const w = await writeEdition(store, {
       edition: next,
       before: edition,
+      ...(headerOnly ? { headerOnly: true } : {}),
       actor,
       reason: `Venue merge: "${from.name}" (${from.id}) into "${keep.name}" (${keep.id})`,
     });

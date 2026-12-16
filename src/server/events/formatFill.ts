@@ -98,7 +98,9 @@ export async function applyFormatFill(
       result.left++;
       continue;
     }
-    const edition = await store.getEdition(id);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(id) : await store.getEdition(id);
+    const edition: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     // Never over a Format someone set since the preview.
     const guess = edition && !edition.format ? guessForEdition(edition, labels) : null;
     if (!edition || !guess) {
@@ -111,7 +113,13 @@ export async function applyFormatFill(
       format: guess.format,
       formatReason: { by: guess.by, reason: guess.reason, inputs: guess.inputs },
     };
-    const w = await writeEdition(store, { edition: next, before: edition, actor: FORMAT_GUESS_ACTOR, reason: `Format guess: ${guess.reason}` });
+    const w = await writeEdition(store, {
+      edition: next,
+      before: edition,
+      ...(headerOnly ? { headerOnly: true } : {}),
+      actor: FORMAT_GUESS_ACTOR,
+      reason: `Format guess: ${guess.reason}`,
+    });
     result.filled.push({ editionId: id, format: guess.format, changeId: w.change?.id ?? null });
   }
   return result;
