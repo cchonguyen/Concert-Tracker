@@ -41,3 +41,13 @@ Series are read slim rather than by name: festival names match after `normalizeN
 aliases), which a database filter cannot reproduce, and a missed match would create a duplicate series. So the
 festival series are read in one call with only the matched fields (no edition counts, no tours), and organizers
 and their aliases are read by kind.
+
+## Update (2026-12-15): Dual free-tier budget (subrequests + egress)
+
+Optimizing solely for Cloudflare's 45-subrequest cap can unintentionally multiply Supabase's 5 GB/month uncached
+egress cap (e.g., reading a whole table in 1 subrequest on every round of a multi-round batch loop, or running full
+`writeEdition` calls that read, delete, and re-insert `performances` on metadata-only edits). `tests/helpers/fakeSupabase.ts`
+now tracks column-projected `bytesRead.n` alongside subrequests, `tests/bulkBudgetReal.test.ts` and
+`tests/importBudgetReal.test.ts` enforce both subrequest and byte ceilings, `tests/egressReduction.test.ts` enforces
+static ratchets against `SELECT *` on fat-JSONB tables and `list*().find()`/`filter()` anti-patterns, and
+`.agents/rules/free-tier-budgets.md` + `.claude/project-rules.md` encode the dual-budget rules for all future work.
