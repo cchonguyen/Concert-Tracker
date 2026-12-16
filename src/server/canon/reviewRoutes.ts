@@ -52,7 +52,7 @@ export function canonReviewRouter(store: LineupStore): Router {
   // Loads an open item of the wanted kind, or throws a clear 4xx.
   async function openItem(id: string, kind: ReviewQueueKind): Promise<ReviewQueueItem> {
     if (!ID.test(id)) throw new HttpError(400, 'That is not a valid item id.');
-    const item = (await store.listReviewItems()).find((r) => r.id === id);
+    const item = store.getReviewItem ? await store.getReviewItem(id) : (await store.listReviewItems()).find((r) => r.id === id);
     if (!item) throw new HttpError(404, 'No such review item.');
     if (item.kind !== kind) throw new HttpError(400, `That item is a ${item.kind} item, not ${kind}.`);
     if (item.status !== 'open') throw new HttpError(409, 'That item is already closed.');
@@ -181,7 +181,9 @@ export function canonReviewRouter(store: LineupStore): Router {
 
   router.post('/canon/review/:id/dismiss', guard(async (req, res) => {
     if (!ID.test(req.params.id)) throw new HttpError(400, 'That is not a valid item id.');
-    const item = (await store.listReviewItems()).find((r) => r.id === req.params.id);
+    const item = store.getReviewItem
+      ? await store.getReviewItem(req.params.id)
+      : (await store.listReviewItems()).find((r) => r.id === req.params.id);
     if (!item) throw new HttpError(404, 'No such review item.');
     if (item.status !== 'open') throw new HttpError(409, 'That item is already closed.');
     await close(item.id, 'dismissed');

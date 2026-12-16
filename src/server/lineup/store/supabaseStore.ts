@@ -3286,6 +3286,18 @@ export class SupabaseLineupStore implements LineupStore {
     }));
   }
 
+  async getReviewItem(id: string): Promise<ReviewQueueItem | null> {
+    const r = this.check(
+      await this.db.from('review_queue').select('*').eq('id', id).maybeSingle(),
+      'getReviewItem (apply 0041_shared_occurrences.sql)',
+    ) as any | null;
+    if (!r) return null;
+    return {
+      id: r.id, kind: r.kind, editionId: r.edition_id ?? undefined, eventId: r.event_id ?? undefined, payload: r.payload ?? {},
+      status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined, resolvedBy: r.resolved_by ?? undefined,
+    };
+  }
+
   async resolveReviewItem(id: string, resolvedBy: string, status: string): Promise<boolean> {
     const rows = this.check(
       await this.db.from('review_queue').update({ status, resolved_by: resolvedBy, resolved_at: new Date().toISOString() }).eq('id', id).eq('status', 'open').select('id'),

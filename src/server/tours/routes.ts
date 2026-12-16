@@ -238,7 +238,10 @@ export function tourRouter(store: LineupStore): Router {
       if (!mode) return res.status(400).json({ error: 'Choose to add it to the tour, or as its own show.' });
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
       if (!name || name.length > 120) return res.status(400).json({ error: 'Give the night a name (up to 120 characters).' });
-      const item = (await store.listReviewItems({ status: 'open', kind: 'tour_stop' })).find((r) => r.id === id);
+      const rawItem = store.getReviewItem
+        ? await store.getReviewItem(id)
+        : (await store.listReviewItems({ status: 'open', kind: 'tour_stop' })).find((r) => r.id === id);
+      const item = rawItem && rawItem.status === 'open' && rawItem.kind === 'tour_stop' ? rawItem : undefined;
       if (!item) return res.status(404).json({ error: 'No open missing-night report with that id.' });
       if (!isMissingNightPayload(item.payload)) return res.status(400).json({ error: 'This report is missing its date or series.' });
       const member = currentMember();

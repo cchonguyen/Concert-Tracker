@@ -690,6 +690,8 @@ export interface LineupStore {
   enqueueReview?(i: { kind: ReviewQueueKind; editionId?: string; eventId?: string; payload: Record<string, unknown> }): Promise<ReviewQueueItem>;
   // Oldest first.
   listReviewItems(q?: { status?: string; kind?: ReviewQueueKind }): Promise<ReviewQueueItem[]>;
+  // Single-row lookup by primary key: avoids downloading the whole review_queue table to act on one item.
+  getReviewItem?(id: string): Promise<ReviewQueueItem | null>;
   // Closes an open item. False when it is unknown or no longer open.
   resolveReviewItem(id: string, resolvedBy: string, status: string): Promise<boolean>;
   // Folds dropId into keepId (the 0042 merge_editions function in Supabase). Returns the counts moved.
