@@ -6,6 +6,7 @@ import { PosterHeading } from './components/ui/PosterHeading';
 import { PostIt } from './components/ui/PostIt';
 import { meApi } from './services/lineupApi';
 import { activateSample, startMode, type Start } from './services/sampleMode';
+import { nextQuotaResetLabels } from './shared/quotaReset';
 
 const QUOTA_CACHE_KEY = 'stubsets:db_quota_until';
 const QUOTA_CACHE_MS = 5 * 60 * 1000;
@@ -82,15 +83,16 @@ export function Boot() {
   if (boot.phase === 'checking') return <p className="p-6 text-sm text-text-muted">Loading…</p>;
   if (boot.phase === 'error') {
     if (boot.code === 'db_quota_exceeded') {
+      const reset = nextQuotaResetLabels();
       return (
         <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-4 text-text">
           <PosterHeading as={1} size="lg" second="paused.">
             StubSets is temporarily
           </PosterHeading>
-          <PostIt tone="paper" title="Temporarily down until Dec 21, 2026">
+          <PostIt tone="paper" title={`Temporarily down until ${reset.short}`}>
             <p>
               Our database hit its monthly bandwidth limit, so StubSets is temporarily down until{' '}
-              <strong>December 21, 2026</strong>. Your archive and events are safe — nothing has been lost, and sample
+              <strong>{reset.long}</strong>. Your archive and events are safe — nothing has been lost, and sample
               data is never shown in its place. Please return then.
             </p>
           </PostIt>

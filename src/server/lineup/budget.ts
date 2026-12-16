@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { nextQuotaResetLabels } from '../../shared/quotaReset';
 
 // Per-invocation subrequest budget. Every invocation (one HTTP request, one
 // queue message, one cron run) gets its own budget. External fetches and
@@ -26,8 +27,12 @@ export class DatabaseQuotaExceeded extends Error {
   }
 }
 
-export const DATABASE_QUOTA_MESSAGE =
-  'StubSets is temporarily paused until December 21, 2026 because its database monthly bandwidth limit was reached. Your data is safe — please check back then.';
+export function databaseQuotaMessage(now: Date = new Date()): string {
+  const { long } = nextQuotaResetLabels(now);
+  return `StubSets is temporarily paused until ${long} because its database monthly bandwidth limit was reached. Your data is safe — please check back then.`;
+}
+
+export const DATABASE_QUOTA_MESSAGE = databaseQuotaMessage();
 
 const DATABASE_QUOTA_CACHE_MS = 60_000;
 let databaseQuotaBlockedUntil = 0;
