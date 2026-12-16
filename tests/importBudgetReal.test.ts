@@ -24,9 +24,10 @@ function stores() {
 test('festivals dry run of a 30-row file fits one Workers Free request', async () => {
   const { fake, store, brands } = stores();
   const run = await inWorkerBudget(() => dryRunFestivals(store, brands, FILE, { organizations: store }));
-  console.log(`festivals dry run: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read`);
+  console.log(`festivals dry run: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read, ${Math.round(fake.bytesRead.n / 1024)} KB`);
   assert.equal(run.error, undefined, String(run.error));
   assert.ok(run.used <= 41, `${run.used} subrequests`);
+  assert.ok(fake.bytesRead.n <= 450_000, `${fake.bytesRead.n} bytes read`);
 });
 
 test('festivals save of one row on the real stores fits one Workers Free request', async () => {
@@ -38,12 +39,13 @@ test('festivals save of one row on the real stores fits one Workers Free request
       now: '2026-12-14T08:00:00.000Z', newId: () => `id-${++n}`,
     }),
   );
-  console.log(`festivals one row (real store): ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read; ${fake.calls.join(', ')}`);
+  console.log(`festivals one row (real store): ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read, ${Math.round(fake.bytesRead.n / 1024)} KB; ${fake.calls.join(', ')}`);
   assert.equal(run.error, undefined, String(run.error));
   assert.ok(run.used <= 41, `${run.used} subrequests`);
   // 66.4: festival series without the summary function's edition counts, and organizations only.
   assert.ok(!fake.calls.includes('rpc list_canonical_series_summary'), 'no series summary (edition counts) on save');
   assert.ok(fake.rowsRead.n < 1914, `${fake.rowsRead.n} rows read (1,914 before 66.4)`);
+  assert.ok(fake.bytesRead.n <= 230_000, `${fake.bytesRead.n} bytes read`);
 });
 
 test('festivals catalog read keeps organizations only and festival series', async () => {
@@ -90,10 +92,11 @@ test('tour dry run of an 86-night file fits one Workers Free request', async () 
     const r = await post('/manage/canonical/tours/import/dry-run', { seriesName: 'Test 2026 World Tour', csv: TOUR });
     return { status: r.status, body: (await r.json()) as any };
   });
-  console.log(`tour dry run: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read`);
+  console.log(`tour dry run: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read, ${Math.round(fake.bytesRead.n / 1024)} KB`);
   assert.equal(run.error, undefined, String(run.error));
   assert.equal(run.value!.status, 200, JSON.stringify(run.value!.body).slice(0, 300));
   assert.ok(run.used <= 41, `${run.used} subrequests`);
+  assert.ok(fake.bytesRead.n <= 475_000, `${fake.bytesRead.n} bytes read`);
 });
 
 test('tour save of 3 nights fits one Workers Free request', async () => {
@@ -102,8 +105,9 @@ test('tour save of 3 nights fits one Workers Free request', async () => {
     const r = await post('/manage/canonical/tours/import/commit', { seriesName: 'Test 2026 World Tour', csv: TOUR, lines: [2, 3, 4] });
     return { status: r.status, body: (await r.json()) as any };
   });
-  console.log(`tour save 3 nights: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read`);
+  console.log(`tour save 3 nights: ${run.used} subrequests, ${Math.round(run.cpuMs)} ms CPU, ${fake.rowsRead.n} rows read, ${Math.round(fake.bytesRead.n / 1024)} KB`);
   assert.equal(run.error, undefined, String(run.error));
   assert.equal(run.value!.status, 200, JSON.stringify(run.value!.body).slice(0, 300));
   assert.ok(run.used <= 45, `${run.used} subrequests`);
+  assert.ok(fake.bytesRead.n <= 190_000, `${fake.bytesRead.n} bytes read`);
 });
