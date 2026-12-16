@@ -40,7 +40,9 @@ export async function setEditionFormat(
   choice: FormatChoice,
   who: { role: 'owner' | 'member'; userId?: string },
 ): Promise<FormatWriteResult> {
-  const edition = await store.getEdition(editionId);
+  const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+  const raw = headerOnly ? await store.getEditionHeader!(editionId) : await store.getEdition(editionId);
+  const edition: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
   if (!edition) return { ok: false, status: 404, error: 'That edition was not found.' };
   const owner = who.role === 'owner';
   const formatTaken = choice.format !== undefined && edition.format != null && edition.format !== choice.format;
@@ -70,7 +72,7 @@ export async function setEditionFormat(
     ...(choice.houseRules !== undefined ? { houseRules: choice.houseRules.length ? choice.houseRules : null } : {}),
   };
   const actor = owner ? 'owner' : `member:${who.userId ?? 'unknown'}`;
-  await writeEdition(store, { edition: next, before: edition, actor, reason: 'format' });
+  await writeEdition(store, { edition: next, before: edition, ...(headerOnly ? { headerOnly: true } : {}), actor, reason: 'format' });
   return { ok: true, applied: true, edition: next };
 }
 

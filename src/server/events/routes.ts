@@ -352,7 +352,11 @@ export function eventsRouter(deps: PipelineDeps, runner: EventsRunner, finders: 
       const jobIdsFromEvents = events.map((e) => e.lineupJobId).filter((id): id is string => Boolean(id));
       const missedIds = ids.filter((_, idx) => !eventLookups[idx]);
       const allJobIds = [...new Set([...jobIdsFromEvents, ...missedIds])];
-      const jobs = allJobIds.length ? await deps.store.getJobs(allJobIds) : [];
+      const jobs = allJobIds.length
+        ? deps.store.getJobSummaries
+          ? await deps.store.getJobSummaries(allJobIds)
+          : await deps.store.getJobs(allJobIds)
+        : [];
       for (const e of events) {
         if (e.lineupJobId) {
           const j = jobs.find((job) => job.id === e.lineupJobId);

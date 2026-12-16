@@ -1,6 +1,6 @@
 // Rename tour nights to "<tour> – <city>" (docs/specs/tour-names.md). Only names the app made are replaced; a name
 // with its own words is listed and kept. Each rename goes through writeEdition (logged, undoable).
-import type { EditionHeader, SeriesRecord } from '../lineup/types';
+import type { Edition, EditionHeader, SeriesRecord } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { writeEdition } from '../canon/editions';
 import { WRITE_COST } from '../canon/venueFill';
@@ -91,11 +91,14 @@ export async function renameTourNights(store: LineupStore): Promise<TourRenameRe
       result.left++;
       continue;
     }
-    const full = await store.getEdition(item.id);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(item.id) : await store.getEdition(item.id);
+    const full: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     if (!full || full.name !== item.from) continue;
     const w = await writeEdition(store, {
       edition: { ...full, name: item.to, updatedAt: new Date().toISOString() },
       before: full,
+      ...(headerOnly ? { headerOnly: true } : {}),
       actor: TOUR_RENAME_ACTOR,
       reason: 'tour night named after the tour (Tour names)',
     });

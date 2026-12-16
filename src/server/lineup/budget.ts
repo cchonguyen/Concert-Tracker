@@ -27,7 +27,22 @@ export class DatabaseQuotaExceeded extends Error {
 }
 
 export const DATABASE_QUOTA_MESSAGE =
-  'StubSets is temporarily paused because its database monthly bandwidth limit was reached. Your data is safe — check back soon.';
+  'StubSets is temporarily paused until December 21, 2026 because its database monthly bandwidth limit was reached. Your data is safe — please check back then.';
+
+const DATABASE_QUOTA_CACHE_MS = 60_000;
+let databaseQuotaBlockedUntil = 0;
+
+export function isDatabaseQuotaBlocked(now = Date.now()): boolean {
+  return now < databaseQuotaBlockedUntil;
+}
+
+export function markDatabaseQuotaBlocked(now = Date.now()): void {
+  databaseQuotaBlockedUntil = now + DATABASE_QUOTA_CACHE_MS;
+}
+
+export function clearDatabaseQuotaBlock(): void {
+  databaseQuotaBlockedUntil = 0;
+}
 
 export interface Budget {
   limit: number;
@@ -106,12 +121,18 @@ export function runReserved<T>(fn: () => Promise<T>): Promise<T> {
 
 // The fetch Supabase uses (src/server/supabase.ts). Counts one call against the
 // current budget, if there is one, then calls the global fetch. Flags HTTP 402
-// (monthly egress/bandwidth cap) so the API can show a clear maintenance notice.
+// (monthly egress/bandwidth cap) and caches the outage per isolate for 60s so
+// repeated reloads answer immediately without hammering Supabase.
 export const countingFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const b = currentBudget();
   b?.take(1, { reserved: reserved.getStore() === true });
+  if (isDatabaseQuotaBlocked()) {
+    if (b) b.databaseQuotaExceeded = true;
+    return Promise.reject(new DatabaseQuotaExceeded());
+  }
   return globalThis.fetch(input, init).then((res) => {
     if (res.status === 402) {
+      markDatabaseQuotaBlocked();
       if (b) b.databaseQuotaExceeded = true;
       throw new DatabaseQuotaExceeded();
     }

@@ -438,7 +438,10 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   // Owner approves a member's lineup proposal. The match is re-checked, the act goes through addEditionAct.
   router.post('/manage/canonical/proposals/:id/approve', ownerOnly as any, async (req, res) => {
     try {
-      const item = (await store.listReviewItems({ kind: 'lineup_proposal' })).find((r) => r.id === String(req.params.id));
+      const rawItem = store.getReviewItem
+        ? await store.getReviewItem(String(req.params.id))
+        : (await store.listReviewItems({ kind: 'lineup_proposal' })).find((r) => r.id === String(req.params.id));
+      const item = rawItem && rawItem.kind === 'lineup_proposal' ? rawItem : undefined;
       if (!item) return res.status(404).json({ error: 'No such proposal.' });
       if (item.status !== 'open') return res.status(409).json({ error: 'That proposal is already closed.' });
       const edition = item.editionId ? await store.getEdition(item.editionId) : null;
@@ -1399,7 +1402,10 @@ export function entitiesRouter(deps: PipelineDeps, finders: DetailFinder[] = def
   router.post('/collaborations/proposals/:id/approve', ownerOnly as any, async (req, res) => {
     try {
       const { saveCollaboration } = await import('./collaborations');
-      const item = (await store.listReviewItems({ kind: 'group_project' })).find((r) => r.id === String(req.params.id));
+      const rawItem = store.getReviewItem
+        ? await store.getReviewItem(String(req.params.id))
+        : (await store.listReviewItems({ kind: 'group_project' })).find((r) => r.id === String(req.params.id));
+      const item = rawItem && rawItem.kind === 'group_project' ? rawItem : undefined;
       if (!item) return res.status(404).json({ error: 'No such proposal.' });
       if (item.status !== 'open') return res.status(409).json({ error: 'That proposal is already closed.' });
       const p = item.payload as { alias?: unknown; partners?: unknown };

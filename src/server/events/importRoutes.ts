@@ -123,7 +123,10 @@ export function importsRouter(deps: PipelineDeps, gmail: GmailApi | null = null)
   // The ticket facts (seller, order last 4, tickets) of the email an event came from or was merged into.
   router.get('/imports/facts/:eventId', async (req, res) => {
     try {
-      res.json({ facts: ticketFactsFor(await deps.store.listImports(), req.params.eventId) });
+      const imports = deps.store.listImportsByEvent
+        ? await deps.store.listImportsByEvent(req.params.eventId)
+        : await deps.store.listImports();
+      res.json({ facts: ticketFactsFor(imports, req.params.eventId) });
     } catch (err) {
       fail(res, err);
     }

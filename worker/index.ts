@@ -167,8 +167,8 @@ async function runCron(env: Env): Promise<void> {
       console.error('Retention failed:', err instanceof Error ? err.message : String(err));
     }
   }
-  // Hourly (minute 30): re-check a few provisional editions for verification, owner only (docs/specs/verify-by-default.md).
-  if (now.getUTCMinutes() === 30) {
+  // Daily (05:00 UTC): re-check a few provisional editions for verification, owner only (docs/specs/verify-by-default.md).
+  if (now.getUTCHours() === 5 && now.getUTCMinutes() === 0) {
     try {
       let store: typeof deps.store | null = deps.store;
       if (multiUserFromEnv(workerSettings(env as unknown as Record<string, unknown>, process.env))) {
@@ -205,8 +205,8 @@ async function runCron(env: Env): Promise<void> {
       console.error('Request digest failed:', err instanceof Error ? err.message : String(err));
     }
   }
-  // Hourly: put artist-resolution jobs that failed on a MusicBrainz 503 back to waiting. Idempotent (log marker).
-  if (isRequeueTime(now)) {
+  // Daily (04:00 UTC): put artist-resolution jobs that failed on a MusicBrainz 503 back to waiting. Idempotent (log marker).
+  if (now.getUTCHours() === 4 && isRequeueTime(now)) {
     try {
       const ids = await requeueFailedResolveArtists(deps);
       if (ids.length) console.log(`Re-queued ${ids.length} artist-resolution job(s) that failed on a MusicBrainz 503.`);
@@ -219,8 +219,8 @@ async function runCron(env: Env): Promise<void> {
   // Backfill provisional shared editions from members' existing dated events (accepted notice v2 only),
   // a few per run, cursor per member in that member's settings. Multi-user only; counts are all that is logged.
   try {
-    // Hourly (minute 10): staggered from other maintenance sweeps to keep idle DB load minimal.
-    const db = multiUserFromEnv(settings) && now.getUTCMinutes() === 10 ? getSupabaseClient() : null;
+    // Daily (04:15 UTC): staggered on the 15-minute cron grid to keep idle DB load minimal.
+    const db = multiUserFromEnv(settings) && now.getUTCHours() === 4 && now.getUTCMinutes() === 15 ? getSupabaseClient() : null;
     if (db) {
       const members = await supabaseMemberDirectory(db).listMembers();
       const trace = startTrace('backfill');
@@ -264,11 +264,11 @@ async function runCron(env: Env): Promise<void> {
       // Best effort: the budget may be spent.
     }
   }
-  // Hourly (minute 40): link each member's events (owner included) that match exactly one
+  // Daily (05:15 UTC): link each member's events (owner included) that match exactly one
   // verified edition by date, name and venue, then give a draft shared edition to the rest (docs/specs/series-sync.md).
   // Each link is recorded on the event and undone by Unlink.
   try {
-    const db = multiUserFromEnv(settings) && now.getUTCMinutes() === 40 ? getSupabaseClient() : null;
+    const db = multiUserFromEnv(settings) && now.getUTCHours() === 5 && now.getUTCMinutes() === 15 ? getSupabaseClient() : null;
     if (db) {
       const members = await supabaseMemberDirectory(db).listMembers();
       const report = await runAutoLink(deps.store, members, { now });
@@ -277,8 +277,8 @@ async function runCron(env: Env): Promise<void> {
   } catch (err) {
     console.error('Auto-link failed:', err instanceof Error ? err.message : String(err));
   }
-  // Hourly (minute 20): backfill shared editions from the owner's events and email imports.
-  if (now.getUTCMinutes() === 20) {
+  // Daily (04:45 UTC): backfill shared editions from the owner's events and email imports.
+  if (now.getUTCHours() === 4 && now.getUTCMinutes() === 45) {
     try {
       let store: typeof deps.store | null = deps.store;
       if (multiUserFromEnv(settings)) {
@@ -302,13 +302,14 @@ async function runCron(env: Env): Promise<void> {
   }
   // Research up to 5 events still 'pending' (rungs 1 and 2, no Brave, no reader), owner only, as many
   // as the subrequest budget allows (worst case 3 + 5 * 25 = 128; backfillResearch.ts).
-  // Runs 4x/hour on the 5-minute cron (minutes 5, 15, 35, 55), staggered away from :00/:10/:20/:30/:40/:50 sweeps.
-  if ([5, 15, 35, 55].includes(now.getUTCMinutes())) {
-    const pendingUsers =
-      typeof deps.store.listPendingResearchUserIds === 'function'
-        ? new Set(await deps.store.listPendingResearchUserIds())
-        : null;
+  // Runs once per hour at minute 30 on the 15-minute cron, never colliding with daily maintenance sweeps.
+  if (now.getUTCMinutes() === 30) {
+    let pendingUsers: Set<string> | null = null;
     try {
+      pendingUsers =
+        typeof deps.store.listPendingResearchUserIds === 'function'
+          ? new Set(await deps.store.listPendingResearchUserIds())
+          : null;
       let store: typeof deps.store | null = deps.store;
       let ownerId: string | undefined;
       if (multiUserFromEnv(settings)) {
@@ -355,9 +356,10 @@ async function runCron(env: Env): Promise<void> {
       console.error('Member research backfill failed:', redactSecrets(err instanceof Error ? err.message : String(err)));
     }
   }
-  // Hourly (minute 50): enqueue canonical artist portrait resolution when eligible artists exist (docs/specs/artist-portraits.md §7.2).
+  // Daily (05:45 UTC): enqueue canonical artist portrait resolution when eligible artists exist (docs/specs/artist-portraits.md §7.2).
   if (
-    now.getUTCMinutes() === 50 &&
+    now.getUTCHours() === 5 &&
+    now.getUTCMinutes() === 45 &&
     env.PORTRAITS_BUCKET &&
     deps.spotifyClientId &&
     deps.spotifyClientSecret

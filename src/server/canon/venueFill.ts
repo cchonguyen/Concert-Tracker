@@ -154,7 +154,9 @@ export async function applyVenueFill(
       result.left++;
       continue;
     }
-    const edition = await store.getEdition(id);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(id) : await store.getEdition(id);
+    const edition: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     if (!edition) {
       result.skipped++;
       continue;
@@ -179,7 +181,13 @@ export async function applyVenueFill(
       fill.from.includes('city') ? `state split from the city "${edition.city}"` : '',
       fill.from.includes('venue') ? `location from venue "${edition.venue}"${pick ? ' (chosen by the owner)' : ''}` : '',
     ].filter(Boolean);
-    const w = await writeEdition(store, { edition: next, before: edition, actor, reason: `Venue fill: ${why.join('; ')}` });
+    const w = await writeEdition(store, {
+      edition: next,
+      before: edition,
+      ...(headerOnly ? { headerOnly: true } : {}),
+      actor,
+      reason: `Venue fill: ${why.join('; ')}`,
+    });
     result.filled.push({ editionId: id, changeId: w.change?.id ?? null });
   }
   return result;
@@ -257,7 +265,9 @@ export async function inferVenuePlaces(
     }
     const leader = leaders.get(key);
     if (!leader) continue;
-    const edition = await store.getEdition(c.editionId);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(c.editionId) : await store.getEdition(c.editionId);
+    const edition: Edition | null = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     if (!edition) continue;
     // An edition with a city must be in the leading place; a city elsewhere is never overridden by inference.
     const own = editionPlace(edition);
@@ -275,6 +285,7 @@ export async function inferVenuePlaces(
     const w = await writeEdition(store, {
       edition: next,
       before: edition,
+      ...(headerOnly ? { headerOnly: true } : {}),
       actor,
       reason: `Venue fill: most shared editions at ${c.venue} are in ${label} (${leader.count} of ${leader.total})`,
     });

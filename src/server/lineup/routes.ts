@@ -19,6 +19,7 @@ import { parseEventInput } from '../events/parse';
 import type { LineupStore } from './store/types';
 import { adjacentDates, placeKey, splitArtistAndPlace, type TourStopCandidate } from '../tours/match';
 import { artistKeyOf } from '../tours/dryRun';
+import { normalizeName } from './text';
 
 // Tour stops for the capture bar (docs/specs/tour-ingestion-v1.md, Feature 2). Choices only: nothing links here.
 // tourStops: the typed date (or year). nearbyTourStops: one day either side, offered only when the exact date finds none.
@@ -28,6 +29,10 @@ export async function typedArtistKey(store: LineupStore, typed: string): Promise
   const parsed = parseEventInput(typed);
   const split = parsed.venue ? { artist: parsed.name, place: parsed.venue } : splitArtistAndPlace(parsed.name);
   if (!split) return null;
+  if (store.resolveArtistKey) {
+    const norm = normalizeName(split.artist);
+    return norm ? store.resolveArtistKey(norm) : null;
+  }
   const [artists, aliases] = await Promise.all([store.listArtists(), store.getAliases()]);
   return artistKeyOf(split.artist, {
     artists: artists.map((a) => ({ key: a.key, name: a.name })),

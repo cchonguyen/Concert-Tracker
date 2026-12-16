@@ -339,10 +339,10 @@ test('bytesRead guardrail: 100 confirmed jobs with 40 KB candidates stay under 2
 test('guardrail: supabaseStore does not add new SELECT * queries on lookup_jobs or source_documents', async () => {
   const src = await readFile(path.resolve('src/server/lineup/store/supabaseStore.ts'), 'utf8');
   const jobSelectStars = [...src.matchAll(/lookup_jobs'\)\.select\('\*'\)/g)];
-  // Allowed existing single-row / explicit callers: getJob, listJobs, listCanonicalJobs, getJobs (4 total).
+  // Allowed existing single-row / explicit callers: getJob, listJobs, getJobs (3 total; listCanonicalJobs now projects).
   assert.ok(
-    jobSelectStars.length <= 4,
-    `expected at most 4 lookup_jobs.select('*') occurrences in supabaseStore.ts, found ${jobSelectStars.length}`,
+    jobSelectStars.length <= 3,
+    `expected at most 3 lookup_jobs.select('*') occurrences in supabaseStore.ts, found ${jobSelectStars.length}`,
   );
   const docSelectStars = [...src.matchAll(/source_documents'\)\.select\('\*'\)/g)];
   // Allowed only in single-row getDocument(id) (1 total).
@@ -380,5 +380,72 @@ test('guardrail: no new full-table list().find/filter anti-patterns added in src
     genreListFilters <= 3,
     `new listArtistGenres().filter() added (${genreListFilters} > 3); use listArtistGenresByKeys(keys) instead`,
   );
+});
+
+test('getReviewItem reads a single row by primary key instead of scanning review_queue', async () => {
+  const { fake } = recordingDb();
+  fake.seed(
+    'review_queue',
+    Array.from({ length: 300 }, (_, i) => ({
+      id: `rq-${i}`,
+      kind: 'format_suggestion',
+      edition_id: `ed-${i}`,
+      payload: { format: 'club_night', quote: 'x'.repeat(300) },
+      status: 'open',
+      created_at: NOW.toISOString(),
+    })),
+  );
+
+  const store = new SupabaseLineupStore(fake.db as any);
+  const item = await store.getReviewItem('rq-42');
+  assert.equal(item?.id, 'rq-42');
+  assert.equal(fake.rowsRead.n, 1, 'should read exactly 1 row');
+  assert.ok(fake.bytesRead.n < 1_000, `expected <1 KB, read ${fake.bytesRead.n} bytes`);
+});
+
+test('listCanonicalJobs omits candidate, resolveArtistKey and listImportsByEvent read targeted rows only', async () => {
+  const { fake, calls } = recordingDb();
+  fake.seed('lookup_jobs', [
+    {
+      id: 'cj-1',
+      kind: 'lineup',
+      edition_key: 'f/2026',
+      status: 'needs_review',
+      stage: 'done',
+      event_id: null,
+      candidate: { performers: Array.from({ length: 100 }, (_, i) => ({ name: `Act ${i}` })) },
+      created_at: NOW.toISOString(),
+      updated_at: NOW.toISOString(),
+    },
+  ]);
+  fake.seed('artist_aliases', [{ alias_normalized: 'fred again', canonical_name: 'Fred again..' }]);
+  fake.seed(
+    'canonical_artists',
+    Array.from({ length: 500 }, (_, i) => ({ key: i === 0 ? 'fred again' : `artist ${i}`, name: i === 0 ? 'Fred again..' : `Artist ${i}` })),
+  );
+  fake.seed(
+    'email_imports',
+    Array.from({ length: 200 }, (_, i) => ({
+      id: `imp-${i}`,
+      status: 'added',
+      data: { id: `imp-${i}`, eventId: `ev-${i}`, status: 'added', seller: 'Ticketmaster', updatedAt: NOW.toISOString() },
+    })),
+  );
+
+  const store = new SupabaseLineupStore(fake.db as any);
+  await store.listCanonicalJobs(30);
+  const jobSelect = calls.find((c) => c.table === 'lookup_jobs' && c.op === 'select');
+  assert.ok(jobSelect && String(jobSelect.arg) !== '*' && !String(jobSelect.arg).includes('candidate'));
+
+  fake.rowsRead.n = 0;
+  const resolved = await store.resolveArtistKey('fred again');
+  assert.equal(resolved, 'fred again');
+  assert.ok(fake.rowsRead.n <= 2, `expected <= 2 rows read, got ${fake.rowsRead.n}`);
+
+  fake.rowsRead.n = 0;
+  const imports = await store.listImportsByEvent('ev-42');
+  assert.equal(imports.length, 1);
+  assert.equal(imports[0].eventId, 'ev-42');
+  assert.equal(fake.rowsRead.n, 1, 'should read only the matching import row');
 });
 

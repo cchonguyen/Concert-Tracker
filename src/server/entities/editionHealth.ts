@@ -1,7 +1,7 @@
 // Data health for shared editions, owner only (.spec/plans/data-hygiene.md): editions that look like one night
 // stored twice, and shows not tied to their venue record. Two editions are listed together when they start on the same day at the same venue (one venue
 // record, or close spellings of one venue name). Nothing changes here; each group is offered to the edition merge.
-import type { EditionHeader } from '../lineup/types';
+import type { Edition, EditionHeader } from '../lineup/types';
 import type { LineupStore } from '../lineup/store/types';
 import { cleanVenuePlace, onlyInUse, pickVenue, venuesClose } from '../canon/venueResolve';
 import { writeEdition } from '../canon/editions';
@@ -128,7 +128,9 @@ export async function tieUntiedEditions(store: LineupStore, opts: { create?: boo
       byAlias.set(key, [...(byAlias.get(key) ?? []), venue]);
       inUse.add(venue.id);
     }
-    const full = await store.getEdition(header.id);
+    const headerOnly = Boolean(store.getEditionHeader && store.updateEditionHeader);
+    const raw = headerOnly ? await store.getEditionHeader!(header.id) : await store.getEdition(header.id);
+    const full = raw ? ('performances' in raw ? (raw as Edition) : { ...raw, performances: [] }) : null;
     if (!full || full.venueId) continue;
     if (full.startDate && full.subjectKey && store.findEditionByOccurrence) {
       const clash = await store.findEditionByOccurrence(full.startDate, venue.id, full.subjectKey);
@@ -140,6 +142,7 @@ export async function tieUntiedEditions(store: LineupStore, opts: { create?: boo
     const w = await writeEdition(store, {
       edition: { ...full, venueId: venue.id, updatedAt: new Date().toISOString() },
       before: full,
+      ...(headerOnly ? { headerOnly: true } : {}),
       actor: VENUE_TIE_ACTOR,
       reason: 'tied to its venue record (Data health)',
     });

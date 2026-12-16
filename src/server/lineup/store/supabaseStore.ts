@@ -313,7 +313,9 @@ export class SupabaseLineupStore implements LineupStore {
 
   async listCanonicalJobs(limit: number) {
     const data = this.check(
-      await this.mine(this.own('lookup_jobs').select('*').is('event_id', null)).order('created_at', { ascending: false }).limit(limit),
+      await this.mine(this.own('lookup_jobs').select(SupabaseLineupStore.JOB_NO_CANDIDATE_COLUMNS).is('event_id', null))
+        .order('created_at', { ascending: false })
+        .limit(limit),
       'listCanonicalJobs',
     );
     return (data ?? []).map((r) => this.rowToJob(r));
@@ -1521,6 +1523,14 @@ export class SupabaseLineupStore implements LineupStore {
     return (rows ?? []).map((r: any) => r.data as EmailImport);
   }
 
+  async listImportsByEvent(eventId: string): Promise<EmailImport[]> {
+    const rows = this.check(
+      await this.mine(this.own('email_imports').select('data').eq('status', 'added').eq('data->>eventId', eventId)),
+      'listImportsByEvent (apply 0004_email_imports.sql)',
+    );
+    return (rows ?? []).map((r: any) => r.data as EmailImport);
+  }
+
   async putImports(rows: EmailImport[]) {
     if (!rows.length) return;
     this.check(
@@ -1617,6 +1627,20 @@ export class SupabaseLineupStore implements LineupStore {
   async getArtist(key: string) {
     const r = this.check(await this.db.from('canonical_artists').select('*').eq('key', key).maybeSingle(), 'getArtist');
     return r ? this.rowToArtist(r) : null;
+  }
+
+  async resolveArtistKey(normalized: string): Promise<string | null> {
+    if (!normalized) return null;
+    const alias = this.check(
+      await this.db.from('artist_aliases').select('canonical_name').eq('alias_normalized', normalized).maybeSingle(),
+      'resolveArtistKey alias',
+    ) as { canonical_name?: string } | null;
+    const target = alias?.canonical_name ? normalizeName(alias.canonical_name) || normalized : normalized;
+    const artist = this.check(
+      await this.db.from('canonical_artists').select('key').eq('key', target).maybeSingle(),
+      'resolveArtistKey artist',
+    ) as { key?: string } | null;
+    return artist?.key ?? null;
   }
 
   async getArtists(keys: string[]) {
@@ -3284,6 +3308,18 @@ export class SupabaseLineupStore implements LineupStore {
       id: r.id, kind: r.kind, editionId: r.edition_id ?? undefined, eventId: r.event_id ?? undefined, payload: r.payload ?? {},
       status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined, resolvedBy: r.resolved_by ?? undefined,
     }));
+  }
+
+  async getReviewItem(id: string): Promise<ReviewQueueItem | null> {
+    const r = this.check(
+      await this.db.from('review_queue').select('*').eq('id', id).maybeSingle(),
+      'getReviewItem (apply 0041_shared_occurrences.sql)',
+    ) as any | null;
+    if (!r) return null;
+    return {
+      id: r.id, kind: r.kind, editionId: r.edition_id ?? undefined, eventId: r.event_id ?? undefined, payload: r.payload ?? {},
+      status: r.status, createdAt: r.created_at, resolvedAt: r.resolved_at ?? undefined, resolvedBy: r.resolved_by ?? undefined,
+    };
   }
 
   async resolveReviewItem(id: string, resolvedBy: string, status: string): Promise<boolean> {

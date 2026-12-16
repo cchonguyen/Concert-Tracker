@@ -2,7 +2,7 @@
 
 Part of [ARCHITECTURE.md](../../ARCHITECTURE.md).
 
-Deploy: a merge to `main` is meant to start a Cloudflare Workers Build for `concert-tracker` (check run "Workers Builds: concert-tracker"). A build that fails within a second has not run the app's build.
+Deploy: a merge to `main` is meant to start a Cloudflare Workers Build for `stubsets` (check run "Workers Builds: stubsets"). A build that fails within a second has not run the app's build.
 
 
 The `/api` routes live in `src/server/app.ts` and take a `JobRunner` that starts a job without waiting for it. Two hosts wire them up:
@@ -12,7 +12,7 @@ The `/api` routes live in `src/server/app.ts` and take a `JobRunner` that starts
 | Frontend | Vite middleware in dev, `dist/` in production (pages: the marketing page, the app and the demo, see Public pages) | Workers static assets from `dist/`, unknown addresses get `404.html`; the Worker runs for `/`, the app page, `/demo`, `/robots.txt`, `/sitemap.xml`, `/api/*` and the share page (`/s`, `/s/*`, `/S`, `/S/*`), and hands the pages it lets through to the static assets (`ASSETS`)
 | API | Express | The same Express app, through `handleAsNodeRequest` from `cloudflare:node` (`nodejs_compat`) |
 | Starting a job | `LookupWorker.kick` runs it in-process | A message on the `concert-tracker-lookups` Queue |
-| Due and parked jobs | `setInterval` every 20 s | Cron Trigger every minute sends `dueJobs` to the Queue; heavy maintenance sweeps run hourly (`runMemberBackfill` + `dedupeProvisionalEditions` at `:10`, `runCanonBackfill` at `:20`, `recheckProvisionalEditions` at `:30`, `runAutoLink` with a dirty watermark + batched event read at `:40`), and `runResearchBackfill` runs every 15 minutes (`% 15 === 2`) after checking `listPendingResearchUserIds()`. |
+| Due and parked jobs | `setInterval` every 20 s | Cron Trigger every 15 minutes (`*/15 * * * *`) sends `dueJobs` to the Queue; heavy maintenance sweeps run once daily on staggered 15-minute UTC slots (`requeueFailedResolveArtists` at `04:00`, `dedupeProvisionalEditions` + `runMemberBackfill` at `04:15`, `runCanonBackfill` at `04:45`, `recheckProvisionalEditions` at `05:00`, `runAutoLink` at `05:15`, `enqueuePortraitResolution` at `05:45`), and `runResearchBackfill` runs hourly at `:30` after checking `listPendingResearchUserIds()` inside `try/catch`. |
 | Store | Supabase, or the file store | Supabase only (`createStore({ requireSupabase: true })` constructs `withEntityLinks(new SupabaseLineupStore(client))` directly on cold starts without the 3 startup schema probes) |
 | Config | `.env` | `vars` in `wrangler.jsonc` (`placement: smart`, `SUBREQUEST_LIMIT: 45`: Workers Free allows 50 subrequests per request, and 5 are left for calls the counter does not see, such as the Access key fetch and cold-start setup. Raise it only on a paid plan) plus `wrangler secret put` |
 
