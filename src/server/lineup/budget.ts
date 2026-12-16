@@ -19,12 +19,24 @@ export class BudgetExhausted extends Error {
   }
 }
 
+export class DatabaseQuotaExceeded extends Error {
+  constructor(message = 'Database egress quota reached (HTTP 402).') {
+    super(message);
+    this.name = 'DatabaseQuotaExceeded';
+  }
+}
+
+export const DATABASE_QUOTA_MESSAGE =
+  'StubSets is temporarily paused because its database monthly bandwidth limit was reached. Your data is safe — check back soon.';
+
 export interface Budget {
   limit: number;
   reserve: number;
   // Calls held back for a save still to come: neither ordinary nor reserved calls may use them (autoLink.ts).
   hold?: number;
   used: number;
+  // Set when Supabase rejects a request with HTTP 402 (monthly egress/bandwidth cap reached).
+  databaseQuotaExceeded?: boolean;
   take(n?: number, opts?: { reserved?: boolean }): void;
 }
 
@@ -63,9 +75,15 @@ export function budgetErrorFrom(message: string | undefined | null): BudgetExhau
   return null;
 }
 
-// Throws the BudgetExhausted inside a database error, else an Error with the given message.
+export function databaseQuotaErrorFrom(message: string | undefined | null): DatabaseQuotaExceeded | null {
+  if (!message) return null;
+  if (/DatabaseQuotaExceeded|Database egress quota reached/i.test(message)) return new DatabaseQuotaExceeded();
+  return null;
+}
+
+// Throws the BudgetExhausted or DatabaseQuotaExceeded inside a database error, else an Error with the given message.
 export function dbError(error: { message: string }, message: string): Error {
-  return budgetErrorFrom(error.message) ?? new Error(message);
+  return budgetErrorFrom(error.message) ?? databaseQuotaErrorFrom(error.message) ?? new Error(message);
 }
 
 const storage = new AsyncLocalStorage<Budget>();
@@ -87,8 +105,16 @@ export function runReserved<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // The fetch Supabase uses (src/server/supabase.ts). Counts one call against the
-// current budget, if there is one, then calls the global fetch.
+// current budget, if there is one, then calls the global fetch. Flags HTTP 402
+// (monthly egress/bandwidth cap) so the API can show a clear maintenance notice.
 export const countingFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-  currentBudget()?.take(1, { reserved: reserved.getStore() === true });
-  return globalThis.fetch(input, init);
+  const b = currentBudget();
+  b?.take(1, { reserved: reserved.getStore() === true });
+  return globalThis.fetch(input, init).then((res) => {
+    if (res.status === 402) {
+      if (b) b.databaseQuotaExceeded = true;
+      throw new DatabaseQuotaExceeded();
+    }
+    return res;
+  });
 }) as typeof fetch;

@@ -1,6 +1,6 @@
 import express from 'express';
 import { PipelineDeps } from './lineup/pipeline';
-import { makeBudget, runWithBudget } from './lineup/budget';
+import { DATABASE_QUOTA_MESSAGE, makeBudget, runWithBudget } from './lineup/budget';
 import { JobRunner } from './lineup/service';
 import { lineupRouter } from './lineup/routes';
 import { tourRouter } from './tours/routes';
@@ -57,8 +57,18 @@ export function createApiApp(
 ): express.Express {
   const app = express();
   // Every /api request has its own subrequest budget (src/server/lineup/budget.ts).
-  app.use('/api', (_req, _res, next) => {
-    void runWithBudget(makeBudget(), async () => {
+  // When Supabase returns HTTP 402 (monthly egress/bandwidth cap), replace any 5xx API error with a clear notice.
+  app.use('/api', (_req, res, next) => {
+    const budget = makeBudget();
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (budget.databaseQuotaExceeded && res.statusCode >= 500) {
+        res.status(503).set('Cache-Control', 'no-store');
+        return origJson({ error: DATABASE_QUOTA_MESSAGE, code: 'db_quota_exceeded' });
+      }
+      return origJson(body);
+    }) as typeof res.json;
+    void runWithBudget(budget, async () => {
       next();
     });
   });

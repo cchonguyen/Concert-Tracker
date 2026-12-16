@@ -11,7 +11,10 @@ export interface SampleStart {
   mode: SampleMode;
   email: string | null;
 }
-export type Start = { kind: 'member'; me: Me } | ({ kind: 'sample' } & SampleStart) | { kind: 'error'; message: string };
+export type Start =
+  | { kind: 'member'; me: Me }
+  | ({ kind: 'sample' } & SampleStart)
+  | { kind: 'error'; message: string; code?: string };
 
 // Answers the sample's reads and refuses its writes (src/demo/sampleApi.ts).
 export interface SampleSource {
@@ -69,7 +72,7 @@ export async function startMode(pathname: string, whoAmI: () => Promise<Me>): Pr
   } catch (err) {
     const e = err as { code?: string; email?: string; message?: string };
     if (e?.code === 'not_invited') return { kind: 'sample', mode: 'not-invited', email: e.email ?? null };
-    return { kind: 'error', message: e?.message || 'The server did not answer.' };
+    return { kind: 'error', message: e?.message || 'The server did not answer.', ...(e?.code ? { code: e.code } : {}) };
   }
 }
 

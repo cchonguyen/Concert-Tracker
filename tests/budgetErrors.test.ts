@@ -7,7 +7,18 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fakeSupabase, inWorkerBudget } from './helpers/fakeSupabase.ts';
-import { BudgetExhausted, budgetErrorFrom, dbError } from '../src/server/lineup/budget.ts';
+import {
+  BudgetExhausted,
+  DATABASE_QUOTA_MESSAGE,
+  DatabaseQuotaExceeded,
+  budgetErrorFrom,
+  countingFetch,
+  databaseQuotaErrorFrom,
+  dbError,
+  makeBudget,
+  runWithBudget,
+} from '../src/server/lineup/budget.ts';
+import { startMode } from '../src/services/sampleMode.ts';
 import { SupabaseLineupStore } from '../src/server/lineup/store/supabaseStore.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import { runJob } from '../src/server/lineup/pipeline.ts';
@@ -60,4 +71,34 @@ test('a resolve_portraits job whose store runs out of budget re-queues without a
   assert.equal(out?.status, 'queued');
   assert.equal(out?.attempts, 0, 'a budget stop is not a failed attempt');
   assert.equal(out?.lastError, undefined);
+});
+
+test('countingFetch flags databaseQuotaExceeded and throws DatabaseQuotaExceeded on HTTP 402', async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"message":"egress quota exceeded"}', { status: 402 })) as typeof fetch;
+  try {
+    const budget = makeBudget();
+    await assert.rejects(
+      runWithBudget(budget, async () => {
+        await countingFetch('https://example.supabase.co/rest/v1/members');
+      }),
+      DatabaseQuotaExceeded,
+    );
+    assert.equal(budget.databaseQuotaExceeded, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  const unwrapped = dbError({ message: 'DatabaseQuotaExceeded: Database egress quota reached (HTTP 402).' }, 'members failed');
+  assert.ok(unwrapped instanceof DatabaseQuotaExceeded);
+  assert.equal(databaseQuotaErrorFrom('duplicate key'), null);
+});
+
+test('startMode preserves db_quota_exceeded code as an error screen and never switches to sample mode', async () => {
+  const start = await startMode('/app', async () => {
+    throw Object.assign(new Error(DATABASE_QUOTA_MESSAGE), { status: 503, code: 'db_quota_exceeded' });
+  });
+  assert.equal(start.kind, 'error');
+  assert.equal(start.code, 'db_quota_exceeded');
+  assert.equal(start.message, DATABASE_QUOTA_MESSAGE);
 });
