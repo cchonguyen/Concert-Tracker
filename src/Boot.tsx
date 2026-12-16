@@ -7,6 +7,40 @@ import { PostIt } from './components/ui/PostIt';
 import { meApi } from './services/lineupApi';
 import { activateSample, startMode, type Start } from './services/sampleMode';
 
+const QUOTA_CACHE_KEY = 'stubsets:db_quota_until';
+const QUOTA_CACHE_MS = 5 * 60 * 1000;
+
+function readCachedQuotaNotice(): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(QUOTA_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { until?: number; message?: string };
+    if (typeof parsed.until === 'number' && parsed.until > Date.now() && typeof parsed.message === 'string') {
+      return parsed.message;
+    }
+    window.sessionStorage.removeItem(QUOTA_CACHE_KEY);
+  } catch {
+    // Ignore storage errors (private mode, etc.).
+  }
+  return null;
+}
+
+function writeCachedQuotaNotice(message: string): void {
+  try {
+    window.sessionStorage.setItem(QUOTA_CACHE_KEY, JSON.stringify({ until: Date.now() + QUOTA_CACHE_MS, message }));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function clearCachedQuotaNotice(): void {
+  try {
+    window.sessionStorage.removeItem(QUOTA_CACHE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 // Decides the mode before the app draws anything: the archive, sample mode, or
 // an error screen. The app's first data call is only made after this settles.
 type Boot = { phase: 'checking' } | { phase: 'error'; message: string; code?: string } | { phase: 'ready'; start: Start };
@@ -17,13 +51,23 @@ export function Boot() {
 
   useEffect(() => {
     let live = true;
+    const path = window.location.pathname;
+    if (path !== '/demo' && path !== '/demo/') {
+      const cached = readCachedQuotaNotice();
+      if (cached) {
+        setBoot({ phase: 'error', message: cached, code: 'db_quota_exceeded' });
+        return;
+      }
+    }
     setBoot({ phase: 'checking' });
-    startMode(window.location.pathname, () => meApi.get())
+    startMode(path, () => meApi.get())
       .then(async (start) => {
         if (start.kind === 'error') {
+          if (start.code === 'db_quota_exceeded') writeCachedQuotaNotice(start.message);
           if (live) setBoot({ phase: 'error', message: start.message, code: start.code });
           return;
         }
+        clearCachedQuotaNotice();
         if (start.kind === 'sample') await activateSample(start);
         if (live) setBoot({ phase: 'ready', start });
       })
@@ -43,14 +87,29 @@ export function Boot() {
           <PosterHeading as={1} size="lg" second="paused.">
             StubSets is temporarily
           </PosterHeading>
-          <PostIt tone="paper" title="Database bandwidth limit reached">
+          <PostIt tone="paper" title="Temporarily down until Dec 21, 2026">
             <p>
-              Our database hit its monthly bandwidth limit, so live access is paused until capacity resets. Your
-              archive and events are safe — nothing has been lost, and sample data is never shown in its place.
+              Our database hit its monthly bandwidth limit, so StubSets is temporarily down until{' '}
+              <strong>December 21, 2026</strong>. Your archive and events are safe — nothing has been lost, and sample
+              data is never shown in its place. Please return then.
             </p>
           </PostIt>
-          <div>
-            <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
+          <div className="flex flex-wrap gap-3">
+            <Button
+              variant="primary"
+              onClick={() => {
+                window.location.href = '/';
+              }}
+            >
+              Back to StubSets home
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                clearCachedQuotaNotice();
+                setAttempt((n) => n + 1);
+              }}
+            >
               Try again
             </Button>
           </div>

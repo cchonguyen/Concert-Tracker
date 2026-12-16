@@ -12,9 +12,11 @@ import {
   DATABASE_QUOTA_MESSAGE,
   DatabaseQuotaExceeded,
   budgetErrorFrom,
+  clearDatabaseQuotaBlock,
   countingFetch,
   databaseQuotaErrorFrom,
   dbError,
+  isDatabaseQuotaBlocked,
   makeBudget,
   runWithBudget,
 } from '../src/server/lineup/budget.ts';
@@ -73,9 +75,14 @@ test('a resolve_portraits job whose store runs out of budget re-queues without a
   assert.equal(out?.lastError, undefined);
 });
 
-test('countingFetch flags databaseQuotaExceeded and throws DatabaseQuotaExceeded on HTTP 402', async () => {
+test('countingFetch flags databaseQuotaExceeded, caches the outage, and throws DatabaseQuotaExceeded on HTTP 402', async () => {
+  clearDatabaseQuotaBlock();
   const origFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('{"message":"egress quota exceeded"}', { status: 402 })) as typeof fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls += 1;
+    return new Response('{"message":"egress quota exceeded"}', { status: 402 });
+  }) as typeof fetch;
   try {
     const budget = makeBudget();
     await assert.rejects(
@@ -85,8 +92,22 @@ test('countingFetch flags databaseQuotaExceeded and throws DatabaseQuotaExceeded
       DatabaseQuotaExceeded,
     );
     assert.equal(budget.databaseQuotaExceeded, true);
+    assert.equal(isDatabaseQuotaBlocked(), true);
+    assert.equal(fetchCalls, 1);
+
+    // Subsequent call within the 60s window short-circuits without hitting Supabase again.
+    const budget2 = makeBudget();
+    await assert.rejects(
+      runWithBudget(budget2, async () => {
+        await countingFetch('https://example.supabase.co/rest/v1/members');
+      }),
+      DatabaseQuotaExceeded,
+    );
+    assert.equal(budget2.databaseQuotaExceeded, true);
+    assert.equal(fetchCalls, 1, 'cached 402 outage must not re-hit Supabase');
   } finally {
     globalThis.fetch = origFetch;
+    clearDatabaseQuotaBlock();
   }
 
   const unwrapped = dbError({ message: 'DatabaseQuotaExceeded: Database egress quota reached (HTTP 402).' }, 'members failed');
