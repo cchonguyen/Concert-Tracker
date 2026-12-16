@@ -8,7 +8,7 @@ import type { EditionHeader, LookupJob, ReviewQueueItem } from '../src/server/li
 import { acceptFormatSuggestion } from '../src/server/events/formatImport.ts';
 import { confirmLookup } from '../src/server/lineup/learning.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -349,6 +349,36 @@ test('guardrail: supabaseStore does not add new SELECT * queries on lookup_jobs 
   assert.ok(
     docSelectStars.length <= 1,
     `expected at most 1 source_documents.select('*') occurrence in supabaseStore.ts, found ${docSelectStars.length}`,
+  );
+});
+
+test('guardrail: no new full-table list().find/filter anti-patterns added in src/server/', async () => {
+  const files: string[] = [];
+  const walk = async (dir: string) => {
+    for (const d of await readdir(dir, { withFileTypes: true })) {
+      const p = path.join(dir, d.name);
+      if (d.isDirectory()) await walk(p);
+      else if (/\.ts$/.test(d.name)) files.push(p);
+    }
+  };
+  await walk(path.resolve('src/server'));
+
+  let reviewListFinds = 0;
+  let genreListFilters = 0;
+  for (const f of files) {
+    const text = await readFile(f, 'utf8');
+    reviewListFinds += [...text.matchAll(/listReviewItems\([^)]*\)\)\.find\(/g)].length;
+    genreListFilters += [...text.matchAll(/listArtistGenres\(\)\)\.filter\(/g)].length;
+  }
+
+  // Ratchet ceilings: tighten toward 0 as existing callers move to PK / .in() SQL queries.
+  assert.ok(
+    reviewListFinds <= 8,
+    `new listReviewItems().find() added (${reviewListFinds} > 8); query by ID in SQL instead`,
+  );
+  assert.ok(
+    genreListFilters <= 3,
+    `new listArtistGenres().filter() added (${genreListFilters} > 3); use listArtistGenresByKeys(keys) instead`,
   );
 });
 
