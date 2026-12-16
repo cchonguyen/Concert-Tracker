@@ -492,6 +492,8 @@ export interface LineupStore {
 
   // Ticket emails waiting for your review (stage 1 from email).
   listImports(): Promise<EmailImport[]>;
+  // Single-event import lookup: avoids scanning all email_imports rows just to read one event's ticket facts.
+  listImportsByEvent?(eventId: string): Promise<EmailImport[]>;
   putImports(rows: EmailImport[]): Promise<void>;
   // Small JSON settings by key (app_settings): the Gmail sign-in, how far
   // your mail has been read.
@@ -501,6 +503,8 @@ export interface LineupStore {
   listPendingResearchUserIds?(): Promise<string[]>;
 
   getArtist(key: string): Promise<ArtistIdentity | null>;
+  // Targeted single-artist resolution by normalized name or alias: avoids scanning all canonical_artists + artist_aliases.
+  resolveArtistKey?(normalized: string): Promise<string | null>;
   getArtists(keys: string[]): Promise<ArtistIdentity[]>;
   upsertArtist(artist: ArtistIdentity): Promise<void>;
   // Adds the artists not stored yet; existing ones are left as they are.
