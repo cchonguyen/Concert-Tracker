@@ -1,7 +1,7 @@
 // Cloudflare deployment. See "Deploying to Cloudflare" in ARCHITECTURE.md.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "concert-tracker",
+  "name": "stubsets",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
   // Execute the Worker near Supabase (us-east-1) to cut sequential PostgREST RTT.
