@@ -21,6 +21,7 @@ import {
   runWithBudget,
 } from '../src/server/lineup/budget.ts';
 import { startMode } from '../src/services/sampleMode.ts';
+import { nextQuotaResetLabels } from '../src/shared/quotaReset.ts';
 import { SupabaseLineupStore } from '../src/server/lineup/store/supabaseStore.ts';
 import { FileLineupStore } from '../src/server/lineup/store/fileStore.ts';
 import { runJob } from '../src/server/lineup/pipeline.ts';
@@ -122,4 +123,19 @@ test('startMode preserves db_quota_exceeded code as an error screen and never sw
   assert.equal(start.kind, 'error');
   assert.equal(start.code, 'db_quota_exceeded');
   assert.equal(start.message, DATABASE_QUOTA_MESSAGE);
+});
+
+test('nextQuotaResetLabels picks the 21st of this month before the 21st and rolls over on/after the 21st', () => {
+  assert.deepEqual(nextQuotaResetLabels(new Date('2026-12-15T12:00:00Z')), {
+    long: 'December 21, 2026',
+    short: 'Dec 21, 2026',
+  });
+  assert.deepEqual(nextQuotaResetLabels(new Date('2026-12-21T00:00:00Z')), {
+    long: 'January 21, 2027',
+    short: 'Jan 21, 2027',
+  });
+  assert.deepEqual(nextQuotaResetLabels(new Date('2027-03-25T18:00:00Z')), {
+    long: 'April 21, 2027',
+    short: 'Apr 21, 2027',
+  });
 });

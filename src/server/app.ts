@@ -1,6 +1,6 @@
 import express from 'express';
 import { PipelineDeps } from './lineup/pipeline';
-import { DATABASE_QUOTA_MESSAGE, isDatabaseQuotaBlocked, makeBudget, runWithBudget } from './lineup/budget';
+import { databaseQuotaMessage, isDatabaseQuotaBlocked, makeBudget, runWithBudget } from './lineup/budget';
 import { JobRunner } from './lineup/service';
 import { lineupRouter } from './lineup/routes';
 import { tourRouter } from './tours/routes';
@@ -60,7 +60,7 @@ export function createApiApp(
   // When Supabase returns HTTP 402 (monthly egress/bandwidth cap), serve a cached 503 notice immediately.
   app.use('/api', (req, res, next) => {
     if (req.path !== '/health' && isDatabaseQuotaBlocked()) {
-      res.status(503).set('Cache-Control', 'private, max-age=300').json({ error: DATABASE_QUOTA_MESSAGE, code: 'db_quota_exceeded' });
+      res.status(503).set('Cache-Control', 'private, max-age=300').json({ error: databaseQuotaMessage(), code: 'db_quota_exceeded' });
       return;
     }
     const budget = makeBudget();
@@ -68,7 +68,7 @@ export function createApiApp(
     res.json = ((body: unknown) => {
       if (budget.databaseQuotaExceeded && res.statusCode >= 500) {
         res.status(503).set('Cache-Control', 'private, max-age=300');
-        return origJson({ error: DATABASE_QUOTA_MESSAGE, code: 'db_quota_exceeded' });
+        return origJson({ error: databaseQuotaMessage(), code: 'db_quota_exceeded' });
       }
       return origJson(body);
     }) as typeof res.json;
