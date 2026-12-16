@@ -98,7 +98,7 @@ export function Boot() {
             <Button
               variant="primary"
               onClick={() => {
-                window.location.href = '/';
+                window.location.href = '/?public=1';
               }}
             >
               Back to StubSets home
